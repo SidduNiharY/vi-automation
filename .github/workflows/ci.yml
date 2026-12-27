@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python Lint, Contracts, Tests & Policy Gates
+    runs-on: ubuntu-latest
+    env:
+      VI_ALLOW_CLOUD_AI: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies (locked)
+        run: uv sync --frozen --python 3.13
+
+      - name: Ruff lint & format check
+        run: |
+          uv run --no-sync ruff check src tests scripts
+          uv run --no-sync ruff format --check src tests scripts
+
+      - name: Architectural import-linter contracts
+        run: uv run --no-sync lint-imports
+
+      - name: Offline unit & security policy tests
+        run: uv run --no-sync pytest -v
+
+      - name: Supply-chain, skill allowlist, license & model-file gates
+        run: |
+          uv run --no-sync python scripts/check_deps.py
+          uv run --no-sync python scripts/check_skills.py
+          uv run --no-sync python scripts/check_licenses.py
+          uv run --no-sync python scripts/check_model_files.py
+
+  security:
+    name: Security Scanners (Gitleaks, Semgrep, Trivy, Hadolint, ShellCheck)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full history for Gitleaks)
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up uv for Semgrep
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Semgrep custom security rules
+        run: uvx semgrep==1.190.0 --config security/semgrep/vi_rules.yaml --error src scripts infra
+
+      - name: Trivy IaC / Compose / Dockerfile config scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+      - name: Hadolint Dockerfiles
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          recursive: true
+          dockerfile: "infra/docker/Dockerfile.*"
+
+      - name: ShellCheck scripts
+        uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
+        with:
+          scandir: "scripts"
+          additional_files: "infra/host/check_coexistence.sh infra/host/install_host.sh infra/backup/backup.sh infra/backup/restore_test.sh"
+
+  osv-scanner:
+    name: OSV Dependency Vulnerability Scan
+    permissions:
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932
+
+  web:
+    name: Web BFF (TypeScript, Vitest & Next.js Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install dependencies (ignore lifecycle scripts)
+        run: npm ci --ignore-scripts
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Vitest unit & security middleware tests
+        run: npx vitest run
+
+      - name: Production build
+        run: npm run build

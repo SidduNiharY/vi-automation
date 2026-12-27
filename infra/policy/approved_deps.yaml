@@ -1,0 +1,188 @@
+# VSEC-30: Approved Python and Web Dependencies
+# Every dependency declared in pyproject.toml or apps/web/package.json MUST appear here
+# with its license and justification before installation or CI acceptance.
+version: 1
+
+python:
+  core:
+    pydantic:
+      license: MIT
+      reason: Canonical StorySpec, ChannelProfile, intake, and publish schema validation
+    pydantic-settings:
+      license: MIT
+      reason: Typed environment settings with safe fail-closed defaults
+    pyyaml:
+      license: MIT
+      reason: Channel profile and policy YAML parsing via yaml.safe_load
+    httpx:
+      license: BSD-3-Clause
+      reason: Async/sync HTTP client routed strictly through vi-squid allowlist
+    sqlalchemy:
+      license: MIT
+      reason: ORM and typed PostgreSQL 18 schema layer
+    alembic:
+      license: MIT
+      reason: Deterministic database migrations
+    fastapi:
+      license: MIT
+      reason: Model-free internal JSON API backend (vi-api)
+    defusedxml:
+      license: Python-2.0
+      reason: Safe XML/RSS/Atom parsing blocking XXE and billion-laughs attacks
+    tldextract:
+      license: BSD-3-Clause
+      reason: Offline registrable-domain corroboration for fact provenance
+    pillow:
+      license: MIT-CMU
+      reason: Pixel-rebuild sanitization, image checks, and perceptual hashing
+    cryptography:
+      license: Apache-2.0 OR BSD-3-Clause
+      reason: Confirmation ticket signing, HMAC, and cryptographic verification
+
+  extras:
+    psycopg:
+      license: LGPL-3.0-or-later
+      extra: server
+      reason: PostgreSQL 18 driver (psycopg 3) for TUF server containers
+    pgvector:
+      license: MIT
+      extra: server
+      reason: SQLAlchemy pgvector column type and HNSW similarity search
+    procrastinate:
+      license: MIT
+      extra: server
+      reason: PostgreSQL-backed durable async job queue
+    uvicorn:
+      license: BSD-3-Clause
+      extra: server
+      reason: ASGI server for vi-api
+    python-telegram-bot:
+      license: LGPL-3.0-or-later
+      extra: server
+      reason: Owner-only Telegram approval and /idea bot (vi-bot)
+    boto3:
+      license: Apache-2.0
+      extra: server
+      reason: Optional Cloudflare R2 SigV4 presigned staging for Instagram Path B1
+    trafilatura:
+      license: Apache-2.0
+      extra: intake
+      reason: Clean article text extraction inside no-network vi-intake-parser
+    python-magic:
+      license: MIT
+      extra: intake
+      reason: Magic-byte MIME verification inside vi-intake-parser
+    yara-x:
+      license: BSD-3-Clause
+      extra: intake
+      reason: Malware/polyglot rule scanning inside vi-intake-parser
+    google-genai:
+      license: Apache-2.0
+      extra: cloud
+      reason: Optional Tier 2 Gemini API SDK (only loaded when VI_ALLOW_CLOUD_AI=true)
+    nvidia-ml-py:
+      license: BSD-3-Clause
+      extra: gpu
+      reason: Direct NVML VRAM/utilization pre-flight check for GPU Arbiter (VSEC-40)
+    langgraph:
+      license: MIT
+      extra: gpu
+      reason: Autonomous Writer/Checker/Critic graph for TUF Ollama story engine
+
+  dev:
+    pytest:
+      license: MIT
+      reason: Offline unit, schema, compliance, and security policy test runner
+    pytest-asyncio:
+      license: Apache-2.0
+      reason: Async test execution for protocols, API, and bot handlers
+    ruff:
+      license: MIT
+      reason: Linting and formatting gate
+    import-linter:
+      license: BSD-2-Clause
+      reason: Architectural boundary and CaMeL Reader-Writer isolation enforcement
+
+npm:
+  apps_web:
+    next:
+      license: MIT
+      reason: Next.js 16 hardened BFF web UI (vi-web)
+    react:
+      license: MIT
+      reason: UI runtime for vi-web
+    react-dom:
+      license: MIT
+      reason: DOM renderer for vi-web
+    lucide-react:
+      license: ISC
+      reason: Studio UI icon set (zero external CDN requests)
+    recharts:
+      license: MIT
+      reason: Retention and monetization analytics charts
+    clsx:
+      license: MIT
+      reason: Conditional className helper
+    tailwind-merge:
+      license: MIT
+      reason: Safe Tailwind class merging
+    zod:
+      license: MIT
+      reason: Strict request/response runtime validation in BFF routes
+    tailwindcss:
+      license: MIT
+      reason: Utility CSS styling framework
+    "@tailwindcss/postcss":
+      license: MIT
+      reason: Tailwind v4 PostCSS plugin
+    postcss:
+      license: MIT
+      reason: CSS build pipeline
+    typescript:
+      license: Apache-2.0
+      reason: Static type checking
+    "@types/node":
+      license: MIT
+      reason: Node.js type definitions
+    "@types/react":
+      license: MIT
+      reason: React type definitions
+    "@types/react-dom":
+      license: MIT
+      reason: React DOM type definitions
+    vitest:
+      license: MIT
+      reason: Unit testing framework for middleware and components
+    "@vitejs/plugin-react":
+      license: MIT
+      reason: React transform for Vitest
+    "@testing-library/react":
+      license: MIT
+      reason: Component behavior testing
+    "@testing-library/jest-dom":
+      license: MIT
+      reason: DOM assertion matchers
+    jsdom:
+      license: MIT
+      reason: Headless DOM environment for Vitest
+    "@playwright/test":
+      license: Apache-2.0
+      reason: E2E security and accessibility verification
+    "@axe-core/playwright":
+      license: MPL-2.0
+      reason: Automated WCAG accessibility gate
+    eslint:
+      license: MIT
+      reason: JavaScript/TypeScript linting
+    eslint-config-next:
+      license: MIT
+      reason: Next.js ESLint preset
+    "@fontsource/inter":
+      license: OFL-1.1
+      reason: Offline self-hosted SIL OFL Inter font
+    "@fontsource/jetbrains-mono":
+      license: OFL-1.1
+      reason: Offline self-hosted SIL OFL JetBrains Mono font
+    "@fontsource/space-grotesk":
+      license: OFL-1.1
+      reason: Offline self-hosted SIL OFL Space Grotesk font

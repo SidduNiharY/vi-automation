@@ -1,0 +1,60 @@
+# VSEC-07: Documented, narrow Compose security-baseline exceptions.
+# Every service not listed here MUST run as user "1000:1000" with cap_drop: ["ALL"],
+# no-new-privileges:true, read_only: true, tmpfs, and strict network isolation.
+version: 1
+
+exceptions:
+  - service: vi-postgres
+    field: user_caps_and_rootfs
+    allowed_caps: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+    runs_as_root_entrypoint: true
+    drops_to_uid: "999:999"
+    read_only: false
+    justification: >-
+      Official PostgreSQL 18 entrypoint initializes PGDATA ownership and drops privileges
+      to the postgres user (uid 999) before launching the server process. read_only: false
+      is required for entrypoint runtime state on the Debian PostgreSQL image (data persists
+      on the vi_pgdata volume; /run/postgresql is tmpfs uid 999). Healthcheck calls
+      /usr/lib/postgresql/18/bin/pg_isready directly to avoid Debian Perl wrapper reading /etc/shadow.
+    review_control: VSEC-07
+
+  - service: vi-squid
+    field: user_and_caps
+    allowed_caps: ["CHOWN", "DAC_OVERRIDE", "SETGID", "SETUID", "NET_BIND_SERVICE"]
+    runs_as_root_entrypoint: true
+    drops_to_uid: "13:13"
+    justification: >-
+      Ubuntu Squid 6.6 initializes spool/log ownership and drops privileges to proxy (uid 13).
+      Must bind strictly on internal egress network 10.250.20.2:3128 with CONNECT :443 allowlists.
+    review_control: VSEC-05
+
+  - service: vi-clamav
+    field: user
+    allowed_user: "100:101"
+    network_mode: none
+    justification: >-
+      Official ClamAV non-root daemon user (clamav 100:101) runs strictly inside
+      network_mode: none communicating only over a shared Unix socket volume.
+    review_control: VSEC-06
+
+  - service: vi-clamav-update
+    field: user
+    allowed_user: "100:101"
+    justification: >-
+      freshclam runs as clamav user (100:101) fetching signatures exclusively from
+      database.clamav.net through vi-squid (10.250.20.15).
+    review_control: VSEC-05
+
+  - service: vi-renderer
+    field: chromium_no_sandbox
+    chromium_flags: ["--no-sandbox", "--disable-dev-shm-usage"]
+    network_mode: none
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    justification: >-
+      Ubuntu 26.04 sets apparmor_restrict_unprivileged_userns=1 which blocks Chromium's
+      internal user-namespace sandbox inside unprivileged containers. Running with
+      --no-sandbox is strictly confined to vi-renderer under network_mode: none,
+      read_only: true, cap_drop: ["ALL"], no-new-privileges:true, and shm_size: 1g.
+    review_control: VSEC-06

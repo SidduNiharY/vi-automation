@@ -1,0 +1,41 @@
+profile_id: tech_ai_explainers
+display_name: "Tech & AI Visual Explainers"
+language_code: "en-US"
+niche: "Systems architecture breakdowns, AI/engineering deep dives, and technical case studies"
+default_formats:
+  - youtube_long
+  - youtube_short
+  - instagram_reel
+allowed_visual_grammars:
+  - archify_choreography
+  - hyperframes_kinetic
+  - parallax_25d
+  - archival_broll
+  - animated_map
+  - procedural_3d
+sourcing_mode: official_apis_and_vault
+voice_preset: "Kokoro-82M-ONNX"
+voice_blend:
+  engine: kokoro-onnx
+  license_code: Apache-2.0
+  models:
+    - Kokoro-82M-ONNX
+  components:
+    - voice_id: am_michael
+      weight: 0.65
+    - voice_id: af_heart
+      weight: 0.35
+  speaker_map:
+    narrator: "blend:am_michael:0.65+af_heart:0.35"
+    analyst: "am_fenrir"
+warmup_cadence:
+  max_longform_per_week: 2
+  max_shorts_per_week: 5
+  max_daily_uploads: 1
+  ramp_weeks: 4
+jitter_minutes:
+  min_minutes: 15
+  max_minutes: 45
+color_lut_preset: "cobalt-studio"
+max_8gram_overlap: 0.15
+autopublish_enabled: false

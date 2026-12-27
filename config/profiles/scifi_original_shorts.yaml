@@ -1,0 +1,40 @@
+profile_id: scifi_original_shorts
+display_name: "Original Sci-Fi & Speculative Shorts"
+language_code: "en-US"
+niche: "Serialized original micro-cinema, anthology shorts, and world-bible lore"
+default_formats:
+  - youtube_short
+  - instagram_reel
+allowed_visual_grammars:
+  - parallax_25d
+  - hyperframes_kinetic
+  - procedural_3d
+  - archify_choreography
+  - ai_video_clip
+sourcing_mode: local_lore_airgapped
+voice_preset: "Kokoro-82M-ONNX"
+voice_blend:
+  engine: kokoro-onnx
+  license_code: Apache-2.0
+  models:
+    - Kokoro-82M-ONNX
+  components:
+    - voice_id: bf_emma
+      weight: 0.55
+    - voice_id: am_adam
+      weight: 0.45
+  speaker_map:
+    narrator: "blend:bf_emma:0.55+am_adam:0.45"
+    pilot: "af_nicole"
+    ai_core: "am_echo"
+warmup_cadence:
+  max_longform_per_week: 0
+  max_shorts_per_week: 4
+  max_daily_uploads: 1
+  ramp_weeks: 4
+jitter_minutes:
+  min_minutes: 15
+  max_minutes: 45
+color_lut_preset: "amber-cinema"
+max_8gram_overlap: 0.15
+autopublish_enabled: false

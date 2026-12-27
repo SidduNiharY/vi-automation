@@ -1,0 +1,49 @@
+# Secrets & environment
+secrets/*
+!secrets/.gitkeep
+.env
+.env.*
+!.env.example
+
+# Runtime data & generated media outputs
+data/
+out/
+.archify/
+.hyperframes/
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.flac
+*.onnx
+*.safetensors
+*.gguf
+*.ckpt
+*.pkl
+*.pt
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Web
+node_modules/
+apps/web/node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/coverage/
+apps/web/playwright-report/
+apps/web/test-results/
+packages/media-runner/node_modules/
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/

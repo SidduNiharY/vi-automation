@@ -1,0 +1,152 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vi-automation"
+version = "0.1.0"
+description = "Local-first, security-hardened, dual-tier AI storytelling video production and multi-platform publishing system"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "pyyaml>=6.0.2,<7",
+    "httpx>=0.28,<1",
+    "sqlalchemy>=2.0.36,<3",
+    "alembic>=1.14,<2",
+    "fastapi>=0.115,<1",
+    "defusedxml>=0.7.1,<1",
+    "tldextract>=5.1,<6",
+    "pillow>=11.0,<13",
+    "cryptography>=44.0,<47",
+]
+
+[project.optional-dependencies]
+server = [
+    "psycopg[binary]>=3.2,<4",
+    "pgvector>=0.3.6,<1",
+    "procrastinate>=3.0,<4",
+    "uvicorn[standard]>=0.34,<1",
+    "python-telegram-bot>=21.9,<23",
+    "boto3>=1.35,<2",
+]
+intake = [
+    "trafilatura>=2.0,<3",
+    "python-magic>=0.4.27,<1",
+    "yara-x>=0.10,<2",
+]
+cloud = [
+    "google-genai>=1.0,<3",
+]
+gpu = [
+    "nvidia-ml-py>=12.560,<14",
+    "langgraph>=0.2.60,<2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<10",
+    "pytest-asyncio>=0.25,<2",
+    "ruff>=0.9,<1",
+    "import-linter>=2.1,<3",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vi_automation"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: marks tests requiring live services or Docker",
+    "gpu: marks tests requiring NVIDIA GPU hardware",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["vi_automation", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S105", "S106", "S108", "S603", "S607"]
+"scripts/**/*.py" = ["S603", "S607"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.importlinter]
+root_package = "vi_automation"
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Schemas stay pure domain models"
+type = "forbidden"
+source_modules = ["vi_automation.schemas"]
+forbidden_modules = [
+    "vi_automation.adapters",
+    "vi_automation.compliance",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Compliance engine never imports adapters"
+type = "forbidden"
+source_modules = ["vi_automation.compliance"]
+forbidden_modules = [
+    "vi_automation.adapters",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Settings stays leaf configuration"
+type = "forbidden"
+source_modules = ["vi_automation.settings"]
+forbidden_modules = [
+    "vi_automation.schemas",
+    "vi_automation.compliance",
+    "vi_automation.adapters",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "CaMeL Reader isolation (no writer/db/sourcing/intake/security/publisher/bot/media/api/analytics)"
+type = "forbidden"
+source_modules = ["vi_automation.pipeline.reader"]
+forbidden_modules = [
+    "vi_automation.pipeline.writer",
+    "vi_automation.db",
+    "vi_automation.sourcing",
+    "vi_automation.intake",
+    "vi_automation.security",
+    "vi_automation.adapters",
+    "vi_automation.publisher",
+    "vi_automation.bot",
+    "vi_automation.media",
+    "vi_automation.api",
+    "vi_automation.analytics",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Z3-Pub Publisher isolation (no sourcing/intake/reader/cloud)"
+type = "forbidden"
+source_modules = ["vi_automation.publisher"]
+forbidden_modules = [
+    "vi_automation.sourcing",
+    "vi_automation.intake",
+    "vi_automation.pipeline.reader",
+    "vi_automation.adapters.cloud",
+]
+allow_indirect_imports = false

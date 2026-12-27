@@ -1,0 +1,40 @@
+profile_id: history_psych_stories
+display_name: "Untold History & Psychology Stories"
+language_code: "en-US"
+niche: "Forgotten historical events, cognitive biases, behavioral studies, and documentary essays"
+default_formats:
+  - youtube_long
+  - youtube_short
+  - instagram_reel
+allowed_visual_grammars:
+  - parallax_25d
+  - archival_broll
+  - animated_map
+  - archify_choreography
+  - hyperframes_kinetic
+sourcing_mode: archive_and_curated
+voice_preset: "Kokoro-82M-ONNX"
+voice_blend:
+  engine: kokoro-onnx
+  license_code: Apache-2.0
+  models:
+    - Kokoro-82M-ONNX
+  components:
+    - voice_id: af_heart
+      weight: 0.60
+    - voice_id: af_bella
+      weight: 0.40
+  speaker_map:
+    narrator: "blend:af_heart:0.60+af_bella:0.40"
+    quote: "bm_george"
+warmup_cadence:
+  max_longform_per_week: 1
+  max_shorts_per_week: 4
+  max_daily_uploads: 1
+  ramp_weeks: 4
+jitter_minutes:
+  min_minutes: 15
+  max_minutes: 45
+color_lut_preset: "warm-archival"
+max_8gram_overlap: 0.15
+autopublish_enabled: false

@@ -1,0 +1,125 @@
+"""Tests for VSEC-39 commercial license and Content ID enforcer."""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.fakes import FAKE_SHA256, make_sample_story_spec
+from vi_automation.compliance.licenses import (
+    BannedLicenseError,
+    validate_asset_provenance,
+    validate_model_license,
+    validate_story_spec_compliance,
+)
+from vi_automation.schemas.story_spec import AssetProvenance, TargetFormat
+
+
+@pytest.mark.parametrize(
+    ("model_id", "license_code"),
+    [
+        ("k2-fsa/OmniVoice", "CC-BY-NC-4.0"),
+        ("Breeze-TTS-2", "Apache-2.0"),
+        ("Llama-OuteTTS", "Apache-2.0"),
+        ("Drama-3-GGUF", "Apache-2.0"),
+        ("F5-TTS", "CC-BY-NC-4.0"),
+        ("edge-tts", "MIT"),
+        ("ElevenLabs Free", "COMMERCIAL-API"),
+        ("facebook/musicgen-small", "CC-BY-NC-4.0"),
+        ("AudioCraft", "MIT"),
+        ("pixabay_audio", "CC0"),
+        ("FLUX.1-dev", "Apache-2.0"),
+        ("sdxl-turbo", "MIT"),
+        ("depth-anything-v2-base", "CC-BY-NC-4.0"),
+        ("depth-anything-v2-large", "CC-BY-NC-4.0"),
+        ("depth-anything-v2-giant", "CC-BY-NC-4.0"),
+        ("PuLID", "Apache-2.0"),
+        ("InsightFace", "MIT"),
+        ("IP-Adapter-FLUX", "Apache-2.0"),
+        ("IP-Adapter-FaceID", "Apache-2.0"),
+        ("Higgsfield Free", "COMMERCIAL-API"),
+        ("Higgsfield Lite", "COMMERCIAL-API"),
+        ("sora-2", "COMMERCIAL-API"),
+        ("reddit_free", "COMMERCIAL-API"),
+        ("pytrends", "Apache-2.0"),
+    ],
+)
+def test_banned_models_and_sources_raise(model_id: str, license_code: str) -> None:
+    with pytest.raises(BannedLicenseError):
+        validate_model_license(model_id, license_code)
+
+
+def test_depth_anything_small_and_approved_licenses_pass() -> None:
+    validate_model_license("Depth-Anything-V2-Small", "Apache-2.0")
+    validate_model_license("Kokoro-82M-ONNX", "Apache-2.0")
+    validate_model_license("ACE-Step-1.5-2B", "MIT")
+    validate_model_license("FLUX.1-schnell", "Apache-2.0")
+    validate_model_license("Parakeet-TDT-0.6B", "CC-BY-4.0")
+
+
+def test_cc_by_sa_and_share_alike_raise() -> None:
+    with pytest.raises(BannedLicenseError):
+        validate_model_license("wikimedia-photo", "CC BY-SA 4.0")
+
+    asset = AssetProvenance(
+        asset_id="img-1",
+        source_name="Wikimedia Commons",
+        license_code="CC-BY-4.0",
+        sha256=FAKE_SHA256,
+        share_alike_required=True,
+    )
+    with pytest.raises(BannedLicenseError, match="share_alike_required"):
+        validate_asset_provenance(asset)
+
+
+def test_attribution_lines_emitted_for_cc_by_assets() -> None:
+    asset = AssetProvenance(
+        asset_id="img-ccby",
+        source_name="Our World in Data",
+        license_code="CC-BY-4.0",
+        sha256=FAKE_SHA256,
+        attribution_required=True,
+        attribution_text="Chart by Our World in Data (CC BY 4.0)",
+    )
+    spec = make_sample_story_spec(media_assets=[asset])
+    attributions = validate_story_spec_compliance(spec)
+    assert attributions == ["Chart by Our World in Data (CC BY 4.0)"]
+
+
+def test_short_over_60s_with_unverified_audio_blocked() -> None:
+    bad_audio = AssetProvenance(
+        asset_id="bgm-1",
+        source_name="Unknown Track",
+        license_code="CC0",
+        sha256=FAKE_SHA256,
+        is_audio=True,
+        content_id_claim_free=False,
+    )
+    spec = make_sample_story_spec(
+        target_formats=[TargetFormat.YOUTUBE_SHORT],
+        duration_per_beat_s=25.0,
+        all_audio_claim_free=True,
+        media_assets=[bad_audio],
+    )
+    with pytest.raises(BannedLicenseError, match="claim-free"):
+        validate_story_spec_compliance(spec)
+
+
+@pytest.mark.parametrize(
+    ("source_name", "source_url"),
+    [
+        ("Reddit", "https://www.reddit.com/r/tech"),
+        ("Pixabay Music", "https://pixabay.com/music/ambient-123/"),
+        ("Pixabay SFX", "https://pixabay.com/sound-effects/whoosh-1/"),
+        ("Pixabay CDN", "https://cdn.pixabay.com/audio/2026/01/track.mp3"),
+    ],
+)
+def test_reddit_and_pixabay_audio_urls_blocked(source_name: str, source_url: str) -> None:
+    asset = AssetProvenance(
+        asset_id="src-bad",
+        source_name=source_name,
+        source_url=source_url,
+        license_code="CC-BY-4.0",
+        sha256=FAKE_SHA256,
+    )
+    with pytest.raises(BannedLicenseError):
+        validate_asset_provenance(asset)
