@@ -1,0 +1,10 @@
+# Exclude honeytokens and ephemeral/re-creatable render media from Restic backups.
+secrets/youtube_admin_backup_key.json
+.env.production
+data/raw-stories/
+data/raw-media/
+data/render-bundles/
+data/render-out/
+data/quarantine/
+*.tmp
+*.partial

@@ -1,0 +1,9 @@
+# vi-cloud-ai (10.250.20.14) — Tier 2 Monetized Cloud AI Gateway (OFF BY DEFAULT, VSEC-28).
+# Ships COMMENTS-ONLY so Squid fails closed until the owner explicitly enables
+# Tier 2 (`VI_ALLOW_CLOUD_AI=true` + `--profile cloud-ai`) and uncomments exact domains.
+#
+# Tier 2 Gemini API (gemini-4-neon, gemini-3.8-flash-tts, lyria-4, nano-banana-3, omni-1.2-flash, decision-2):
+# generativelanguage.googleapis.com
+#
+# Optional Tier 2 selective hero video generation (Higgsfield):
+# api.higgsfield.ai

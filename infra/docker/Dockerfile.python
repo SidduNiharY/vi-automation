@@ -1,0 +1,100 @@
+# Multi-stage hardened Python 3.14 image for V&I Automation services (VSEC-07, VSEC-08).
+# Runtime stage strips uv and pip completely; containers run read-only as UID/GID 1000:1000.
+
+FROM python:3.14.9-slim@sha256:35caba83af2fe6da9a5d922f9b0156f21d1246a48278c58a08bd253303ba42e8 AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        apt=3.0.4 \
+        libapt-pkg7.0=3.0.4 \
+        zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+        openssl=3.5.10-1~deb13u1 \
+        libssl3t64=3.5.10-1~deb13u1 \
+        openssl-provider-legacy=3.5.10-1~deb13u1 \
+        libzstd1=1.5.7+dfsg-1+deb13u1 \
+        libc-bin=2.41-12+deb13u6 \
+        libc6=2.41-12+deb13u6 \
+        login.defs=1:4.17.5-0+deb13u1 \
+        passwd=1:4.17.5-0+deb13u1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall --yes --no-input pip \
+    && mkdir -p /app && chown 1000:1000 /app
+
+ENV HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/.venv/bin:${PATH}"
+WORKDIR /app
+USER 1000:1000
+
+FROM runtime AS build
+COPY --from=ghcr.io/astral-sh/uv:0.11.7@sha256:240fb85ab0f263ef12f492d8476aa3a2e4e1e333f7d67fbdd923d00a506a516a /uv /uvx /bin/
+ENV UV_CACHE_DIR=/tmp/uv-cache \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_HTTP_TIMEOUT=600
+COPY --chown=1000:1000 pyproject.toml uv.lock README.md ./
+COPY --chown=1000:1000 src/ ./src/
+
+FROM build AS core-build
+RUN --mount=type=cache,target=/tmp/uv-cache,uid=1000,gid=1000 uv sync --frozen --no-dev
+
+FROM runtime AS migrate
+COPY --from=core-build --chown=1000:1000 /app /app
+COPY --chown=1000:1000 alembic.ini ./
+USER 1000:1000
+CMD ["alembic", "upgrade", "head"]
+
+FROM runtime AS fetcher
+COPY --from=core-build --chown=1000:1000 /app /app
+USER 1000:1000
+CMD ["python", "-m", "vi_automation.sourcing.fetcher"]
+
+FROM runtime AS media-fetch
+COPY --from=core-build --chown=1000:1000 /app /app
+USER 1000:1000
+CMD ["python", "-m", "vi_automation.sourcing.media_fetch"]
+
+FROM runtime AS intake-parser
+# FFmpeg/ffprobe for strict protocol-whitelisted media inspection and libmagic for MIME verification.
+USER 0
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ffmpeg \
+        libmagic-mgc \
+        libmagic1t64 \
+    && rm -rf /var/lib/apt/lists/*
+USER 1000:1000
+COPY --from=core-build --chown=1000:1000 /app /app
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+CMD ["python", "-m", "vi_automation.intake.worker"]
+
+FROM runtime AS worker
+COPY --from=core-build --chown=1000:1000 /app /app
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+USER 1000:1000
+CMD ["procrastinate", "--app=vi_automation.worker.app.app", "worker", "--queues=fetch,parse,story,media,render,analytics", "--concurrency=1"]
+
+FROM runtime AS bot
+COPY --from=core-build --chown=1000:1000 /app /app
+USER 1000:1000
+CMD ["python", "-m", "vi_automation.bot.main"]
+
+FROM runtime AS publisher
+COPY --from=core-build --chown=1000:1000 /app /app
+ENV VI_ALLOW_CLOUD_AI=false
+USER 1000:1000
+CMD ["python", "-m", "vi_automation.publisher.worker"]
+
+FROM runtime AS api
+COPY --from=core-build --chown=1000:1000 /app /app
+USER 1000:1000
+CMD ["uvicorn", "vi_automation.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+
+FROM runtime AS cloud-ai
+COPY --from=core-build --chown=1000:1000 /app /app
+ENV VI_ALLOW_CLOUD_AI=false
+USER 1000:1000
+CMD ["python", "-m", "vi_automation.adapters.cloud_gateway"]

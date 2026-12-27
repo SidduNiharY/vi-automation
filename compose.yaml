@@ -1,0 +1,832 @@
+# V&I Automation hardened production Docker Compose stack.
+# Containers are named vi-<service>-1; Falco drop-in rules (30/40-vi-*.yaml)
+# and vi-alerter match on that prefix, so the project name is pinned here.
+# Coexists with TechRadarBrain on jarvis with zero port, subnet, or DB overlap:
+#   - Loopback ports: 127.0.0.1:18300-18301 (dev Postgres 18432 in compose.dev.yaml)
+#   - Egress subnet:  10.250.20.0/24 (auto pool 10.250.20.128/25)
+name: vi
+
+x-hardened: &hardened-baseline
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+  tmpfs:
+    - /tmp
+  pids_limit: 200
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  vi-postgres:
+    <<: *hardened-baseline
+    container_name: vi-postgres-1
+    build:
+      context: .
+      dockerfile: infra/postgres/Dockerfile
+    read_only: false
+    mem_limit: 1g
+    cpus: "1.5"
+    pids_limit: 200
+    tmpfs:
+      - /tmp
+      - /run/postgresql:uid=999,gid=999,mode=3777
+    networks:
+      - vi_db
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+    volumes:
+      - vi_pgdata:/var/lib/postgresql
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    secrets:
+      - pg_super_pw
+      - pg_migrator_pw
+      - pg_app_pw
+      - pg_pub_pw
+      - pg_bot_pw
+      - pg_ro_pw
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_super_pw
+      POSTGRES_DB: vi_automation
+      TZ: Asia/Kolkata
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_connections=35
+      - -c
+      - shared_preload_libraries=pgaudit
+      - -c
+      - pgaudit.log=role,ddl
+      - -c
+      - pgaudit.role=vi_auditor
+      - -c
+      - pgaudit.log_relation=on
+      - -c
+      - log_connections=on
+    # Call PostgreSQL 18 pg_isready binary directly so Debian's Perl wrapper
+    # never reads /etc/shadow and trips Falco's "Read sensitive file untrusted".
+    healthcheck:
+      test: ["CMD", "/usr/lib/postgresql/18/bin/pg_isready", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  vi-migrate:
+    <<: *hardened-baseline
+    container_name: vi-migrate-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: migrate
+    mem_limit: 512m
+    cpus: "1.0"
+    user: "1000:1000"
+    networks:
+      - vi_db
+    secrets:
+      - pg_migrator_pw
+    environment:
+      VI_SECRETS_DIR: /run/secrets
+      VI_DB_HOST: vi-postgres
+      VI_DB_NAME: vi_automation
+      VI_DB_USER: vi_migrator
+      VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: "no"
+    depends_on:
+      vi-postgres:
+        condition: service_healthy
+
+  vi-squid:
+    <<: *hardened-baseline
+    container_name: vi-squid-1
+    image: ubuntu/squid:6.6-24.04_beta@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
+    mem_limit: 512m
+    cpus: "0.5"
+    pids_limit: 200
+    networks:
+      vi_egress_internal:
+        ipv4_address: 10.250.20.2
+      vi_egress_out: {}
+    cap_add:
+      - SETUID
+      - SETGID
+    tmpfs:
+      - /tmp
+      - /var/run
+      - /var/spool/squid:uid=13,gid=13
+      - /var/log/squid:uid=13,gid=13
+    volumes:
+      - ./infra/squid/squid.conf:/etc/squid/squid.conf:ro
+      - ./infra/squid/allow_telegram.txt:/etc/squid/allow_telegram.txt:ro
+      - ./infra/squid/allow_stories.txt:/etc/squid/allow_stories.txt:ro
+      - ./infra/squid/allow_media.txt:/etc/squid/allow_media.txt:ro
+      - ./infra/squid/allow_publish.txt:/etc/squid/allow_publish.txt:ro
+      - ./infra/squid/allow_cloud_ai.txt:/etc/squid/allow_cloud_ai.txt:ro
+      - ./infra/squid/allow_clamav.txt:/etc/squid/allow_clamav.txt:ro
+    healthcheck:
+      test: ["CMD", "squid", "-k", "check"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  vi-clamav-update:
+    <<: *hardened-baseline
+    container_name: vi-clamav-update-1
+    image: clamav/clamav:1.4.6@sha256:cbc30de94b6e9b33ac14136ff45306cee02a1f9ae522394a3cc5b9215d1affe9
+    mem_limit: 512m
+    cpus: "0.5"
+    user: "100:101"
+    # Bypass upstream /init (which runs sh + chown) and run freshclam directly.
+    entrypoint: ["freshclam"]
+    command: ["--foreground", "--daemon", "--checks=12"]
+    tmpfs:
+      - /tmp
+      - /var/log/clamav:uid=100,gid=101,mode=0755
+    networks:
+      vi_egress_internal:
+        ipv4_address: 10.250.20.15
+    environment:
+      HTTP_PROXY: "http://vi-squid:3128"
+      HTTPS_PROXY: "http://vi-squid:3128"
+    volumes:
+      - vi_clamav_db:/var/lib/clamav
+      - ./infra/clamav/freshclam.conf:/etc/clamav/freshclam.conf:ro
+    healthcheck:
+      test: ["CMD", "freshclam", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      vi-squid:
+        condition: service_healthy
+
+  vi-clamav:
+    <<: *hardened-baseline
+    container_name: vi-clamav-1
+    image: clamav/clamav:1.4.6@sha256:cbc30de94b6e9b33ac14136ff45306cee02a1f9ae522394a3cc5b9215d1affe9
+    network_mode: none
+    mem_limit: 2g
+    cpus: "1.0"
+    user: "100:101"
+    # Bypass upstream /init and run clamd directly; reachable only over Unix socket.
+    entrypoint: ["clamd", "--foreground"]
+    volumes:
+      - vi_clamav_db:/var/lib/clamav:ro
+      - vi_clamav_sock:/run/clamav
+      - ./infra/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+    healthcheck:
+      test: ["CMD", "clamdscan", "--ping", "10"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  vi-fetcher:
+    <<: *hardened-baseline
+    container_name: vi-fetcher-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: fetcher
+    mem_limit: 512m
+    cpus: "1.0"
+    user: "1000:1000"
+    networks:
+      vi_db: {}
+      vi_egress_internal:
+        ipv4_address: 10.250.20.11
+    volumes:
+      - ./data/raw-stories:/data/raw-stories
+      - ./data/parse-jobs:/data/parse-jobs
+      - ./infra/squid/allow_stories.txt:/etc/squid/allow_stories.txt:ro
+    secrets:
+      - pg_app_pw
+    environment:
+      VI_SECRETS_DIR: /run/secrets
+      VI_DB_HOST: vi-postgres
+      VI_DB_NAME: vi_automation
+      VI_DB_USER: vi_app
+      HTTP_PROXY: "http://vi-squid:3128"
+      HTTPS_PROXY: "http://vi-squid:3128"
+      VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      vi-postgres:
+        condition: service_healthy
+      vi-squid:
+        condition: service_healthy
+
+  vi-media-fetch:
+    <<: *hardened-baseline
+    container_name: vi-media-fetch-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: media-fetch
+    mem_limit: 512m
+    cpus: "1.0"
+    user: "1000:1000"
+    networks:
+      vi_db: {}
+      vi_egress_internal:
+        ipv4_address: 10.250.20.12
+    volumes:
+      - ./data/raw-media:/data/raw-media
+      - ./data/parse-jobs:/data/parse-jobs
+      - ./infra/squid/allow_media.txt:/etc/squid/allow_media.txt:ro
+    secrets:
+      - pg_app_pw
+    environment:
+      VI_SECRETS_DIR: /run/secrets
+      VI_DB_HOST: vi-postgres
+      VI_DB_NAME: vi_automation
+      VI_DB_USER: vi_app
+      HTTP_PROXY: "http://vi-squid:3128"
+      HTTPS_PROXY: "http://vi-squid:3128"
+      VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      vi-postgres:
+        condition: service_healthy
+      vi-squid:
+        condition: service_healthy
+
+  vi-intake-parser:
+    <<: *hardened-baseline
+    container_name: vi-intake-parser-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: intake-parser
+    init: true
+    network_mode: none
+    mem_limit: 3g
+    cpus: "2.0"
+    user: "1000:1000"
+    # Join clamav group (gid 101) to connect to mode-0660 /run/clamav/clamd.sock.
+    group_add:
+      - "101"
+    volumes:
+      - ./data/raw-stories:/data/raw-stories:ro
+      - ./data/raw-media:/data/raw-media:ro
+      - ./data/mac-uploads:/data/mac-uploads:ro
+      - ./data/parse-jobs:/data/parse-jobs
+      - ./data/clean:/data/clean
+      - ./data/quarantine:/data/quarantine
+      - vi_clamav_sock:/run/clamav
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      VI_CLAMAV_SOCKET: /run/clamav/clamd.sock
+      VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  vi-worker:
+    <<: *hardened-baseline
+    container_name: vi-worker-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: worker
+    mem_limit: 2g
+    cpus: "2.0"
+    user: "1000:1000"
+    networks:
+      - vi_db
+      - vi_core
+    volumes:
+      - ./data/clean:/data/clean
+      - ./data/quarantine:/data/quarantine
+      - ./data/render-bundles:/data/render-bundles
+      - ./data/render-out:/data/render-out
+      - ./data/approved-exports:/data/approved-exports
+      - ./data/review-out:/data/review-out
+      - ./data/mac-inbox:/data/mac-inbox:ro
+      - ./data/status:/data/status:ro
+      - /run/gpu-arbiter:/run/gpu-arbiter
+    secrets:
+      - pg_app_pw
+    environment:
+      VI_SECRETS_DIR: /run/secrets
+      VI_DB_HOST: vi-postgres
+      VI_DB_NAME: vi_automation
+      VI_DB_USER: vi_app
+      VI_ALLOW_CLOUD_AI: "${VI_ALLOW_CLOUD_AI:-false}"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      vi-postgres:
+        condition: service_healthy
+
+  vi-voice:
+    <<: *hardened-baseline
+    container_name: vi-voice-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.voice
+      target: voice
+    init: true
+    mem_limit: 3g
+    cpus: "2.0"
+    user: "1000:1000"
+    networks:
+      - vi_core
+    volumes:
+      - ./data/render-bundles:/data/render-bundles
+      - ./data/voice-out:/data/voice-out
+      - ./data/models:/opt/models:ro
+      - /run/gpu-arbiter:/run/gpu-arbiter
+    environment:
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp/cache
+      CUDA_CACHE_PATH: /tmp/cuda-cache
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      TORCH_HOME: /opt/models/torch
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  vi-renderer:
+    <<: *hardened-baseline
+    container_name: vi-renderer-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.renderer
+      target: renderer
+    init: true
+    network_mode: none
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    cpus: "4.0"
+    pids_limit: 256
+    shm_size: "1g"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+      - /dev/shm:rw,noexec,nosuid,size=1g
+    volumes:
+      - ./data/render-bundles:/data/render-bundles:ro
+      - ./data/render-out:/data/render-out
+    environment:
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp/.config
+      XDG_CACHE_HOME: /tmp/.cache
+      TMPDIR: /tmp
+      CHROME_CRASHPAD_PIPE_NAME: ""
+      CHROMIUM_FLAGS: "--headless=new --no-sandbox --disable-gpu --disable-background-networking --disable-default-apps --disable-extensions --disable-sync --metrics-recording-only --no-first-run"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(0)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  vi-bot:
+    <<: *hardened-baseline
+    container_name: vi-bot-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: bot
+    mem_limit: 512m
+    cpus: "0.5"
+    user: "1000:1000"
+    networks:
+      vi_db: {}
+      vi_egress_internal:
+        ipv4_address: 10.250.20.10
+    secrets:
+      - pg_bot_pw
+      - vi_telegram_token
+    environment:
+      VI_SECRETS_DIR: /run/secrets
+      VI_DB_HOST: vi-postgres
+      VI_DB_NAME: vi_automation
+      VI_DB_USER: vi_bot
+      HTTP_PROXY: "http://vi-squid:3128"
+      HTTPS_PROXY: "http://vi-squid:3128"
+      VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      vi-postgres:
+        condition: service_healthy
+      vi-squid:
+        condition: service_healthy
+
+  # Z3-Pub isolated Outbox Executor: zero LLM access, zero untrusted intake mounts,
+  # read-only approved-exports, exclusive holder of YouTube & Instagram OAuth tokens.
+  vi-publisher:
+    <<: *hardened-baseline
+    container_name: vi-publisher-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: publisher
+    mem_limit: 512m
+    cpus: "1.0"
+    user: "1000:1000"
+    networks:
+      vi_db: {}
+      vi_egress_internal:
+        ipv4_address: 10.250.20.13
+    volumes:
+      - ./data/approved-exports:/data/approved-exports:ro
+    secrets:
+      - pg_pub_pw
+      - yt_oauth_client
+      - yt_refresh_token
+      - ig_access_token
+    environment:
+      VI_SECRETS_DIR: /run/secrets
+      VI_DB_HOST: vi-postgres
+      VI_DB_NAME: vi_automation
+      VI_DB_USER: vi_publisher
+      VI_IG_UPLOAD_MODE: "${VI_IG_UPLOAD_MODE:-resumable}"
+      VI_ALLOW_CLOUD_AI: "false"
+      HTTP_PROXY: "http://vi-squid:3128"
+      HTTPS_PROXY: "http://vi-squid:3128"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      vi-postgres:
+        condition: service_healthy
+      vi-squid:
+        condition: service_healthy
+
+  vi-api:
+    <<: *hardened-baseline
+    container_name: vi-api-1
+    profiles:
+      - web
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: api
+    mem_limit: 1g
+    cpus: "1.0"
+    user: "1000:1000"
+    networks:
+      - vi_db
+      - vi_core
+      - vi_web_internal
+    volumes:
+      - ./data/mac-uploads:/data/mac-uploads
+      - ./data/review-out:/data/review-out:ro
+      - ./data/approved-exports:/data/approved-exports:ro
+      - ./data/status:/data/status:ro
+    secrets:
+      - pg_app_pw
+      - vi_web_token
+      - vi_mac_api_token
+    environment:
+      VI_ENV: "${VI_ENV:-prod}"
+      VI_SECRETS_DIR: /run/secrets
+      VI_DB_HOST: vi-postgres
+      VI_DB_NAME: vi_automation
+      VI_DB_USER: vi_app
+      VI_OWNER_LOGIN: "${VI_OWNER_LOGIN:-owner@local}"
+      VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      vi-postgres:
+        condition: service_healthy
+
+  vi-web:
+    <<: *hardened-baseline
+    container_name: vi-web-1
+    profiles:
+      - web
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.web
+    mem_limit: 512m
+    cpus: "1.0"
+    user: "1000:1000"
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000
+    networks:
+      - vi_web_internal
+      - vi_edge
+    ports:
+      - "127.0.0.1:18300:3000"
+    secrets:
+      - vi_web_token
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      VI_API_URL: "http://vi-api:8000"
+      VI_WEB_TOKEN_FILE: /run/secrets/vi_web_token
+      VI_OWNER_LOGIN: "${VI_OWNER_LOGIN:-}"
+      VI_PUBLIC_ORIGIN: "${VI_PUBLIC_ORIGIN:-}"
+      VI_ALLOWED_HOSTS: "${VI_ALLOWED_HOSTS:-127.0.0.1:18300,localhost:18300}"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      vi-api:
+        condition: service_healthy
+
+  # On-demand remote HyperFrames Studio preview (loopback-only, no outbound NAT).
+  vi-preview:
+    <<: *hardened-baseline
+    container_name: vi-preview-1
+    profiles:
+      - preview
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.renderer
+      target: preview
+    init: true
+    mem_limit: 1g
+    cpus: "1.0"
+    pids_limit: 200
+    shm_size: "512m"
+    user: "1000:1000"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    networks:
+      - vi_edge
+    ports:
+      - "127.0.0.1:18301:18301"
+    volumes:
+      - ./data/render-bundles:/data/render-bundles:ro
+      - ./data/render-out:/data/render-out:ro
+    environment:
+      HOME: /tmp
+      PORT: "18301"
+      HOST: "0.0.0.0"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:18301/').then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # Opt-in local RTX 3060 image/depth generation (FLUX.1-schnell GGUF Q4,
+  # SDXL-Lightning, Depth Anything V2 Small). Safetensors/GGUF only; gated by
+  # NVML pre-flight + /run/gpu-arbiter/gpu.lock flock.
+  vi-comfyui:
+    <<: *hardened-baseline
+    container_name: vi-comfyui-1
+    profiles:
+      - gpu
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.voice
+      target: comfyui
+    init: true
+    mem_limit: 4g
+    cpus: "2.0"
+    pids_limit: 200
+    user: "1000:1000"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+    networks:
+      - vi_core
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities:
+                - compute
+                - video
+                - utility
+    volumes:
+      - ./data/models:/opt/models:ro
+      - ./data/comfyui-out:/data/comfyui-out
+      - /run/gpu-arbiter:/run/gpu-arbiter
+    environment:
+      HOME: /tmp
+      CUDA_CACHE_PATH: /tmp/cuda-cache
+      XDG_CACHE_HOME: /tmp/cache
+      NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      TORCH_HOME: /opt/models/torch
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # Tier 2 Monetized Cloud AI Gateway (OFF by default — VSEC-28).
+  # Only starts with `--profile cloud-ai` AND `VI_ALLOW_CLOUD_AI=true`;
+  # `allow_cloud_ai.txt` ships comments-only so Squid denies all calls until opted in.
+  vi-cloud-ai:
+    <<: *hardened-baseline
+    container_name: vi-cloud-ai-1
+    profiles:
+      - cloud-ai
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: cloud-ai
+    mem_limit: 512m
+    cpus: "1.0"
+    user: "1000:1000"
+    networks:
+      vi_core: {}
+      vi_egress_internal:
+        ipv4_address: 10.250.20.14
+    volumes:
+      - ./infra/squid/allow_cloud_ai.txt:/etc/squid/allow_cloud_ai.txt:ro
+    environment:
+      VI_SECRETS_DIR: /run/secrets
+      VI_ALLOW_CLOUD_AI: "${VI_ALLOW_CLOUD_AI:-false}"
+      HTTP_PROXY: "http://vi-squid:3128"
+      HTTPS_PROXY: "http://vi-squid:3128"
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    depends_on:
+      vi-squid:
+        condition: service_healthy
+
+  # Ephemeral test probe used by `make test-egress` to verify Squid ACLs.
+  vi-egress-probe:
+    <<: *hardened-baseline
+    profiles:
+      - test
+    image: curlimages/curl:8.12.1@sha256:94e9e444bcba979c2ea12e27ae39bee4cd10bc7041a472c4727a558e213744e6
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 50
+    user: "1000:1000"
+    networks:
+      vi_egress_internal:
+        ipv4_address: 10.250.20.20
+    environment:
+      HTTP_PROXY: "http://vi-squid:3128"
+      HTTPS_PROXY: "http://vi-squid:3128"
+      http_proxy: "http://vi-squid:3128"
+      https_proxy: "http://vi-squid:3128"
+    healthcheck:
+      test: ["CMD", "curl", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 2
+
+networks:
+  vi_db:
+    internal: true
+  vi_core:
+    internal: true
+  vi_web_internal:
+    internal: true
+  vi_edge:
+    # Loopback-only host port publishing (127.0.0.1:18300-18301) with outbound NAT disabled.
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  vi_egress_internal:
+    internal: true
+    # Fixed addresses below .128 enable per-client Squid ACLs and instant alerter attribution.
+    ipam:
+      config:
+        - subnet: 10.250.20.0/24
+          ip_range: 10.250.20.128/25
+  vi_egress_out:
+    internal: false
+
+volumes:
+  vi_pgdata:
+  vi_clamav_db:
+  vi_clamav_sock:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=100,gid=101,mode=0750"
+
+secrets:
+  pg_super_pw:
+    file: ./secrets/pg_super_pw
+  pg_migrator_pw:
+    file: ./secrets/pg_migrator_pw
+  pg_app_pw:
+    file: ./secrets/pg_app_pw
+  pg_pub_pw:
+    file: ./secrets/pg_pub_pw
+  pg_bot_pw:
+    file: ./secrets/pg_bot_pw
+  pg_ro_pw:
+    file: ./secrets/pg_ro_pw
+  vi_telegram_token:
+    file: ./secrets/vi_telegram_token
+  yt_oauth_client:
+    file: ./secrets/yt_oauth_client
+  yt_refresh_token:
+    file: ./secrets/yt_refresh_token
+  ig_access_token:
+    file: ./secrets/ig_access_token
+  vi_web_token:
+    file: ./secrets/vi_web_token
+  vi_mac_api_token:
+    file: ./secrets/vi_mac_api_token

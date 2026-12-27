@@ -1,0 +1,24 @@
+[Unit]
+Description=V&I Automation host security alerter (Falco vi-*, auditd vi_*, vi-squid TCP_DENIED, pgaudit)
+After=docker.service falco-modern-bpf.service auditd.service
+Wants=falco-modern-bpf.service auditd.service
+
+[Service]
+Type=simple
+User=igniter_sid
+SupplementaryGroups=adm
+WorkingDirectory=/home/igniter_sid/vi-automation
+Environment=VI_ALERTER_STATE_DIR=/var/lib/vi-alerter
+Environment=VI_INCIDENTS_DIR=/home/igniter_sid/vi-automation/data/incidents
+Environment=VI_CONTAINMENT_DRY_RUN=true
+Environment=TZ=Asia/Kolkata
+ExecStart=/home/igniter_sid/vi-automation/.venv/bin/python -m vi_automation.security.alerter
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vi-alerter /home/igniter_sid/vi-automation/data/incidents
+
+[Install]
+WantedBy=multi-user.target

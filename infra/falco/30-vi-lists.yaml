@@ -1,0 +1,64 @@
+# V&I Automation Falco program lists and container macro (VSEC-34).
+# Installed as /etc/falco/rules.d/30-vi-lists.yaml — strictly non-overlapping
+# with TechRadarBrain's 10-techradar-lists.yaml / 20-techradar-rules.yaml.
+
+- list: vi_postgres_programs
+  items: [postgres, pg_isready, pg_dump, pg_restore, psql]
+
+- list: vi_migrate_programs
+  items: [alembic, python]
+
+- list: vi_squid_programs
+  items: [squid, log_file_daemon]
+
+- list: vi_clamav_update_programs
+  items: [freshclam]
+
+- list: vi_clamav_programs
+  items: [clamd, clamdscan]
+
+- list: vi_fetcher_programs
+  items: [python]
+
+- list: vi_media_fetch_programs
+  items: [python]
+
+- list: vi_intake_parser_programs
+  items: [python, ffprobe, ffmpeg]
+
+- list: vi_worker_programs
+  items: [python, procrastinate]
+
+- list: vi_voice_programs
+  items: [python, ffmpeg, ffprobe]
+
+- list: vi_renderer_programs
+  items: [node, chrome, chromium, headless_shell, chrome_crashpad_handler, ffmpeg, ffprobe]
+
+- list: vi_bot_programs
+  items: [python]
+
+- list: vi_publisher_programs
+  items: [python, ffprobe]
+
+- list: vi_api_programs
+  items: [python, uvicorn]
+
+- list: vi_web_programs
+  items: [node]
+
+- list: vi_preview_programs
+  items: [node]
+
+- list: vi_comfyui_programs
+  items: [python]
+
+- list: vi_cloud_ai_programs
+  items: [python]
+
+- macro: vi_app_container
+  condition: >
+    (container.name startswith "vi-" and not (
+      container.name startswith "vi-egress-probe" or
+      container.name startswith "vi-vi-egress-probe"
+    ))

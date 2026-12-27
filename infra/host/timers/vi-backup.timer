@@ -1,0 +1,12 @@
+[Unit]
+Description=V&I Automation nightly database backup and weekly encrypted Restic snapshot (05:05 IST)
+
+[Timer]
+# Scheduled at 05:05 IST to stay clear of TechRadarBrain's 01:00-05:00 IST night window
+# (backup 02:30, AIDE 03:15, Lynis 04:00) and before vi's 05:15-06:15 IST render window.
+OnCalendar=*-*-* 05:05:00 Asia/Kolkata
+Persistent=true
+Unit=vi-backup.service
+
+[Install]
+WantedBy=timers.target

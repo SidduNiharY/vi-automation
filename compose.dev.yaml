@@ -1,0 +1,13 @@
+# Development override for local DB access only (strictly loopback 127.0.0.1:18432).
+# Never deployed on production jarvis without explicit developer intent.
+services:
+  vi-postgres:
+    ports:
+      - "127.0.0.1:18432:5432"
+    networks:
+      - vi_db
+      - vi_dev_host
+
+networks:
+  vi_dev_host:
+    internal: false

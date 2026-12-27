@@ -1,0 +1,96 @@
+rules:
+  - id: vi-subprocess-shell-true
+    message: "VSEC-32: subprocess with shell=True is forbidden; pass an explicit argv list."
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.run(..., shell=True, ...)
+          - pattern: subprocess.Popen(..., shell=True, ...)
+          - pattern: subprocess.call(..., shell=True, ...)
+          - pattern: subprocess.check_call(..., shell=True, ...)
+          - pattern: subprocess.check_output(..., shell=True, ...)
+          - pattern: asyncio.create_subprocess_shell(...)
+          - pattern: os.system(...)
+
+  - id: vi-no-eval-or-exec
+    message: "VSEC-32: eval() and exec() are forbidden in V&I Automation."
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: vi-no-unsafe-pickle-or-yaml
+    message: "VSEC-19/VSEC-32: pickle deserialization and unsafe yaml.load() are forbidden; use JSON/safetensors/yaml.safe_load."
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: _pickle.load(...)
+      - pattern: _pickle.loads(...)
+      - pattern: yaml.unsafe_load(...)
+      - pattern: |
+          yaml.load($DATA)
+
+  - id: vi-torch-load-without-weights-only
+    message: "VSEC-19: torch.load() must set weights_only=True (prefer safetensors/ONNX/GGUF)."
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern: torch.load(...)
+      - pattern-not: torch.load(..., weights_only=True, ...)
+
+  - id: vi-no-trust-remote-code
+    message: "VSEC-19: trust_remote_code=True is strictly forbidden on local model loaders."
+    severity: ERROR
+    languages: [python]
+    pattern: $FUNC(..., trust_remote_code=True, ...)
+
+  - id: vi-no-wildcard-bind
+    message: "VSEC-01/VSEC-02: Never bind application servers directly to 0.0.0.0 in Python code; bind to 127.0.0.1 or configure via container env."
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: uvicorn.run(..., host="0.0.0.0", ...)
+      - pattern: $SOCK.bind(("0.0.0.0", ...))
+      - pattern: $APP.run(..., host="0.0.0.0", ...)
+
+  - id: vi-no-ffmpeg-strip-metadata
+    message: "VSEC-39/VD17: Never pass -map_metadata -1 to FFmpeg; preserve C2PA/IPTC provenance metadata."
+    severity: ERROR
+    languages: [python, javascript, typescript]
+    pattern-regex: '-map_metadata["''\s,]+-1'
+
+  - id: vi-banned-noncommercial-models-or-sources
+    message: "VSEC-39: Non-commercial model weights, banned TTS/audio, or ToS-prohibited sources are permanently forbidden."
+    severity: ERROR
+    languages: [python, yaml, json]
+    paths:
+      exclude:
+        - "tests/**"
+        - "src/vi_automation/compliance/**"
+        - "docs/**"
+        - "security/semgrep/**"
+    pattern-regex: '(?i)(omnivoice|f5-tts|musicgen|flux\.1-dev|sdxl-turbo|depth-anything-v2-base|depth-anything-v2-large|edge-tts|edge_tts|pytrends|oauth\.reddit\.com|sora-2|sora_2)'
+
+  - id: vi-no-unapproved-direct-http
+    message: "VSEC-05/VSEC-21: Direct requests/urllib/httpx calls outside the SSRF-guarded Squid client are forbidden."
+    severity: ERROR
+    languages: [python]
+    paths:
+      exclude:
+        - "src/vi_automation/security/**"
+        - "src/vi_automation/sourcing/**"
+        - "src/vi_automation/publisher/**"
+        - "tests/**"
+    pattern-either:
+      - pattern: requests.get(...)
+      - pattern: requests.post(...)
+      - pattern: requests.request(...)
+      - pattern: urllib.request.urlopen(...)
+      - pattern: httpx.get(...)
+      - pattern: httpx.post(...)
+      - pattern: httpx.Client(...)
+      - pattern: httpx.AsyncClient(...)

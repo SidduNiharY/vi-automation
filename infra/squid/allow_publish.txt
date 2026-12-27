@@ -1,0 +1,14 @@
+# vi-publisher (10.250.20.13) — Isolated Z3-Pub publishing & analytics endpoints ONLY.
+# Never add story feeds, archival media domains, or cloud AI endpoints here.
+
+# YouTube Data API v3 & YouTube Analytics API
+oauth2.googleapis.com
+www.googleapis.com
+
+# Instagram Reels Path A (Primary Recommended: Facebook Login for Business resumable upload)
+graph.facebook.com
+rupload.facebook.com
+
+# Optional Path B1 (Uncomment ONLY if using Instagram Login + private Cloudflare R2 staging)
+# graph.instagram.com
+# <account_id>.r2.cloudflarestorage.com

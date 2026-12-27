@@ -1,0 +1,34 @@
+# vi-fetcher (10.250.20.11) — Verified Profile 1 & Profile 2 story & trend sources.
+# Permanently banned (NEVER add): *.reddit.com, www.gutenberg.org, bit.ly, t.co, tinyurl.com.
+
+# Profile 1: Tech & AI Visual Explainers
+hacker-news.firebaseio.com
+api.github.com
+github.com
+export.arxiv.org
+arxiv.org
+api.openalex.org
+api.crossref.org
+huggingface.co
+blog.cloudflare.com
+openai.com
+deepmind.google
+www.anthropic.com
+engineering.fb.com
+stripe.com
+
+# Profile 2: Untold History, Psychology & Science Stories
+en.wikipedia.org
+api.wikimedia.org
+eutils.ncbi.nlm.nih.gov
+pmc.ncbi.nlm.nih.gov
+www.loc.gov
+tile.loc.gov
+api.si.edu
+ids.si.edu
+api.worldbank.org
+ourworldindata.org
+
+# Trends & Audience Signal (replaces archived pytrends)
+trends.google.com
+www.googleapis.com

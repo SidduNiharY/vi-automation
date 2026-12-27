@@ -1,0 +1,62 @@
+# Multi-stage hardened offline renderer image for vi-renderer & vi-preview (VSEC-06, VSEC-07, VSEC-08).
+# Runs Node 22 LTS (matching .nvmrc 22.21.1), headless Chromium, FFmpeg, offline bundled fonts,
+# and HyperFrames / Archify media-runner inside network_mode: none — zero host Chrome required.
+
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS builder
+WORKDIR /app/packages/media-runner
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
+    NEXT_TELEMETRY_DISABLED=1
+COPY packages/media-runner/package.json packages/media-runner/pnpm-lock.yaml* packages/media-runner/package-lock.json* ./
+RUN if [ -f package-lock.json ]; then npm ci --ignore-scripts; \
+    elif [ -f package.json ]; then npm install --ignore-scripts --no-audit --no-fund; fi
+COPY packages/media-runner/ ./
+
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
+# Install headless Chromium, FFmpeg, and offline fonts (so HTML/GSAP renders never fetch Google Fonts),
+# then strip npm/npx/corepack/yarn from the runtime image to reduce supply-chain & shell surface.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        chromium \
+        ffmpeg \
+        fonts-liberation \
+        fonts-dejavu-core \
+        fonts-noto-core \
+        fonts-noto-color-emoji \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+        /usr/local/lib/node_modules/npm \
+        /usr/local/lib/node_modules/corepack \
+        /opt/yarn-v1.22.22 \
+        /usr/local/bin/npm \
+        /usr/local/bin/npx \
+        /usr/local/bin/corepack \
+        /usr/local/bin/yarn \
+        /usr/local/bin/yarnpkg \
+    && mkdir -p /app /data/render-bundles /data/render-out \
+    && chown -R 1000:1000 /app /data
+
+ENV NODE_ENV=production \
+    HOME=/tmp \
+    XDG_CONFIG_HOME=/tmp/.config \
+    XDG_CACHE_HOME=/tmp/.cache \
+    TMPDIR=/tmp \
+    CHROME_PATH=/usr/bin/chromium \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium \
+    PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium \
+    CHROME_CRASHPAD_PIPE_NAME=""
+
+WORKDIR /app/packages/media-runner
+COPY --from=builder --chown=1000:1000 /app/packages/media-runner /app/packages/media-runner
+
+USER 1000:1000
+
+FROM runtime AS renderer
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 \
+    CMD ["node", "-e", "process.exit(0)"]
+CMD ["node", "render-worker.mjs"]
+
+FROM runtime AS preview
+EXPOSE 18301
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:18301/').then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"]
+CMD ["node", "preview-server.mjs"]

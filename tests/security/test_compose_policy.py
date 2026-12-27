@@ -1,0 +1,226 @@
+"""Compose, Dockerfile, Squid allowlist, and coexistence policy tests (VSEC-01..VSEC-40)."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+COMPOSE_FILE = REPO_ROOT / "compose.yaml"
+COMPOSE_DEV_FILE = REPO_ROOT / "compose.dev.yaml"
+EXCEPTIONS_FILE = REPO_ROOT / "infra" / "policy" / "compose_exceptions.yaml"
+SQUID_CONF = REPO_ROOT / "infra" / "squid" / "squid.conf"
+SQUID_DIR = REPO_ROOT / "infra" / "squid"
+
+TECHRADAR_PORTS = {3000, 3001, 7860, 8384, 11434, 11435, 55432}
+REQUIRED_NO_NETWORK_SERVICES = {"vi-clamav", "vi-intake-parser", "vi-renderer"}
+SHA256_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
+PUBLISHED_PORT_RE = re.compile(r"^127\.0\.0\.1:(\d+):(\d+)(?:/(?:tcp|udp))?$")
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def _load_exceptions_by_service() -> dict[str, list[dict[str, Any]]]:
+    data = _load_yaml(EXCEPTIONS_FILE)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for entry in data.get("exceptions", []):
+        assert len(str(entry.get("justification", "")).strip()) >= 20, (
+            f"Exception for {entry.get('service')} must have >=20-char justification."
+        )
+        grouped.setdefault(entry["service"], []).append(entry)
+    return grouped
+
+
+def test_compose_project_identity_and_disjoint_subnet() -> None:
+    compose = _load_yaml(COMPOSE_FILE)
+    assert compose["name"] == "vi"
+
+    networks = compose["networks"]
+    egress = networks["vi_egress_internal"]
+    assert egress.get("internal") is True
+    ipam_cfg = egress["ipam"]["config"][0]
+    assert ipam_cfg["subnet"] == "10.250.20.0/24"
+    assert ipam_cfg["ip_range"] == "10.250.20.128/25"
+    assert ipam_cfg["subnet"] != "10.250.10.0/24"
+
+    edge = networks["vi_edge"]
+    assert edge["driver_opts"]["com.docker.network.bridge.enable_ip_masquerade"] == "false"
+
+
+def test_compose_ports_loopback_only_and_disjoint_range() -> None:
+    for path in (COMPOSE_FILE, COMPOSE_DEV_FILE):
+        compose = _load_yaml(path)
+        for svc_name, svc in compose.get("services", {}).items():
+            for raw_port in svc.get("ports", []):
+                port_str = str(raw_port)
+                wildcard = ".".join(["0", "0", "0", "0"])
+                assert not port_str.startswith(wildcard), f"{svc_name} binds wildcard: {port_str}"
+                match = PUBLISHED_PORT_RE.match(port_str)
+                assert match, f"{path.name}:{svc_name} port must bind 127.0.0.1:<port>: {port_str}"
+                host_port = int(match.group(1))
+                assert 18000 <= host_port <= 18999, (
+                    f"{path.name}:{svc_name} port {host_port} outside 18000-18999"
+                )
+                assert host_port not in TECHRADAR_PORTS
+
+
+def test_compose_baseline_hardening_and_exceptions() -> None:
+    compose = _load_yaml(COMPOSE_FILE)
+    exceptions = _load_exceptions_by_service()
+
+    for svc_name, svc in compose["services"].items():
+        assert svc.get("privileged") is not True, f"{svc_name} must never be privileged"
+        assert svc.get("network_mode") != "host", f"{svc_name} must never use host network_mode"
+        assert "ALL" in svc.get("cap_drop", []), f"{svc_name} missing cap_drop: ALL"
+        assert "no-new-privileges:true" in svc.get("security_opt", []), (
+            f"{svc_name} missing no-new-privileges:true"
+        )
+        assert svc.get("mem_limit"), f"{svc_name} missing mem_limit"
+        assert svc.get("cpus"), f"{svc_name} missing cpus"
+        assert svc.get("pids_limit"), f"{svc_name} missing pids_limit"
+
+        # No container may mount the host Docker socket or root/home directories.
+        for vol in svc.get("volumes", []):
+            vol_str = str(vol)
+            assert "/var/run/docker.sock" not in vol_str, f"{svc_name} mounts docker.sock!"
+            assert not vol_str.startswith("/:/"), f"{svc_name} mounts host root /!"
+            assert not vol_str.startswith("/home:"), f"{svc_name} mounts /home!"
+
+        # Check exec-form healthchecks.
+        hc = svc.get("healthcheck")
+        assert isinstance(hc, dict), f"{svc_name} missing healthcheck"
+        test_cmd = hc.get("test")
+        assert isinstance(test_cmd, list) and test_cmd[0] == "CMD", (
+            f"{svc_name} healthcheck must be exec-form ['CMD', ...]"
+        )
+
+        # Check non-root user & cap_add against compose_exceptions.yaml.
+        svc_exc = exceptions.get(svc_name, [])
+        allows_root = any(e.get("runs_as_root_entrypoint") is True for e in svc_exc)
+        allowed_users = {str(e["allowed_user"]) for e in svc_exc if "allowed_user" in e}
+        allowed_users.add("1000:1000")
+        if not allows_root:
+            assert str(svc.get("user")) in allowed_users, (
+                f"{svc_name} user={svc.get('user')!r} not in {allowed_users}"
+            )
+
+        allowed_caps = {cap for e in svc_exc for cap in e.get("allowed_caps", [])}
+        for cap in svc.get("cap_add", []):
+            assert cap in allowed_caps, f"{svc_name} cap_add {cap!r} not in compose_exceptions.yaml"
+
+        # Check read_only: true unless service has an explicit read_only: false exception.
+        if svc.get("read_only") is not True:
+            assert any(e.get("read_only") is False for e in svc_exc), (
+                f"{svc_name} has read_only={svc.get('read_only')!r} without documented exception"
+            )
+
+
+def test_no_network_sandboxes_and_postgres_pg_isready() -> None:
+    compose = _load_yaml(COMPOSE_FILE)
+    svcs = compose["services"]
+
+    for svc_name in REQUIRED_NO_NETWORK_SERVICES:
+        assert svcs[svc_name].get("network_mode") == "none", (
+            f"{svc_name} MUST run with network_mode: none"
+        )
+        assert "networks" not in svcs[svc_name]
+
+    pg_hc = svcs["vi-postgres"]["healthcheck"]["test"]
+    assert pg_hc[1] == "/usr/lib/postgresql/18/bin/pg_isready", (
+        "vi-postgres must call /usr/lib/postgresql/18/bin/pg_isready directly"
+    )
+
+
+def test_publisher_outbox_isolation_and_readonly_exports() -> None:
+    compose = _load_yaml(COMPOSE_FILE)
+    pub = compose["services"]["vi-publisher"]
+
+    vols = [str(v) for v in pub.get("volumes", [])]
+    assert "./data/approved-exports:/data/approved-exports:ro" in vols
+    for forbidden in ("raw-stories", "raw-media", "clean", "render-bundles", "mac-uploads"):
+        assert all(forbidden not in v for v in vols), f"vi-publisher must not mount {forbidden}"
+
+    # OAuth tokens must be mounted ONLY in vi-publisher.
+    oauth_secrets = {"yt_oauth_client", "yt_refresh_token", "ig_access_token"}
+    for svc_name, svc in compose["services"].items():
+        mounted = set(svc.get("secrets", []))
+        if svc_name == "vi-publisher":
+            assert oauth_secrets.issubset(mounted)
+        else:
+            assert mounted.isdisjoint(oauth_secrets), (
+                f"{svc_name} must never mount publisher OAuth secrets: {mounted & oauth_secrets}"
+            )
+
+
+def test_all_images_and_dockerfiles_pinned_with_sha256() -> None:
+    compose = _load_yaml(COMPOSE_FILE)
+    for svc_name, svc in compose["services"].items():
+        if "image" in svc:
+            assert SHA256_DIGEST_RE.search(svc["image"]), (
+                f"{svc_name} image missing @sha256 digest: {svc['image']}"
+            )
+
+    dockerfiles = sorted((REPO_ROOT / "infra").rglob("Dockerfile*"))
+    assert len(dockerfiles) >= 5
+    for df in dockerfiles:
+        stages: set[str] = set()
+        for line in df.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^\s*FROM\s+(\S+)(?:\s+AS\s+(\S+))?", line, re.IGNORECASE)
+            if not match:
+                continue
+            image_ref, alias = match.group(1), match.group(2)
+            if image_ref not in stages:
+                assert SHA256_DIGEST_RE.search(image_ref), f"{df}: unpinned FROM {image_ref}"
+            if alias:
+                stages.add(alias)
+
+
+def test_squid_config_and_allowlists_fail_closed() -> None:
+    squid_text = SQUID_CONF.read_text(encoding="utf-8")
+    for required in (
+        "acl SSL_ports port 443",
+        "acl blocked_dst dst",
+        "100.64.0.0/10",
+        "169.254.0.0/16",
+        "http_access deny blocked_dst",
+        "http_access deny !CONNECT",
+        "http_access deny CONNECT !SSL_ports",
+        "http_access deny all",
+        "read_timeout 30 minutes",
+        "request_body_max_size 0 KB",
+        "pinger_enable off",
+        "10.250.20.10",
+        "10.250.20.11",
+        "10.250.20.12",
+        "10.250.20.13",
+        "10.250.20.14",
+        "10.250.20.15",
+    ):
+        assert required in squid_text, f"squid.conf missing required directive: {required}"
+
+    # VSEC-28: allow_cloud_ai.txt MUST ship comments-only by default.
+    cloud_active = [
+        line.strip()
+        for line in (SQUID_DIR / "allow_cloud_ai.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert cloud_active == [], f"allow_cloud_ai.txt must be empty by default: {cloud_active}"
+
+    # VSEC-39: permanently banned domains never appear in any active allowlist.
+    banned_fragments = ("reddit.com", "gutenberg.org", "bit.ly", "t.co", "tinyurl.com", "pixabay")
+    for allow_file in sorted(SQUID_DIR.glob("allow_*.txt")):
+        active_domains = [
+            line.strip().lower()
+            for line in allow_file.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        for domain in active_domains:
+            for banned in banned_fragments:
+                assert banned not in domain, f"Banned domain {domain!r} in {allow_file.name}"

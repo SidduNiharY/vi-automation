@@ -1,0 +1,49 @@
+# Multi-stage hardened offline voice & local-gen runtime (VSEC-07, VSEC-08, VSEC-19).
+# Enforces HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, safetensors/ONNX/GGUF only,
+# strips uv/pip in runtime, and redirects CUDA JIT cache into /tmp for read_only: true.
+
+FROM python:3.14.9-slim@sha256:35caba83af2fe6da9a5d922f9b0156f21d1246a48278c58a08bd253303ba42e8 AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ffmpeg \
+        libsndfile1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall --yes --no-input pip \
+    && mkdir -p /app /opt/models && chown -R 1000:1000 /app /opt/models
+
+ENV HOME=/tmp \
+    XDG_CACHE_HOME=/tmp/cache \
+    CUDA_CACHE_PATH=/tmp/cuda-cache \
+    TORCH_HOME=/opt/models/torch \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/.venv/bin:${PATH}"
+WORKDIR /app
+USER 1000:1000
+
+FROM runtime AS build
+COPY --from=ghcr.io/astral-sh/uv:0.11.7@sha256:240fb85ab0f263ef12f492d8476aa3a2e4e1e333f7d67fbdd923d00a506a516a /uv /uvx /bin/
+ENV UV_CACHE_DIR=/tmp/uv-cache \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_HTTP_TIMEOUT=600
+COPY --chown=1000:1000 pyproject.toml uv.lock README.md ./
+COPY --chown=1000:1000 src/ ./src/
+RUN --mount=type=cache,target=/tmp/uv-cache,uid=1000,gid=1000 uv sync --frozen --no-dev
+
+FROM runtime AS voice
+COPY --from=build --chown=1000:1000 /app /app
+USER 1000:1000
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 \
+    CMD ["python", "-c", "import sys; sys.exit(0)"]
+CMD ["python", "-m", "vi_automation.media.voice_worker"]
+
+FROM runtime AS comfyui
+COPY --from=build --chown=1000:1000 /app /app
+USER 1000:1000
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 \
+    CMD ["python", "-c", "import sys; sys.exit(0)"]
+CMD ["python", "-m", "vi_automation.media.comfyui_worker"]

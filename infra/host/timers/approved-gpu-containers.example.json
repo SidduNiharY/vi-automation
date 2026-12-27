@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "description": "Shared host allowlist of containers permitted to hold RTX 3060 GPU compute contexts on jarvis (VSEC-40 / SEC-64).",
+  "install_path": "/etc/hostsec/approved-gpu-containers.json",
+  "approved_containers": [
+    "techradar-ollama-1",
+    "techradar-voice-worker-1",
+    "techradar-voice-live-1",
+    "techradar-evals-1",
+    "vi-voice-1",
+    "vi-comfyui-1",
+    "vi-renderer-1"
+  ]
+}

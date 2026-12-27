@@ -1,0 +1,210 @@
+# V&I Automation Falco runtime detection rules (VSEC-34, VSEC-40).
+# Installed as /etc/falco/rules.d/40-vi-rules.yaml alongside TechRadarBrain's
+# 10/20-techradar-*.yaml. Validates cleanly with `sudo falco --dry-run`.
+
+- macro: vi_runtime_setup
+  # Docker/runc preparing container start or exec-form healthchecks; pinned to
+  # host runc executable not residing in container upper writable layer.
+  condition: >
+    proc.is_exe_upper_layer = false and (
+      proc.exepath = /usr/bin/runc or
+      (evt.type in (execve, execveat) and proc.exepath = /runc and proc.pexepath = /usr/bin/runc)
+    )
+
+# 1. Shell or package manager inside any vi-* container
+- rule: VI shell or package manager in container
+  desc: A shell or package manager was spawned inside a V&I Automation container
+  condition: >
+    evt.type in (execve, execveat) and
+    vi_app_container and
+    proc.name in (sh, bash, dash, ash, zsh, apt, apt-get, dpkg, pip, pip3, npm, npx, pnpm, yarn, uv)
+  output: "VI shell or package manager spawned in container (user=%user.name container=%container.name proc=%proc.name cmdline=%proc.cmdline)"
+  priority: CRITICAL
+  tags: [security, vi, container]
+
+# 2. Network reconnaissance or transfer tool inside any vi-* container
+- rule: VI network tool in container
+  desc: A network CLI tool was spawned inside a V&I Automation container
+  condition: >
+    evt.type in (execve, execveat) and
+    vi_app_container and
+    proc.name in (curl, wget, nc, ncat, socat, ssh, scp, telnet, nmap)
+  output: "VI network tool spawned in container (user=%user.name container=%container.name proc=%proc.name cmdline=%proc.cmdline)"
+  priority: CRITICAL
+  tags: [security, vi, network, container]
+
+# 3. Unexpected program outside per-service allowlist
+- rule: VI unexpected program
+  desc: A process outside the per-service allowlist started inside a vi-* container
+  condition: >
+    evt.type in (execve, execveat) and
+    vi_app_container and not vi_runtime_setup and (
+      (container.name startswith "vi-postgres" and not proc.name in (vi_postgres_programs)) or
+      (container.name startswith "vi-migrate" and not proc.name in (vi_migrate_programs)) or
+      (container.name startswith "vi-squid" and not proc.name in (vi_squid_programs)) or
+      (container.name startswith "vi-clamav-update" and not proc.name in (vi_clamav_update_programs)) or
+      (container.name startswith "vi-clamav" and not container.name startswith "vi-clamav-update" and not proc.name in (vi_clamav_programs)) or
+      (container.name startswith "vi-fetcher" and not proc.name in (vi_fetcher_programs)) or
+      (container.name startswith "vi-media-fetch" and not proc.name in (vi_media_fetch_programs)) or
+      (container.name startswith "vi-intake-parser" and not proc.name in (vi_intake_parser_programs)) or
+      (container.name startswith "vi-worker" and not proc.name in (vi_worker_programs)) or
+      (container.name startswith "vi-voice" and not proc.name in (vi_voice_programs)) or
+      (container.name startswith "vi-renderer" and not proc.name in (vi_renderer_programs)) or
+      (container.name startswith "vi-bot" and not proc.name in (vi_bot_programs)) or
+      (container.name startswith "vi-publisher" and not proc.name in (vi_publisher_programs)) or
+      (container.name startswith "vi-api" and not proc.name in (vi_api_programs)) or
+      (container.name startswith "vi-web" and not proc.name in (vi_web_programs)) or
+      (container.name startswith "vi-preview" and not proc.name in (vi_preview_programs)) or
+      (container.name startswith "vi-comfyui" and not proc.name in (vi_comfyui_programs)) or
+      (container.name startswith "vi-cloud-ai" and not proc.name in (vi_cloud_ai_programs))
+    )
+  output: "VI unexpected program started in container (container=%container.name proc=%proc.name cmdline=%proc.cmdline) exe=%proc.exepath pexe=%proc.pexepath"
+  priority: WARNING
+  tags: [security, vi, container]
+
+# 4. Network connection attempt from network_mode: none sandboxes
+- rule: VI connection from no-network service
+  desc: Network connection attempt from a no-network V&I sandbox container
+  condition: >
+    evt.type = connect and fd.type in (ipv4, ipv6) and (
+      container.name startswith "vi-intake-parser" or
+      container.name startswith "vi-renderer" or
+      (container.name startswith "vi-clamav" and not container.name startswith "vi-clamav-update")
+    )
+  output: "VI network connection attempt from no-network service (container=%container.name fd.name=%fd.name)"
+  priority: CRITICAL
+  tags: [security, vi, network, container]
+
+# 5. Internal-only container connecting outside Docker/loopback peers
+# Restricts strictly to loopback, Docker bridge pools (vi_db/vi_core/vi_web_internal),
+# and V&I's dedicated 10.250.20.0/24 subnet — never TechRadar 10.250.10.0/24 or LAN.
+- rule: VI connection outside allowed peers
+  desc: Internal-only V&I container connected outside private V&I Docker or loopback networks
+  condition: >
+    evt.type = connect and fd.type in (ipv4, ipv6) and (
+      container.name startswith "vi-postgres" or
+      container.name startswith "vi-migrate" or
+      container.name startswith "vi-worker" or
+      container.name startswith "vi-voice" or
+      container.name startswith "vi-api" or
+      container.name startswith "vi-web" or
+      container.name startswith "vi-preview" or
+      container.name startswith "vi-comfyui"
+    ) and not (
+      fd.rnet in (127.0.0.0/8, 172.16.0.0/12, 10.250.20.0/24) or
+      fd.rip = "::1"
+    )
+  output: "VI internal-only container connecting outside allowed peers (container=%container.name fd.name=%fd.name)"
+  priority: CRITICAL
+  tags: [security, vi, network, container]
+
+# 6. Egress-capable service bypassing vi-squid
+# Allows ONLY loopback, internal Docker bridges (vi_db/vi_core), and vi-squid (10.250.20.2).
+# Blocks TechRadar Squid (10.250.10.2) and LAN destinations.
+- rule: VI outbound not via squid
+  desc: Outbound internet connection initiated directly rather than through vi-squid (10.250.20.2)
+  condition: >
+    evt.type = connect and fd.type in (ipv4, ipv6) and (
+      container.name startswith "vi-bot" or
+      container.name startswith "vi-fetcher" or
+      container.name startswith "vi-media-fetch" or
+      container.name startswith "vi-publisher" or
+      container.name startswith "vi-cloud-ai" or
+      container.name startswith "vi-clamav-update"
+    ) and not (
+      fd.rnet in (127.0.0.0/8, 172.16.0.0/12) or
+      fd.rip = "10.250.20.2" or
+      fd.rip = "::1"
+    )
+  output: "VI outbound connection not routed via vi-squid (container=%container.name fd.name=%fd.name)"
+  priority: CRITICAL
+  tags: [security, vi, network, container]
+
+# 7. Secret opened by unexpected program (protects YouTube & Meta OAuth tokens)
+- rule: VI secret read by unexpected program
+  desc: A Docker secret under /run/secrets/ was opened by an unexpected program in a vi-* container
+  condition: >
+    evt.type in (open, openat, openat2) and
+    fd.name startswith "/run/secrets/" and
+    vi_app_container and not vi_runtime_setup and (
+      (container.name startswith "vi-postgres" and not proc.name in (vi_postgres_programs)) or
+      (container.name startswith "vi-migrate" and not proc.name in (vi_migrate_programs)) or
+      (container.name startswith "vi-fetcher" and not proc.name in (vi_fetcher_programs)) or
+      (container.name startswith "vi-media-fetch" and not proc.name in (vi_media_fetch_programs)) or
+      (container.name startswith "vi-worker" and not proc.name in (vi_worker_programs)) or
+      (container.name startswith "vi-bot" and not proc.name in (vi_bot_programs)) or
+      (container.name startswith "vi-publisher" and not proc.name in (vi_publisher_programs)) or
+      (container.name startswith "vi-api" and not proc.name in (vi_api_programs)) or
+      (container.name startswith "vi-web" and not proc.name in (vi_web_programs)) or
+      (container.name startswith "vi-cloud-ai" and not proc.name in (vi_cloud_ai_programs))
+    )
+  output: "VI secret opened by unexpected program (container=%container.name file=%fd.name proc=%proc.name cmdline=%proc.cmdline)"
+  priority: CRITICAL
+  tags: [security, vi, secrets, container]
+
+# 8. Write outside allowed tmpfs or mounted data volumes
+- rule: VI write outside tmpfs or volumes
+  desc: File write in a vi-* container outside allowed tmpfs or volume mount paths
+  condition: >
+    evt.type in (open, openat, openat2) and
+    evt.is_open_write = true and
+    fd.type in (file, directory) and
+    vi_app_container and not vi_runtime_setup and
+    not (
+      fd.name startswith "/tmp/" or
+      fd.name startswith "/dev/" or
+      fd.name startswith "/proc/" or
+      fd.name startswith "/data/" or
+      fd.name startswith "/run/gpu-arbiter/" or
+      (container.name startswith "vi-postgres" and
+        (fd.name startswith "/var/lib/postgresql/" or fd.name startswith "/var/run/postgresql/" or fd.name startswith "/run/postgresql/")) or
+      (container.name startswith "vi-squid" and
+        (fd.name startswith "/var/spool/squid/" or fd.name startswith "/var/log/squid/" or fd.name startswith "/var/run/")) or
+      (container.name startswith "vi-clamav" and not container.name startswith "vi-clamav-update" and fd.name startswith "/run/clamav/") or
+      (container.name startswith "vi-clamav-update" and
+        (fd.name startswith "/var/lib/clamav/" or fd.name startswith "/var/log/clamav/")) or
+      (container.name startswith "vi-web" and fd.name startswith "/app/.next/cache/")
+    )
+  output: "VI write outside allowed tmpfs or volume paths (container=%container.name file=%fd.name proc=%proc.name)"
+  priority: WARNING
+  tags: [security, vi, container]
+
+# 9. Root process spawned in non-root container
+- rule: VI new root process
+  desc: A UID 0 process started in a vi-* container that is not permitted to start as root
+  condition: >
+    evt.type in (execve, execveat) and
+    vi_app_container and user.uid = 0 and
+    not (
+      container.name startswith "vi-postgres" or
+      container.name startswith "vi-squid"
+    )
+  output: "VI root process spawned in non-root container (container=%container.name proc=%proc.name cmdline=%proc.cmdline)"
+  priority: CRITICAL
+  tags: [security, vi, container]
+
+# 10. Docker socket access from any vi-* container
+- rule: VI docker socket access
+  desc: Docker socket was accessed from inside a V&I Automation container
+  condition: >
+    evt.type in (open, openat, openat2, connect) and
+    vi_app_container and
+    fd.name = "/var/run/docker.sock"
+  output: "VI docker socket accessed from inside container (container=%container.name proc=%proc.name cmdline=%proc.cmdline)"
+  priority: CRITICAL
+  tags: [security, vi, container]
+
+# Narrow append-only override for NVIDIA Container Toolkit CDI hook on opt-in GPU services.
+# Pinned strictly to nvidia-cdi-hook executing memfd:runc_cloned:ldconfig — zero overlap
+# with TechRadarBrain's 20-techradar-rules.yaml overrides.
+- rule: Fileless execution via memfd_create
+  condition: >
+    and not ((
+               container.name startswith "vi-voice" or
+               container.name startswith "vi-comfyui" or
+               container.name startswith "vi-renderer"
+             )
+             and proc.pexepath = /usr/bin/nvidia-cdi-hook
+             and proc.exepath = "memfd:runc_cloned:ldconfig")
+  override:
+    condition: append

@@ -1,0 +1,11 @@
+[Unit]
+Description=V&I Automation container image digest and filesystem diff integrity check
+
+[Timer]
+# Runs every 10 minutes at :05 offset so it never overlaps TechRadarBrain's :00/10 check.
+OnCalendar=*:05/10:00
+Persistent=false
+Unit=vi-integrity.service
+
+[Install]
+WantedBy=timers.target

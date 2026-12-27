@@ -1,0 +1,13 @@
+[Unit]
+Description=V&I Automation backup job (pg_dump + Sunday encrypted Restic)
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=igniter_sid
+WorkingDirectory=/home/igniter_sid/vi-automation
+ExecStart=/bin/bash /home/igniter_sid/vi-automation/infra/backup/backup.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/igniter_sid/vi-automation/data /mnt/backup

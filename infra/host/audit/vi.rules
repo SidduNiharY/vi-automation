@@ -1,0 +1,13 @@
+# V&I Automation auditd rules (VSEC-10, VSEC-34).
+# Installed as /etc/audit/rules.d/vi.rules — non-overlapping with techradar.rules.
+
+# Watch V&I secrets directory for writes and attribute modifications
+-w /home/igniter_sid/vi-automation/secrets -p wa -k vi_secret_change
+
+# Honeytoken watches (read, write, or attribute change triggers CRITICAL alert)
+-w /home/igniter_sid/vi-automation/secrets/youtube_admin_backup_key.json -p rwa -k vi_honey
+-w /home/igniter_sid/vi-automation/.env.production -p rwa -k vi_honey
+-w /var/lib/vi-honey -p rwa -k vi_honey
+
+# Watch shared GPU coexistence allowlist for unauthorized edits
+-w /etc/hostsec/approved-gpu-containers.json -p wa -k vi_gpu_policy

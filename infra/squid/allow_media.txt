@@ -1,0 +1,30 @@
+# vi-media-fetch (10.250.20.12) — Commercial-cleared archival visuals & SFX ONLY (VSEC-39).
+# Permanently banned: Pixabay Audio / unverified stock audio, CC BY-SA / NC / ND sources.
+
+# Smithsonian Open Access (CC0)
+api.si.edu
+ids.si.edu
+
+# NASA Image & Video Library (US Gov PD, logo/likeness-checked)
+images-api.nasa.gov
+images-assets.nasa.gov
+
+# Wikimedia Commons (auto-filtered strictly to PD / CC0 / CC-BY)
+commons.wikimedia.org
+upload.wikimedia.org
+
+# Openverse (auto-filtered strictly to license=cc0,pdm,by)
+api.openverse.org
+
+# Library of Congress (verified pre-1930 / no known restrictions)
+www.loc.gov
+tile.loc.gov
+
+# Pexels (Commercial-cleared visuals/B-roll)
+api.pexels.com
+images.pexels.com
+videos.pexels.com
+
+# Freesound (CC0 / CC-BY SFX only)
+freesound.org
+cdn.freesound.org

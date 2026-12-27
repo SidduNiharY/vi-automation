@@ -1,0 +1,2 @@
+# vi-bot (10.250.20.10) — Telegram Bot API ONLY (VSEC-22).
+api.telegram.org

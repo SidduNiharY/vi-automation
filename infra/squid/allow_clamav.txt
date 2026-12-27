@@ -1,0 +1,2 @@
+# vi-clamav-update (10.250.20.15) — ClamAV freshclam signature updates ONLY.
+database.clamav.net

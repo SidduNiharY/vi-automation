@@ -1,0 +1,6 @@
+#!/bin/sh
+# Minimal setpriv shim replacing the Go gosu binary (eliminates Go stdlib CVEs).
+set -eu
+user="$1"
+shift
+exec setpriv --reuid="$user" --regid="$(id -g "$user")" --init-groups -- "$@"
