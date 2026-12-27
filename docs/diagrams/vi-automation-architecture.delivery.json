@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "43aa37f2-1c75-4a58-a969-e870ebab21e1",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/.archify/architecture-vi-automation-system-20261225-131500/candidate.json",
+  "output": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+  "specification": {
+    "sha256": "ad65a8dcc98f23ccf20eb194d7d6249d57ebf834b923ef78e5b4efef9f29d4de",
+    "bytes": 5694
+  },
+  "artifact": {
+    "sha256": "16bcd296154e47950f5cefd2726d305b0cf5a50c922fea2a546b9fc3a66b749d",
+    "bytes": 959986
+  }
+}

@@ -1,0 +1,411 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "startedAt": "2026-12-25T07:50:13.272Z",
+  "specification": {
+    "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/.archify/architecture-vi-automation-system-20261225-131500/candidate.json",
+    "sha256": "7e4d2fe645cd94d7da323437b0ca34030bcd8a9ba745fce2df81978b8f9266be",
+    "bytes": 5411
+  },
+  "artifact": {
+    "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+    "sha256": "ed71c33ea0d7155a6f6720ff209f5413675a5ef26e464b53e5b631820806651f",
+    "bytes": 960534
+  },
+  "stages": {
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "/Users/siddumanju/.nvm/versions/node/v22.21.1/bin/node",
+        "/Users/siddumanju/.gemini/config/plugins/archify/skills/archify/bin/archify.mjs",
+        "deliver",
+        "architecture",
+        "/Users/siddumanju/Desktop/Resume Projects/V&I automation/.archify/architecture-vi-automation-system-20261225-131500/candidate.json",
+        "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+        "--quality",
+        "showcase",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "7e4d2fe645cd94d7da323437b0ca34030bcd8a9ba745fce2df81978b8f9266be",
+          "bytes": 5411
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 4807,
+      "command": [
+        "/Users/siddumanju/.nvm/versions/node/v22.21.1/bin/node",
+        "/Users/siddumanju/.gemini/config/plugins/archify/skills/archify/bin/archify.mjs",
+        "deliver",
+        "architecture",
+        "/Users/siddumanju/Desktop/Resume Projects/V&I automation/.archify/architecture-vi-automation-system-20261225-131500/candidate.json",
+        "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+        "--quality",
+        "showcase",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "5e762516-4f8b-4cf7-b7a0-2e4529726905",
+        "ok": true,
+        "command": "deliver",
+        "type": "architecture",
+        "input": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/.archify/architecture-vi-automation-system-20261225-131500/candidate.json",
+        "output": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+        "specification": {
+          "sha256": "7e4d2fe645cd94d7da323437b0ca34030bcd8a9ba745fce2df81978b8f9266be",
+          "bytes": 5411
+        },
+        "artifact": {
+          "sha256": "ed71c33ea0d7155a6f6720ff209f5413675a5ef26e464b53e5b631820806651f",
+          "bytes": 960534
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 224,
+      "command": [
+        "/Users/siddumanju/.nvm/versions/node/v22.21.1/bin/node",
+        "/Users/siddumanju/.gemini/config/plugins/archify/skills/archify/bin/archify.mjs",
+        "check",
+        "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+        "artifact": {
+          "sha256": "ed71c33ea0d7155a6f6720ff209f5413675a5ef26e464b53e5b631820806651f",
+          "bytes": 960534
+        },
+        "checks": [
+          {
+            "name": "single_svg",
+            "ok": true,
+            "details": [
+              "found 1 <svg> block(s)"
+            ]
+          },
+          {
+            "name": "finite_svg",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "orthogonal_arrows",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "label_route_clearance",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_crossings",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_corridors",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "container_border_runs",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "route_rhythm",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "legend_clearance",
+            "ok": true,
+            "details": []
+          }
+        ],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "showcase",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 0
+          },
+          "metrics": {
+            "properCrossings": 0,
+            "resolvedCrossovers": 2,
+            "ambiguousCorridors": 0,
+            "arrowheadCollisions": 0,
+            "containerBorderRuns": 0,
+            "labelRouteClearanceIssues": 0,
+            "labelCanvasOverflowIssues": 0,
+            "minLabelRouteClearance": 12.1,
+            "desktopReadabilityIssues": 0,
+            "viewportHeightIssues": 0,
+            "minProjectedNodeTextPx": 9,
+            "maxBends": 2,
+            "routesOverSuggestedBends": 0,
+            "maxStretch": 1.347,
+            "routesOverSuggestedStretch": 0,
+            "minSegmentPx": 16,
+            "minInteriorSegmentPx": 100,
+            "shortSegmentCount": 0,
+            "shortEndpointSegmentCount": 0,
+            "shortInteriorSegmentCount": 0,
+            "microSegmentCount": 0
+          },
+          "suggestedLimits": {
+            "bendsPerRelationship": 2,
+            "stretch": 1.35,
+            "segmentPx": 16,
+            "microSegmentPx": 8
+          },
+          "routeReview": {
+            "crossings": [
+              {
+                "left": {
+                  "from": "vi_fetcher",
+                  "to": "intake_parser",
+                  "label": "raw bytes",
+                  "collectionIndex": 2,
+                  "artifactIndex": 3
+                },
+                "right": {
+                  "from": "owner_mac",
+                  "to": "vi_review",
+                  "label": "Tailscale approve",
+                  "collectionIndex": 8,
+                  "artifactIndex": 9
+                },
+                "point": [
+                  510,
+                  468
+                ]
+              },
+              {
+                "left": {
+                  "from": "vi_worker",
+                  "to": "vi_renderer",
+                  "label": "render bundle",
+                  "collectionIndex": 6,
+                  "artifactIndex": 7
+                },
+                "right": {
+                  "from": "owner_mac",
+                  "to": "vi_review",
+                  "label": "Tailscale approve",
+                  "collectionIndex": 8,
+                  "artifactIndex": 9
+                },
+                "point": [
+                  621,
+                  624
+                ]
+              }
+            ],
+            "detours": []
+          },
+          "leadingSpace": {
+            "measured": true,
+            "emptyTopPx": 48,
+            "emptyTopRatio": 0.037,
+            "occupiedTop": 48,
+            "viewBoxTop": 0,
+            "canvasHeight": 1294,
+            "typicalNodeHeight": 60,
+            "reviewSuggested": false
+          },
+          "desktopReadability": {
+            "budgetBasis": "legacy-930",
+            "readerContract": "declared-wide-v1",
+            "availableDiagramWidth": 930,
+            "actualBudgetPx": 930,
+            "limit": "legacy",
+            "requestedTargetPx": 7.5,
+            "requestedTargetMet": true,
+            "hardFloorPx": 6,
+            "hardFloorMet": true,
+            "minimumOwner": {
+              "kind": "boundary",
+              "id": null
+            },
+            "minimumSourceTextPx": 9,
+            "minimumProjectedTextPx": 9,
+            "semanticTextCount": 42
+          },
+          "issues": []
+        },
+        "provenance": "current",
+        "deliveryReceiptId": "5e762516-4f8b-4cf7-b7a0-2e4529726905"
+      }
+    },
+    "browser-check": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": 6970,
+      "command": [
+        "/Users/siddumanju/.nvm/versions/node/v22.21.1/bin/node",
+        "/Users/siddumanju/.gemini/config/plugins/archify/skills/archify/bin/archify.mjs",
+        "browser-check",
+        "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+        "--json",
+        "--require-provenance"
+      ],
+      "execution": "in-process",
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "browser-check",
+        "evidenceKind": "automated-browser",
+        "status": "fail",
+        "visualReview": "not-requested",
+        "provenance": "current",
+        "deliveryReceiptId": "5e762516-4f8b-4cf7-b7a0-2e4529726905",
+        "artifact": {
+          "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+          "sha256": "ed71c33ea0d7155a6f6720ff209f5413675a5ef26e464b53e5b631820806651f",
+          "bytes": 960534
+        },
+        "state": {
+          "detail": "read",
+          "motion": "still"
+        },
+        "chrome": {
+          "status": "available",
+          "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        },
+        "diagnostics": [
+          {
+            "code": "viewer/browser-check-runtime",
+            "severity": "error",
+            "message": "browser-check could not complete its Chrome inspection.",
+            "subject": {
+              "artifact": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html"
+            },
+            "evidence": {
+              "reason": "Chrome DevTools read pipe failed: stream ended\nChrome process: still running.\nChrome stderr:\nsandbox_extension_issue_file_to_process failed for /Applications/Google Chrome.app: 1 (Operation not permitted)\n[1225/132025.233942:ERROR:third_party/crashpad/crashpad/client/crash_report_database_mac.mm:90] stat /Users/siddumanju/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[1225/132025.236718:ERROR:third_party/crashpad/crashpad/util/file/file_io.cc:103] ReadExactly: expected 8, observed 0\n[1225/132025.237454:ERROR:third_party/crashpad/crashpad/client/crash_report_database_mac.mm:90] stat /Users/siddumanju/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[86309:9328175:1225/132025.432000:ERROR:net/cert/internal/trust_store_mac.cc:732] SecItemCopyMatching error: Error Domain=NSOSStatusErrorDomain Code=-50 \"paramErr: error in user parameter list\" (-50)\nChrome transport: Node v22.21.1, libuv 1.51.0, darwin; pid=86309, exitCode=null, signalCode=null.\nChrome read pipe: readable=false, ended=true, destroyed=false, receivedBytes=0, messages=0, bufferedBytes=0.\nChrome write pipe: writable=true, ended=false, destroyed=false, completedWrites=1, writtenBytes=50, bufferedBytes=0."
+            },
+            "supportedFixes": [
+              "resolve the reported Chrome inspection error, then rerun browser-check"
+            ]
+          }
+        ],
+        "containment": {
+          "status": "fail",
+          "policy": "fit-or-reader-declared-readable-vertical-scroll",
+          "viewports": []
+        },
+        "themeStates": {
+          "status": "fail",
+          "viewports": []
+        },
+        "readability": {
+          "status": "fail",
+          "minimumProjectedNodeTextPx": 6,
+          "viewports": []
+        },
+        "viewerChrome": {
+          "status": "fail",
+          "viewports": []
+        },
+        "captures": {
+          "status": "not-requested",
+          "screenshots": [],
+          "contactSheet": null
+        },
+        "sidecars": {
+          "receipt": "vi-automation-architecture.browser-check.json",
+          "files": []
+        },
+        "error": "Chrome DevTools read pipe failed: stream ended\nChrome process: still running.\nChrome stderr:\nsandbox_extension_issue_file_to_process failed for /Applications/Google Chrome.app: 1 (Operation not permitted)\n[1225/132025.233942:ERROR:third_party/crashpad/crashpad/client/crash_report_database_mac.mm:90] stat /Users/siddumanju/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[1225/132025.236718:ERROR:third_party/crashpad/crashpad/util/file/file_io.cc:103] ReadExactly: expected 8, observed 0\n[1225/132025.237454:ERROR:third_party/crashpad/crashpad/client/crash_report_database_mac.mm:90] stat /Users/siddumanju/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[86309:9328175:1225/132025.432000:ERROR:net/cert/internal/trust_store_mac.cc:732] SecItemCopyMatching error: Error Domain=NSOSStatusErrorDomain Code=-50 \"paramErr: error in user parameter list\" (-50)\nChrome transport: Node v22.21.1, libuv 1.51.0, darwin; pid=86309, exitCode=null, signalCode=null.\nChrome read pipe: readable=false, ended=true, destroyed=false, receivedBytes=0, messages=0, bufferedBytes=0.\nChrome write pipe: writable=true, ended=false, destroyed=false, completedWrites=1, writtenBytes=50, bufferedBytes=0."
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "viewer/browser-check-runtime",
+      "severity": "error",
+      "message": "browser-check could not complete its Chrome inspection.",
+      "subject": {
+        "artifact": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html"
+      },
+      "evidence": {
+        "reason": "Chrome DevTools read pipe failed: stream ended\nChrome process: still running.\nChrome stderr:\nsandbox_extension_issue_file_to_process failed for /Applications/Google Chrome.app: 1 (Operation not permitted)\n[1225/132025.233942:ERROR:third_party/crashpad/crashpad/client/crash_report_database_mac.mm:90] stat /Users/siddumanju/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[1225/132025.236718:ERROR:third_party/crashpad/crashpad/util/file/file_io.cc:103] ReadExactly: expected 8, observed 0\n[1225/132025.237454:ERROR:third_party/crashpad/crashpad/client/crash_report_database_mac.mm:90] stat /Users/siddumanju/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[86309:9328175:1225/132025.432000:ERROR:net/cert/internal/trust_store_mac.cc:732] SecItemCopyMatching error: Error Domain=NSOSStatusErrorDomain Code=-50 \"paramErr: error in user parameter list\" (-50)\nChrome transport: Node v22.21.1, libuv 1.51.0, darwin; pid=86309, exitCode=null, signalCode=null.\nChrome read pipe: readable=false, ended=true, destroyed=false, receivedBytes=0, messages=0, bufferedBytes=0.\nChrome write pipe: writable=true, ended=false, destroyed=false, completedWrites=1, writtenBytes=50, bufferedBytes=0."
+      },
+      "supportedFixes": [
+        "resolve the reported Chrome inspection error, then rerun browser-check"
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.finalize.json",
+    "summaryReceipt": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.finalize-summary.json",
+    "browserCheckReceipt": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "browser-check",
+  "finishedAt": "2026-12-25T07:50:25.449Z",
+  "durationMs": 12176,
+  "update": {
+    "status": "unavailable",
+    "installedVersion": null,
+    "availableVersion": null,
+    "releaseNotes": null,
+    "checkedAt": null,
+    "source": null,
+    "noticeRequired": false,
+    "noticeText": null,
+    "reason": "check-failed"
+  }
+}

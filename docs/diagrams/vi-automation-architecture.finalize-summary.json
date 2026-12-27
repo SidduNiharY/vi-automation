@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/.archify/architecture-vi-automation-system-20261225-131500/candidate.json",
+    "sha256": "7e4d2fe645cd94d7da323437b0ca34030bcd8a9ba745fce2df81978b8f9266be",
+    "bytes": 5411
+  },
+  "artifact": {
+    "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html",
+    "sha256": "ed71c33ea0d7155a6f6720ff209f5413675a5ef26e464b53e5b631820806651f",
+    "bytes": 960534
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "fail"
+  },
+  "failedStage": "browser-check",
+  "diagnostics": [
+    {
+      "code": "viewer/browser-check-runtime",
+      "severity": "error",
+      "message": "browser-check could not complete its Chrome inspection.",
+      "subject": {
+        "artifact": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.html"
+      },
+      "evidence": {
+        "reason": "Chrome DevTools read pipe failed: stream ended\nChrome process: still running.\nChrome stderr:\nsandbox_extension_issue_file_to_process failed for /Applications/Google Chrome.app: 1 (Operation not permitted)\n[1225/132025.233942:ERROR:third_party/crashpad/crashpad/client/crash_report_database_mac.mm:90] stat /Users/siddumanju/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[1225/132025.236718:ERROR:third_party/crashpad/crashpad/util/file/file_io.cc:103] ReadExactly: expected 8, observed 0\n[1225/132025.237454:ERROR:third_party/crashpad/crashpad/client/crash_report_database_mac.mm:90] stat /Users/siddumanju/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[86309:9328175:1225/132025.432000:ERROR:net/cert/internal/trust_store_mac.cc:732] SecItemCopyMatching error: Error Domain=NSOSStatusErrorDomain Code=-50 \"paramErr: error in user parameter list\" (-50)\nChrome transport: Node v22.21.1, libuv 1.51.0, darwin; pid=86309, exitCode=null, signalCode=null.\nChrome read pipe: readable=false, ended=true, destroyed=false, receivedBytes=0, messages=0, bufferedBytes=0.\nChrome write pipe: writable=true, ended=false, destroyed=false, completedWrites=1, writtenBytes=50, bufferedBytes=0."
+      },
+      "supportedFixes": [
+        "resolve the reported Chrome inspection error, then rerun browser-check"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.finalize.json",
+    "summaryReceipt": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.finalize-summary.json",
+    "browserCheckReceipt": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/docs/diagrams/vi-automation-architecture.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 12176,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  }
+}
