@@ -1,0 +1,233 @@
+<!--
+  U1 — Vox / Johnny Harris Style Offline Animated Map Sub-Composition
+  Engine: Bundled Natural Earth 110m Simplified TopoJSON (CC0 / Public Domain)
+          + VID3Geo (`assets/vendor/d3-geo-topojson.js`).
+  Zero external map tiles or network fetches (VSEC-06 `network_mode: none` safe).
+-->
+<template>
+  <style>
+    @font-face {
+      font-family: "VI Barlow Condensed";
+      src: url("assets/fonts/BarlowCondensed-ExtraBold.woff2") format("woff2");
+      font-weight: 800;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "VI Geist";
+      src: url("assets/fonts/Geist-SemiBold.ttf") format("truetype");
+      font-weight: 600;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "VI Recursive";
+      src: url("assets/fonts/Recursive-Variable.woff2") format("woff2");
+      font-weight: 500;
+      font-display: block;
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "VI Geist", "Inter", sans-serif;
+    }
+
+    #map-backdrop {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 42%, #10203a 0%, #070d19 68%, #04070e 100%);
+    }
+
+    #map-camera-rig {
+      position: absolute;
+      inset: 0;
+      transform-origin: 50% 46%;
+    }
+
+    #map-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .map-graticule {
+      fill: none;
+      stroke: rgba(125, 178, 255, 0.14);
+      stroke-width: 1.2;
+      stroke-dasharray: 4 6;
+    }
+
+    .map-land {
+      fill: #182a46;
+      stroke: #396299;
+      stroke-width: 1.6;
+    }
+
+    .map-route-glow {
+      fill: none;
+      stroke: rgba(34, 211, 238, 0.32);
+      stroke-width: 10;
+      stroke-linecap: round;
+    }
+
+    .map-route-core {
+      fill: none;
+      stroke: #22d3ee;
+      stroke-width: 3.8;
+      stroke-linecap: round;
+    }
+
+    .map-hub-ring {
+      fill: none;
+      stroke: #38bdf8;
+      stroke-width: 2.5;
+    }
+
+    .map-hub-dot {
+      fill: #f8fafc;
+      stroke: #0ea5e9;
+      stroke-width: 3;
+    }
+
+    #map-header-card {
+      position: absolute;
+      top: 310px;
+      left: 132px;
+      right: 220px;
+      padding: 20px 26px;
+      background: rgba(8, 15, 29, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      border-left: 5px solid #22d3ee;
+      border-radius: 14px;
+      color: #f8fafc;
+      z-index: 5;
+    }
+
+    #map-kicker {
+      font-family: "VI Recursive", monospace;
+      font-size: 20px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #38bdf8;
+      margin-bottom: 6px;
+    }
+
+    #map-headline {
+      font-family: "VI Barlow Condensed", sans-serif;
+      font-size: 56px;
+      font-weight: 800;
+      line-height: 1.02;
+      letter-spacing: 0.01em;
+      color: #ffffff;
+    }
+  </style>
+
+  <div id="root" data-composition-id="animated-map" data-width="1080" data-height="1920">
+    <div id="map-backdrop"></div>
+
+    <div id="map-camera" class="clip" data-start="0" data-duration="6" data-track-index="1">
+      <div id="map-camera-rig" data-layout-allow-overflow>
+        <svg id="map-svg" viewBox="0 0 1080 1920" aria-label="Animated geodesic route map">
+          <path id="map-graticule-path" class="map-graticule"></path>
+          <g id="map-land-group"></g>
+          <path id="map-route-glow-path" class="map-route-glow"></path>
+          <path id="map-route-core-path" class="map-route-core"></path>
+          <circle id="map-origin-dot" class="map-hub-dot" r="8"></circle>
+          <circle id="map-dest-ring" class="map-hub-ring" r="22"></circle>
+          <circle id="map-dest-dot" class="map-hub-dot" r="9"></circle>
+        </svg>
+      </div>
+    </div>
+
+    <div id="map-header-clip" class="clip" data-start="0.1" data-duration="5.8" data-track-index="2">
+      <div id="map-header-card">
+        <div id="map-kicker" data-var-text="mapKicker">GEODESIC EGRESS TRACE</div>
+        <div id="map-headline" data-var-text="mapTitle">PINNED ROUTE ONLY</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var vars =
+        (window.__hyperframes && window.__hyperframes.getVariables
+          ? window.__hyperframes.getVariables()
+          : {}) || {};
+      var fromCoords = vars.fromLonLat || [-122.4, 37.8]; // San Francisco
+      var toCoords = vars.toLonLat || [77.6, 13.0]; // Bengaluru
+      var topology = window.__VI_NATURAL_EARTH_TOPO__;
+
+      if (window.VID3Geo && topology) {
+        var proj = window.VID3Geo.geoNaturalEarth1()
+          .scale(260)
+          .translate([540, 960])
+          .rotate([-20, 0, 0]);
+        var pathGen = window.VID3Geo.geoPath(proj);
+
+        document
+          .getElementById("map-graticule-path")
+          .setAttribute("d", pathGen(window.VID3Geo.geoGraticule10(20)));
+
+        var landFC = window.VID3Geo.topoFeature(topology, "land");
+        var landGroup = document.getElementById("map-land-group");
+        landFC.features.forEach(function (feat) {
+          var p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          p.setAttribute("class", "map-land");
+          p.setAttribute("d", pathGen(feat));
+          landGroup.appendChild(p);
+        });
+
+        var routeLine = window.VID3Geo.buildGeodesicLineString(fromCoords, toCoords, 64);
+        var routeD = pathGen(routeLine);
+        var coreEl = document.getElementById("map-route-core-path");
+        var glowEl = document.getElementById("map-route-glow-path");
+        coreEl.setAttribute("d", routeD);
+        glowEl.setAttribute("d", routeD);
+
+        var p0 = proj(fromCoords) || [320, 920];
+        var p1 = proj(toCoords) || [740, 980];
+        var origDot = document.getElementById("map-origin-dot");
+        var destDot = document.getElementById("map-dest-dot");
+        var destRing = document.getElementById("map-dest-ring");
+        origDot.setAttribute("cx", p0[0].toFixed(1));
+        origDot.setAttribute("cy", p0[1].toFixed(1));
+        destDot.setAttribute("cx", p1[0].toFixed(1));
+        destDot.setAttribute("cy", p1[1].toFixed(1));
+        destRing.setAttribute("cx", p1[0].toFixed(1));
+        destRing.setAttribute("cy", p1[1].toFixed(1));
+      }
+
+      var tl = gsap.timeline({ paused: true });
+      var corePath = document.getElementById("map-route-core-path");
+      var glowPath = document.getElementById("map-route-glow-path");
+      var totalLen = corePath && corePath.getTotalLength ? Math.max(100, corePath.getTotalLength()) : 900;
+
+      tl.fromTo(
+        "#map-camera-rig",
+        { scale: 1.04, x: 24, y: 12 },
+        { scale: 1.32, x: -72, y: -26, duration: 5.8, ease: "sine.inOut" },
+        0,
+      );
+      tl.fromTo(
+        [corePath, glowPath],
+        { strokeDasharray: totalLen, strokeDashoffset: totalLen },
+        { strokeDashoffset: 0, duration: 2.6, ease: "power2.inOut" },
+        0.4,
+      );
+      tl.fromTo(
+        "#map-dest-ring",
+        { opacity: 0, attr: { r: 8 } },
+        { opacity: 0.9, attr: { r: 28 }, duration: 1.1, repeat: 3, ease: "power2.out" },
+        2.2,
+      );
+      tl.fromTo(
+        "#map-header-card",
+        { opacity: 0, y: -22 },
+        { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" },
+        0.15,
+      );
+
+      window.__timelines["animated-map"] = tl;
+    })();
+  </script>
+</template>

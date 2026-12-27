@@ -1,0 +1,22 @@
+{
+  "name": "@vi-automation/media-runner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline-safe Node v22.21.1 wrappers, VSEC-39 commercial guards, SIL OFL font bundle, Natural Earth D3-Geo maps (U1), 2.5D WebGL Depth-Parallax & Text-Behind-Subject templates (U2), and per-channel LUT/grain presets (U4) for V&I Automation.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "bin": {
+    "vi-hyperframes": "./bin/vi-hyperframes.mjs",
+    "vi-archify": "./bin/vi-archify.mjs"
+  },
+  "exports": {
+    "./runtime": "./src/runtime.mjs",
+    "./procedural-audio": "./src/procedural-audio.mjs"
+  },
+  "scripts": {
+    "test": "/Users/siddumanju/.nvm/versions/node/v22.21.1/bin/node --test tests/*.test.mjs"
+  }
+}

@@ -1,0 +1,119 @@
+/*
+ * V&I Automation — Offline Commercial-Safe Font Bundle (SIL OFL 1.1)
+ * Zero external Google Fonts / jsDelivr CDN fetches (VSEC-06 `network_mode: none` safe).
+ *
+ * Copy desired font binaries + this stylesheet into `<composition>/assets/fonts/`
+ * and link `<link rel="stylesheet" href="assets/fonts/fonts.css" />` in `index.html`,
+ * or inline `@font-face` rules pointing to `assets/fonts/<file>` in sub-compositions.
+ */
+
+@font-face {
+  font-family: "VI Inter";
+  src: url("Inter-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Inter";
+  src: url("Inter-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Inter";
+  src: url("Inter-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Geist";
+  src: url("Geist-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Geist";
+  src: url("Geist-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Geist";
+  src: url("Geist-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Barlow Condensed";
+  src: url("BarlowCondensed-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Barlow Condensed";
+  src: url("BarlowCondensed-ExtraBold.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI EB Garamond";
+  src: url("EBGaramond-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI EB Garamond";
+  src: url("EBGaramond-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Courier Prime";
+  src: url("CourierPrime-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Courier Prime";
+  src: url("CourierPrime-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "VI Recursive";
+  src: url("Recursive-Variable.woff2") format("woff2");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  --vi-font-sans: "VI Geist", "VI Inter", "Inter", sans-serif;
+  --vi-font-display: "VI Barlow Condensed", "VI Geist", "Oswald", sans-serif;
+  --vi-font-serif: "VI EB Garamond", "EB Garamond", serif;
+  --vi-font-mono: "VI Recursive", "VI Courier Prime", "JetBrains Mono", monospace;
+}

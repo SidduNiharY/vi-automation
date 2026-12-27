@@ -1,0 +1,229 @@
+<!--
+  U2 — Deterministic 2.5D WebGL Depth-Map Parallax Sub-Composition
+  Model Pairing: `Depth Anything V2 Small (24.8M, Apache 2.0 ONLY)` -> `(colorSrc, depthSrc)`
+  (Depth Anything V2 Base / Large / Giant are CC-BY-NC-4.0 and permanently blocked by VSEC-39).
+
+  Studio Compatibility Rule: Creates `<canvas>` dynamically in JavaScript rather than markup
+  so HyperFrames Studio's variable parser parses cleanly, and drives every frame strictly from
+  `hf-seek` (`e.detail.time`) with graceful 2D multi-plane fallback if WebGL is unavailable.
+-->
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    #parallax-bg-fill {
+      position: absolute;
+      inset: 0;
+      background: #060b16;
+    }
+
+    #parallax-stage {
+      position: absolute;
+      inset: 0;
+    }
+
+    #parallax-fallback-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="depth-parallax-25d" data-width="1080" data-height="1920">
+    <div id="parallax-bg-fill"></div>
+    <div
+      id="parallax-clip"
+      class="clip"
+      data-start="0"
+      data-duration="8"
+      data-track-index="1"
+    >
+      <div id="parallax-stage" data-layout-allow-overflow>
+        <img
+          id="parallax-fallback-img"
+          src="assets/scene-hero.png"
+          data-var-src="colorSrc"
+          alt=""
+        />
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var vars =
+        (window.__hyperframes && window.__hyperframes.getVariables
+          ? window.__hyperframes.getVariables()
+          : {}) || {};
+      var colorSrc = vars.colorSrc || "assets/scene-hero.png";
+      var depthSrc = vars.depthSrc || "assets/scene-hero-depth.png";
+      var duration = Number(vars.duration || 8.0);
+      var panXMax = Number(vars.panX || 0.032);
+      var panYMax = Number(vars.panY || 0.018);
+      var zoomStart = Number(vars.zoomStart || 1.03);
+      var zoomEnd = Number(vars.zoomEnd || 1.14);
+
+      var stage = document.getElementById("parallax-stage");
+      var fallbackImg = document.getElementById("parallax-fallback-img");
+      var canvas = document.createElement("canvas");
+      canvas.width = 1080;
+      canvas.height = 1920;
+      canvas.style.width = "100%";
+      canvas.style.height = "100%";
+      canvas.style.display = "block";
+      stage.appendChild(canvas);
+
+      var gl =
+        canvas.getContext("webgl", { premultipliedAlpha: false, preserveDrawingBuffer: true }) ||
+        null;
+      var glReady = false;
+      var uOffsetLoc = null;
+      var uZoomLoc = null;
+
+      function compileShader(type, source) {
+        var shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          gl.deleteShader(shader);
+          return null;
+        }
+        return shader;
+      }
+
+      function loadImagePromise(src) {
+        return new Promise(function (resolve) {
+          var img = new Image();
+          img.onload = function () {
+            resolve(img);
+          };
+          img.onerror = function () {
+            resolve(null);
+          };
+          img.src = src;
+        });
+      }
+
+      if (gl) {
+        var vsSource = [
+          "attribute vec2 a_pos;",
+          "varying vec2 v_uv;",
+          "void main() {",
+          "  v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);",
+          "  gl_Position = vec4(a_pos, 0.0, 1.0);",
+          "}",
+        ].join("\n");
+
+        var fsSource = [
+          "precision mediump float;",
+          "varying vec2 v_uv;",
+          "uniform sampler2D u_color;",
+          "uniform sampler2D u_depth;",
+          "uniform vec2 u_offset;",
+          "uniform float u_zoom;",
+          "void main() {",
+          "  vec2 centered = (v_uv - 0.5) / u_zoom + 0.5;",
+          "  float d = texture2D(u_depth, clamp(centered, 0.002, 0.998)).r;",
+          "  vec2 displaced = clamp(centered + u_offset * (d - 0.45), 0.002, 0.998);",
+          "  vec4 col = texture2D(u_color, displaced);",
+          "  float vig = smoothstep(0.95, 0.28, length(v_uv - 0.5));",
+          "  gl_FragColor = vec4(col.rgb * mix(0.76, 1.0, vig), 1.0);",
+          "}",
+        ].join("\n");
+
+        var vs = compileShader(gl.VERTEX_SHADER, vsSource);
+        var fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
+        var prog = gl.createProgram();
+        if (vs && fs) {
+          gl.attachShader(prog, vs);
+          gl.attachShader(prog, fs);
+          gl.linkProgram(prog);
+        }
+
+        if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          gl.useProgram(prog);
+          var quad = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+          gl.bufferData(
+            gl.ARRAY_BUFFER,
+            new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+            gl.STATIC_DRAW,
+          );
+          var aPos = gl.getAttribLocation(prog, "a_pos");
+          gl.enableVertexAttribArray(aPos);
+          gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+          uOffsetLoc = gl.getUniformLocation(prog, "u_offset");
+          uZoomLoc = gl.getUniformLocation(prog, "u_zoom");
+
+          window.__hf = window.__hf || {};
+          window.__hf.buildReady = window.__hf.buildReady || {};
+          window.__hf.buildReady["depth-parallax-25d"] = Promise.all([
+            loadImagePromise(colorSrc),
+            loadImagePromise(depthSrc),
+          ]).then(function (imgs) {
+            var colorImg = imgs[0];
+            var depthImg = imgs[1] || imgs[0];
+            if (!colorImg) {
+              fallbackImg.style.opacity = "1";
+              return;
+            }
+            [colorImg, depthImg].forEach(function (img, unit) {
+              var tex = gl.createTexture();
+              gl.activeTexture(unit === 0 ? gl.TEXTURE0 : gl.TEXTURE1);
+              gl.bindTexture(gl.TEXTURE_2D, tex);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+            });
+            gl.uniform1i(gl.getUniformLocation(prog, "u_color"), 0);
+            gl.uniform1i(gl.getUniformLocation(prog, "u_depth"), 1);
+            glReady = true;
+            renderAt(0);
+          });
+        } else {
+          fallbackImg.style.opacity = "1";
+        }
+      } else {
+        fallbackImg.style.opacity = "1";
+      }
+
+      function renderAt(t) {
+        var u = Math.max(0, Math.min(1, t / Math.max(0.1, duration)));
+        var smooth = u * u * (3 - 2 * u);
+        var zoom = zoomStart + (zoomEnd - zoomStart) * smooth;
+        var ox = Math.sin(u * Math.PI) * panXMax;
+        var oy = (u - 0.5) * panYMax;
+
+        if (gl && glReady) {
+          gl.viewport(0, 0, canvas.width, canvas.height);
+          gl.uniform2f(uOffsetLoc, ox, oy);
+          gl.uniform1f(uZoomLoc, zoom);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+      }
+
+      window.addEventListener("hf-seek", function (e) {
+        renderAt(e.detail.time);
+      });
+
+      var tl = gsap.timeline({ paused: true });
+      tl.fromTo(
+        "#parallax-stage",
+        { scale: 1.0, y: 0 },
+        { scale: 1.035, y: -12, duration: duration, ease: "none" },
+        0,
+      );
+      window.__timelines["depth-parallax-25d"] = tl;
+    })();
+  </script>
+</template>
