@@ -1,0 +1,38 @@
+{
+  "ok": true,
+  "output_mp4": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/out/pilot-short-9x16.mp4",
+  "sha256": "8ee3e37bf8b6f25869dfd54a230739b7df187177596bf6ab89c9587275330179",
+  "bytes": 26855856,
+  "duration_s": 36.1,
+  "video": {
+    "codec": "h264",
+    "pix_fmt": "yuv420p",
+    "width": 1080,
+    "height": 1920,
+    "r_frame_rate": "30/1"
+  },
+  "audio": {
+    "codec": "aac",
+    "sample_rate_hz": 48000,
+    "channels": 2,
+    "bit_rate_bps": 193073,
+    "integrated_lufs": -14.03,
+    "true_peak_dbtp": -1.07,
+    "lra_lu": 2.2
+  },
+  "faststart_moov_before_mdat": true,
+  "c2pa_metadata_preserved": true,
+  "errors": [],
+  "pass1_measured": {
+    "input_i": "-14.67",
+    "input_tp": "-0.98",
+    "input_lra": "2.10",
+    "input_thresh": "-25.06",
+    "output_i": "-14.14",
+    "output_tp": "-1.00",
+    "output_lra": "2.20",
+    "output_thresh": "-24.51",
+    "normalization_type": "dynamic",
+    "target_offset": "0.14"
+  }
+}

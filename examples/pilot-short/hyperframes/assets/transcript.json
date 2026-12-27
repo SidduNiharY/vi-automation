@@ -1,0 +1,642 @@
+[
+  {
+    "id": "w0",
+    "text": "Giving",
+    "start": 0.14,
+    "end": 0.5,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w1",
+    "text": "an",
+    "start": 0.515,
+    "end": 0.67,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w2",
+    "text": "AI",
+    "start": 0.685,
+    "end": 0.841,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w3",
+    "text": "agent",
+    "start": 0.856,
+    "end": 1.199,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w4",
+    "text": "raw",
+    "start": 1.214,
+    "end": 1.386,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w5",
+    "text": "internet",
+    "start": 1.401,
+    "end": 1.932,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w6",
+    "text": "access",
+    "start": 1.947,
+    "end": 2.307,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w7",
+    "text": "is",
+    "start": 2.322,
+    "end": 2.477,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w8",
+    "text": "like",
+    "start": 2.492,
+    "end": 2.818,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w9",
+    "text": "handing",
+    "start": 2.833,
+    "end": 3.21,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w10",
+    "text": "root",
+    "start": 3.225,
+    "end": 3.415,
+    "beat_id": "b01_hook",
+    "emphasis": true
+  },
+  {
+    "id": "w11",
+    "text": "keys",
+    "start": 3.43,
+    "end": 3.619,
+    "beat_id": "b01_hook",
+    "emphasis": true
+  },
+  {
+    "id": "w12",
+    "text": "to",
+    "start": 3.634,
+    "end": 3.79,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w13",
+    "text": "every",
+    "start": 3.805,
+    "end": 4.284,
+    "beat_id": "b01_hook",
+    "emphasis": true
+  },
+  {
+    "id": "w14",
+    "text": "webpage",
+    "start": 4.299,
+    "end": 4.812,
+    "beat_id": "b01_hook",
+    "emphasis": true
+  },
+  {
+    "id": "w15",
+    "text": "it",
+    "start": 4.827,
+    "end": 4.983,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w16",
+    "text": "reads.",
+    "start": 4.998,
+    "end": 5.252,
+    "beat_id": "b01_hook",
+    "emphasis": false
+  },
+  {
+    "id": "w17",
+    "text": "One",
+    "start": 6.12,
+    "end": 6.455,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w18",
+    "text": "hidden",
+    "start": 6.47,
+    "end": 6.86,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w19",
+    "text": "prompt",
+    "start": 6.875,
+    "end": 7.118,
+    "beat_id": "b02_threat",
+    "emphasis": true
+  },
+  {
+    "id": "w20",
+    "text": "injection",
+    "start": 7.133,
+    "end": 7.726,
+    "beat_id": "b02_threat",
+    "emphasis": true
+  },
+  {
+    "id": "w21",
+    "text": "inside",
+    "start": 7.741,
+    "end": 8.279,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w22",
+    "text": "an",
+    "start": 8.294,
+    "end": 8.463,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w23",
+    "text": "untrusted",
+    "start": 8.478,
+    "end": 9.071,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w24",
+    "text": "feed",
+    "start": 9.086,
+    "end": 9.292,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w25",
+    "text": "can",
+    "start": 9.307,
+    "end": 9.495,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w26",
+    "text": "hijack",
+    "start": 9.51,
+    "end": 9.9,
+    "beat_id": "b02_threat",
+    "emphasis": true
+  },
+  {
+    "id": "w27",
+    "text": "tool",
+    "start": 9.915,
+    "end": 10.121,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w28",
+    "text": "calls",
+    "start": 10.136,
+    "end": 10.361,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w29",
+    "text": "and",
+    "start": 10.376,
+    "end": 10.563,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w30",
+    "text": "leak",
+    "start": 10.578,
+    "end": 10.784,
+    "beat_id": "b02_threat",
+    "emphasis": false
+  },
+  {
+    "id": "w31",
+    "text": "secrets.",
+    "start": 10.799,
+    "end": 11.259,
+    "beat_id": "b02_threat",
+    "emphasis": true
+  },
+  {
+    "id": "w32",
+    "text": "The",
+    "start": 12.15,
+    "end": 12.346,
+    "beat_id": "b03_archify_zones",
+    "emphasis": false
+  },
+  {
+    "id": "w33",
+    "text": "fix",
+    "start": 12.361,
+    "end": 12.557,
+    "beat_id": "b03_archify_zones",
+    "emphasis": false
+  },
+  {
+    "id": "w34",
+    "text": "starts",
+    "start": 12.572,
+    "end": 12.825,
+    "beat_id": "b03_archify_zones",
+    "emphasis": false
+  },
+  {
+    "id": "w35",
+    "text": "with",
+    "start": 12.84,
+    "end": 13.055,
+    "beat_id": "b03_archify_zones",
+    "emphasis": false
+  },
+  {
+    "id": "w36",
+    "text": "network-none",
+    "start": 13.07,
+    "end": 13.898,
+    "beat_id": "b03_archify_zones",
+    "emphasis": true
+  },
+  {
+    "id": "w37",
+    "text": "container",
+    "start": 13.913,
+    "end": 14.53,
+    "beat_id": "b03_archify_zones",
+    "emphasis": false
+  },
+  {
+    "id": "w38",
+    "text": "sandboxes",
+    "start": 14.545,
+    "end": 15.163,
+    "beat_id": "b03_archify_zones",
+    "emphasis": true
+  },
+  {
+    "id": "w39",
+    "text": "and",
+    "start": 15.178,
+    "end": 15.373,
+    "beat_id": "b03_archify_zones",
+    "emphasis": false
+  },
+  {
+    "id": "w40",
+    "text": "per-client",
+    "start": 15.388,
+    "end": 15.872,
+    "beat_id": "b03_archify_zones",
+    "emphasis": false
+  },
+  {
+    "id": "w41",
+    "text": "egress",
+    "start": 15.887,
+    "end": 16.293,
+    "beat_id": "b03_archify_zones",
+    "emphasis": false
+  },
+  {
+    "id": "w42",
+    "text": "allowlists.",
+    "start": 16.308,
+    "end": 16.998,
+    "beat_id": "b03_archify_zones",
+    "emphasis": true
+  },
+  {
+    "id": "w43",
+    "text": "Next,",
+    "start": 18.45,
+    "end": 18.778,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w44",
+    "text": "a",
+    "start": 18.793,
+    "end": 18.96,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w45",
+    "text": "quarantined",
+    "start": 18.975,
+    "end": 19.828,
+    "beat_id": "b04_archify_camel",
+    "emphasis": true
+  },
+  {
+    "id": "w46",
+    "text": "reader",
+    "start": 19.843,
+    "end": 20.273,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w47",
+    "text": "extracts",
+    "start": 20.288,
+    "end": 20.757,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w48",
+    "text": "plain",
+    "start": 20.772,
+    "end": 21.02,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w49",
+    "text": "facts",
+    "start": 21.035,
+    "end": 21.282,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w50",
+    "text": "with",
+    "start": 21.297,
+    "end": 21.525,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w51",
+    "text": "zero",
+    "start": 21.54,
+    "end": 21.929,
+    "beat_id": "b04_archify_camel",
+    "emphasis": true
+  },
+  {
+    "id": "w52",
+    "text": "tools",
+    "start": 21.944,
+    "end": 22.191,
+    "beat_id": "b04_archify_camel",
+    "emphasis": true
+  },
+  {
+    "id": "w53",
+    "text": "while",
+    "start": 22.206,
+    "end": 22.615,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w54",
+    "text": "code",
+    "start": 22.63,
+    "end": 23.019,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w55",
+    "text": "verifies",
+    "start": 23.034,
+    "end": 23.666,
+    "beat_id": "b04_archify_camel",
+    "emphasis": true
+  },
+  {
+    "id": "w56",
+    "text": "sources.",
+    "start": 23.681,
+    "end": 24.186,
+    "beat_id": "b04_archify_camel",
+    "emphasis": false
+  },
+  {
+    "id": "w57",
+    "text": "Finally,",
+    "start": 24.85,
+    "end": 25.471,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": false
+  },
+  {
+    "id": "w58",
+    "text": "external",
+    "start": 25.486,
+    "end": 26.036,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": false
+  },
+  {
+    "id": "w59",
+    "text": "actions",
+    "start": 26.051,
+    "end": 26.443,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": false
+  },
+  {
+    "id": "w60",
+    "text": "stay",
+    "start": 26.458,
+    "end": 26.655,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": false
+  },
+  {
+    "id": "w61",
+    "text": "locked",
+    "start": 26.67,
+    "end": 27.043,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": true
+  },
+  {
+    "id": "w62",
+    "text": "behind",
+    "start": 27.058,
+    "end": 27.432,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": false
+  },
+  {
+    "id": "w63",
+    "text": "an",
+    "start": 27.447,
+    "end": 27.609,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": false
+  },
+  {
+    "id": "w64",
+    "text": "outbox",
+    "start": 27.624,
+    "end": 27.997,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": true
+  },
+  {
+    "id": "w65",
+    "text": "requiring",
+    "start": 28.012,
+    "end": 28.58,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": false
+  },
+  {
+    "id": "w66",
+    "text": "a",
+    "start": 28.595,
+    "end": 28.739,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": false
+  },
+  {
+    "id": "w67",
+    "text": "single-use",
+    "start": 28.754,
+    "end": 29.481,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": true
+  },
+  {
+    "id": "w68",
+    "text": "ticket.",
+    "start": 29.496,
+    "end": 29.919,
+    "beat_id": "b05_parallax_outbox",
+    "emphasis": true
+  },
+  {
+    "id": "w69",
+    "text": "Zero",
+    "start": 30.5,
+    "end": 30.901,
+    "beat_id": "b06_payoff",
+    "emphasis": true
+  },
+  {
+    "id": "w70",
+    "text": "inbound",
+    "start": 30.916,
+    "end": 31.38,
+    "beat_id": "b06_payoff",
+    "emphasis": false
+  },
+  {
+    "id": "w71",
+    "text": "ports,",
+    "start": 31.395,
+    "end": 31.755,
+    "beat_id": "b06_payoff",
+    "emphasis": false
+  },
+  {
+    "id": "w72",
+    "text": "tool-less",
+    "start": 31.77,
+    "end": 32.276,
+    "beat_id": "b06_payoff",
+    "emphasis": true
+  },
+  {
+    "id": "w73",
+    "text": "readers,",
+    "start": 32.291,
+    "end": 32.859,
+    "beat_id": "b06_payoff",
+    "emphasis": false
+  },
+  {
+    "id": "w74",
+    "text": "and",
+    "start": 32.874,
+    "end": 33.088,
+    "beat_id": "b06_payoff",
+    "emphasis": false
+  },
+  {
+    "id": "w75",
+    "text": "hash-sealed",
+    "start": 33.103,
+    "end": 33.817,
+    "beat_id": "b06_payoff",
+    "emphasis": true
+  },
+  {
+    "id": "w76",
+    "text": "tickets",
+    "start": 33.832,
+    "end": 34.296,
+    "beat_id": "b06_payoff",
+    "emphasis": false
+  },
+  {
+    "id": "w77",
+    "text": "build",
+    "start": 34.311,
+    "end": 34.567,
+    "beat_id": "b06_payoff",
+    "emphasis": false
+  },
+  {
+    "id": "w78",
+    "text": "zero-trust",
+    "start": 34.582,
+    "end": 35.275,
+    "beat_id": "b06_payoff",
+    "emphasis": true
+  },
+  {
+    "id": "w79",
+    "text": "AI.",
+    "start": 35.29,
+    "end": 35.541,
+    "beat_id": "b06_payoff",
+    "emphasis": false
+  }
+]

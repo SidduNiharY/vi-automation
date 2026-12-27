@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "kind": "story-choreography",
+  "id": "zero-trust-agent-sandbox",
+  "title": "Zero-Trust AI Agent Sandbox Architecture",
+  "caption": "How network_mode: none sandboxes, CaMeL tool-less readers, and SHA-256 ticketed outboxes stop prompt injection.",
+  "theme": "dark",
+  "preset": "classic",
+  "badge": "ZERO-TRUST AI",
+  "duration": 12.8,
+  "views": [
+    {
+      "id": "zones",
+      "title": "Network & Container Isolation",
+      "type": "architecture",
+      "input": "views/sandbox-arch.json",
+      "callouts": {
+        "parser": { "text": "network_mode: none", "tone": "accent" },
+        "outbox": { "text": "SHA-256 + Ticket", "tone": "added" }
+      }
+    },
+    {
+      "id": "camel",
+      "title": "CaMeL Reader-Writer Separation",
+      "type": "dataflow",
+      "input": "views/camel-flow.json",
+      "callouts": {
+        "reader": { "text": "ZERO TOOLS", "tone": "accent" },
+        "verifier": { "text": ">=2 DOMAINS", "tone": "added" }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "at": 0,
+      "duration": 4.2,
+      "view": "zones",
+      "title": "Pin Egress & Air-Gap Parsers",
+      "body": "Untrusted feeds pass through per-client Squid ACLs into a network-none parser.",
+      "badge": "ZONE ISOLATION",
+      "focus": ["squid", "parser", "renderer"],
+      "trace": {
+        "edges": ["feeds-to-squid", "squid-to-parser", "parser-to-renderer"],
+        "action": "trace",
+        "travel": 1.4
+      },
+      "metrics": [
+        {
+          "node": "parser",
+          "label": "Inbound Ports",
+          "before": "0.0.0.0:*",
+          "after": "0 Exposed",
+          "tone": "accent"
+        }
+      ]
+    },
+    {
+      "at": 4.2,
+      "duration": 4.3,
+      "view": "camel",
+      "transition": {
+        "from": "zones",
+        "duration": 0.9,
+        "shared": [
+          { "id": "feeds", "subtitle": "Untrusted input" },
+          { "id": "parser", "subtitle": "Offline guard" },
+          { "id": "reader", "subtitle": "0-tool reader" },
+          { "id": "outbox", "subtitle": "Ticketed outbox" }
+        ]
+      },
+      "title": "Quarantine the Reader Model",
+      "body": "The Reader outputs schema-locked claims with zero tools; code verifies sources.",
+      "badge": "CAMEL PATTERN",
+      "focus": ["reader", "verifier"],
+      "trace": {
+        "edges": ["guard-to-reader", "reader-to-verifier"],
+        "action": "trace",
+        "travel": 1.3
+      }
+    },
+    {
+      "at": 8.5,
+      "duration": 4.3,
+      "view": "camel",
+      "title": "Cryptographic Outbox Execution",
+      "body": "Only verified artifacts with a single-use ticket and matching SHA-256 can publish.",
+      "badge": "Z3-PUB SEAL",
+      "focus": ["verifier", "outbox"],
+      "trace": {
+        "edges": ["verifier-to-outbox"],
+        "action": "trace",
+        "travel": 1.2
+      },
+      "metrics": [
+        {
+          "node": "outbox",
+          "label": "Tool Hijack Risk",
+          "before": "Unbounded",
+          "after": "Blocked",
+          "tone": "accent"
+        }
+      ]
+    }
+  ]
+}

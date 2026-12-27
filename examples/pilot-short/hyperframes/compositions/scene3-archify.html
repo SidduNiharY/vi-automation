@@ -1,0 +1,182 @@
+<!--
+  Scene 3 (Beats 3 & 4): Embedded Archify 1080p60 Multi-View Choreography Video Clip
+  Contract rule (`video_nested_in_timed_element`): `<video>` carries `class="clip" data-start data-duration`,
+  and its visual card wrapper `#s3-video-shell` stays untimed!
+  Safe-zone verified: header & metric footer inside x in [132, 768], y in [300, 1050].
+-->
+<template>
+  <style>
+    @font-face {
+      font-family: "VI Barlow Condensed";
+      src: url("assets/fonts/BarlowCondensed-ExtraBold.woff2") format("woff2");
+      font-weight: 800;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "VI Geist";
+      src: url("assets/fonts/Geist-SemiBold.ttf") format("truetype");
+      font-weight: 600;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "VI Recursive";
+      src: url("assets/fonts/Recursive-Variable.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "VI Geist", "Inter", sans-serif;
+    }
+
+    #s3-backdrop {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 42%, #0e203b 0%, #060b16 70%);
+    }
+
+    #s3-header {
+      position: absolute;
+      top: 300px;
+      left: 132px;
+      width: 636px;
+      z-index: 3;
+    }
+
+    #s3-badge {
+      display: inline-block;
+      padding: 7px 15px;
+      border-radius: 8px;
+      background: #08263a;
+      border: 2px solid #22d3ee;
+      color: #67e8f9;
+      font-family: "VI Recursive", monospace;
+      font-size: 29px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+
+    #s3-heading {
+      font-family: "VI Barlow Condensed", sans-serif;
+      font-weight: 800;
+      font-size: 76px;
+      line-height: 0.96;
+      color: #ffffff;
+      text-transform: uppercase;
+      margin-top: 10px;
+    }
+
+    /* Untimed visual frame around the timed 1080p60 Archify <video> */
+    #s3-video-shell {
+      position: absolute;
+      top: 512px;
+      left: 124px;
+      width: 652px;
+      height: 380px;
+      border-radius: 18px;
+      background: #09111f;
+      border: 2px solid #38bdf8;
+      box-shadow: 0 18px 48px rgba(2, 8, 23, 0.85);
+      overflow: hidden;
+      z-index: 2;
+    }
+
+    #s3-archify-video {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 652px;
+      height: 380px;
+      object-fit: contain;
+    }
+
+    #s3-camel-pill {
+      position: absolute;
+      top: 922px;
+      left: 132px;
+      width: 636px;
+      padding: 18px 22px;
+      border-radius: 16px;
+      background: #09192b;
+      border: 2px solid #34d399;
+      z-index: 3;
+    }
+
+    #s3-pill-kicker {
+      font-family: "VI Recursive", monospace;
+      font-size: 29px;
+      font-weight: 600;
+      color: #6ee7b7;
+    }
+
+    #s3-pill-copy {
+      font-family: "VI Geist", sans-serif;
+      font-size: 30px;
+      font-weight: 600;
+      color: #f8fafc;
+      margin-top: 4px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene3-archify" data-width="1080" data-height="1920">
+    <div id="s3-backdrop"></div>
+
+    <div id="s3-head-clip" class="clip" data-start="0" data-duration="13" data-track-index="1">
+      <div id="s3-header">
+        <div id="s3-badge">ARCHIFY 1080P60 FLOW</div>
+        <div id="s3-heading">SANDBOX + CAMEL FLOW</div>
+      </div>
+    </div>
+
+    <div id="s3-video-shell">
+      <video
+        id="s3-archify-video"
+        class="clip"
+        src="assets/archify-sandbox.mp4"
+        data-start="0"
+        data-duration="12.8"
+        data-track-index="2"
+        muted
+        playsinline
+      ></video>
+    </div>
+
+    <div id="s3-pill-clip" class="clip" data-start="0.25" data-duration="12.7" data-track-index="3">
+      <div id="s3-camel-pill">
+        <div id="s3-pill-kicker">NET: NONE + 0-TOOL READER</div>
+        <div id="s3-pill-copy">Code verifies &gt;= 2 domains before write</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var tl = gsap.timeline({ paused: true });
+
+      tl.fromTo(
+        "#s3-header",
+        { opacity: 0.85, y: 16 },
+        { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" },
+        0,
+      );
+      tl.fromTo(
+        "#s3-camel-pill",
+        { opacity: 0, y: 22 },
+        { opacity: 1, y: 0, duration: 0.4, ease: "power3.out" },
+        0.25,
+      );
+      // Pattern-interrupt punch at midpoint when Archify morphs from Architecture -> CaMeL Dataflow
+      tl.fromTo(
+        "#s3-camel-pill",
+        { scale: 1.0 },
+        { scale: 1.03, duration: 0.32, yoyo: true, repeat: 1, ease: "power2.out" },
+        5.8,
+      );
+
+      window.__timelines["scene3-archify"] = tl;
+    })();
+  </script>
+</template>

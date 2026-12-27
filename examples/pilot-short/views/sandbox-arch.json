@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Zero-Trust AI Agent Sandbox Zones",
+    "output": "examples/pilot-short/views/sandbox-arch.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "feeds",
+      "type": "external",
+      "label": "Untrusted Feeds",
+      "sublabel": "RSS / Web / Docs",
+      "pos": [40, 220],
+      "size": [140, 64]
+    },
+    {
+      "id": "squid",
+      "type": "security",
+      "label": "Per-Client Squid",
+      "sublabel": "IP + Domain ACL",
+      "pos": [250, 220],
+      "size": [145, 64],
+      "tag": "CONNECT :443"
+    },
+    {
+      "id": "parser",
+      "type": "security",
+      "label": "Intake Sandbox",
+      "sublabel": "ClamAV + Guard",
+      "pos": [470, 220],
+      "size": [145, 64],
+      "tag": "net: none"
+    },
+    {
+      "id": "reader",
+      "type": "backend",
+      "label": "Tool-Less Reader",
+      "sublabel": "JSON Claims Only",
+      "pos": [690, 130],
+      "size": [150, 64],
+      "tag": "0 tools"
+    },
+    {
+      "id": "renderer",
+      "type": "backend",
+      "label": "Offline Renderer",
+      "sublabel": "Chrome + FFmpeg",
+      "pos": [690, 310],
+      "size": [150, 64],
+      "tag": "net: none"
+    },
+    {
+      "id": "outbox",
+      "type": "security",
+      "label": "Sealed Outbox",
+      "sublabel": "Ticket + SHA-256",
+      "pos": [910, 220],
+      "size": [150, 64],
+      "tag": "Z3-Pub"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Isolated Agent Subnet 10.250.20.0/24 (0 Inbound Ports)",
+      "wraps": ["squid", "parser", "reader", "renderer", "outbox"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Air-Gapped Sandboxes (network_mode: none)",
+      "wraps": ["parser", "renderer"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "feeds-to-squid",
+      "from": "feeds",
+      "to": "squid",
+      "label": "pinned TLS",
+      "variant": "security"
+    },
+    {
+      "id": "squid-to-parser",
+      "from": "squid",
+      "to": "parser",
+      "label": "quarantine",
+      "variant": "emphasis"
+    },
+    {
+      "id": "parser-to-reader",
+      "from": "parser",
+      "to": "reader",
+      "label": "clean text",
+      "fromSide": "top",
+      "toSide": "left"
+    },
+    {
+      "id": "parser-to-renderer",
+      "from": "parser",
+      "to": "renderer",
+      "label": "verified spec",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "reader-to-outbox",
+      "from": "reader",
+      "to": "outbox",
+      "label": "checked facts",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "renderer-to-outbox",
+      "from": "renderer",
+      "to": "outbox",
+      "label": "master MP4",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "bottom"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Egress Pinning",
+      "items": ["Per-client static IP ACLs inside dedicated Squid", "Blocks RFC1918, metadata IPs, and unapproved hosts"]
+    },
+    {
+      "dot": "emerald",
+      "title": "No-Network Compute",
+      "items": ["Parser and Chromium renderer run in network_mode: none", "Eliminates SSRF and runtime payload exfiltration"]
+    },
+    {
+      "dot": "rose",
+      "title": "Outbox Authority",
+      "items": ["OAuth secrets exist only inside Z3-Pub outbox", "Requires single-use ticket plus exact SHA-256 match"]
+    }
+  ]
+}

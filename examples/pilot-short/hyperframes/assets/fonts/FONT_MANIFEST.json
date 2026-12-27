@@ -1,0 +1,141 @@
+{
+  "schema_version": "1.0",
+  "bundle_name": "vi-offline-commercial-safe-fonts",
+  "network_fetch_required": false,
+  "default_channel_pairings": {
+    "tech_ai_explainers": {
+      "display": "VI Barlow Condensed",
+      "body": "VI Geist",
+      "mono": "VI Recursive"
+    },
+    "history_psych_stories": {
+      "display": "VI EB Garamond",
+      "body": "VI Inter",
+      "mono": "VI Courier Prime"
+    },
+    "scifi_original_shorts": {
+      "display": "VI Barlow Condensed",
+      "body": "VI Geist",
+      "mono": "VI Recursive"
+    }
+  },
+  "fonts": [
+    {
+      "file": "BarlowCondensed-Bold.woff2",
+      "family": "VI Barlow Condensed",
+      "weight": 700,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "75b7b8e878ea0c33be73e888d0d192df09da34af0cf428b69f8c208e0c27e688"
+    },
+    {
+      "file": "BarlowCondensed-ExtraBold.woff2",
+      "family": "VI Barlow Condensed",
+      "weight": 800,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "2e5732c61470a890aee05ee399f6720664835efab8749dfc87d487e7882ffc44"
+    },
+    {
+      "file": "CourierPrime-Bold.woff2",
+      "family": "VI Courier Prime",
+      "weight": 700,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "654a1d16c0b027ead89781bd3a4360d7f0af17a3ddf78c287d0e1843c6bca8d7"
+    },
+    {
+      "file": "CourierPrime-Regular.woff2",
+      "family": "VI Courier Prime",
+      "weight": 400,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "a634cb9e7783af7e66d17e1dae9c859b8748da8174641b53d68b3b05de8ebce9"
+    },
+    {
+      "file": "EBGaramond-Bold.woff2",
+      "family": "VI EB Garamond",
+      "weight": 700,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "5d0f8a497a48fd2a3611d07acc844f65c9fbb35419eafa4e1295f5f0f95f86e4"
+    },
+    {
+      "file": "EBGaramond-Regular.woff2",
+      "family": "VI EB Garamond",
+      "weight": 400,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "b63448e2680a0dbde70ebb2f3de78f6c515122835491f938e8a8595b46f29210"
+    },
+    {
+      "file": "Geist-Bold.ttf",
+      "family": "VI Geist",
+      "weight": 700,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "f032f37d12e82a37977fd1159c01e1a14415672244d2e6865d57e28c74886d03"
+    },
+    {
+      "file": "Geist-Regular.ttf",
+      "family": "VI Geist",
+      "weight": 400,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "09af32bab931f1ccc6e4776c5c39c8ea6c0d59b096f6f6c2959b1fdf18df0901"
+    },
+    {
+      "file": "Geist-SemiBold.ttf",
+      "family": "VI Geist",
+      "weight": 600,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "4c11a19d17e7a608f797e6a7e1f266778cc75510861f61063acaa2c0dec7c906"
+    },
+    {
+      "file": "Inter-Medium.woff2",
+      "family": "VI Inter",
+      "weight": 500,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "f3779f1efccc4bdcdf9c0a02ab95bf6bd092ed09c48c08cedc725889edd1d19f"
+    },
+    {
+      "file": "Inter-Regular.woff2",
+      "family": "VI Inter",
+      "weight": 400,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "8909904ab6c872eb994093482a88a28eca2cd95912d7b6fecd72103b0dc07edc"
+    },
+    {
+      "file": "Inter-SemiBold.woff2",
+      "family": "VI Inter",
+      "weight": 600,
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a"
+    },
+    {
+      "file": "Recursive-Variable.woff2",
+      "family": "VI Recursive",
+      "weight": "300 900",
+      "license_code": "OFL-1.1",
+      "commercial_cleared": true,
+      "share_alike_required": false,
+      "sha256": "7623ffd5a2a68b96227e9d7453f20b18e4d0a609b441dc5504a8235af7387450"
+    }
+  ]
+}

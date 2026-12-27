@@ -1,0 +1,100 @@
+<!--
+  Dedicated Vertical Safe-Zone Word-Highlighted Captions Sub-Composition
+  Safe-Zone Contract (`9:16` 1080x1920):
+    Horizontal: left 126px, width 648px -> right edge 774px (<= 780px right-rail limit!)
+    Vertical: top 1106px, max bottom edge <= 1236px (strictly <= 1248px safe-zone floor!)
+-->
+<template>
+  <style>
+    @font-face {
+      font-family: "VI Geist";
+      src: url("assets/fonts/Geist-Bold.ttf") format("truetype");
+      font-weight: 700;
+      font-display: block;
+    }
+    #root {
+      position: absolute; inset: 0; overflow: visible;
+      pointer-events: none; font-family: "VI Geist", "Inter", sans-serif;
+    }
+    .cap-slot {
+      position: absolute; top: 1106px; left: 126px; width: 648px;
+      text-align: center; overflow: visible;
+    }
+    .cap-pill {
+      display: inline-block; max-width: 648px; padding: 16px 26px; border-radius: 16px;
+      background: rgba(6, 11, 22, 0.94); border: 2px solid rgba(56, 189, 248, 0.55);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72); overflow: visible;
+    }
+    .cap-word {
+      display: inline-block; margin: 0 5px; font-size: 38px;
+      font-weight: 700; line-height: 1.24; color: #f8fafc;
+    }
+    .cap-word-emp {
+      text-decoration: underline; text-decoration-color: #34d399; text-underline-offset: 6px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="captions-track" data-width="1080" data-height="1920">
+    <div id="captions-stage" class="clip" data-start="0" data-duration="36" data-track-index="1">
+      <div id="cap-g00" class="cap-slot"><div id="cap-g00-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g00-w0" class="cap-word">Giving</span> <span id="cap-g00-w1" class="cap-word">an</span> <span id="cap-g00-w2" class="cap-word">AI</span></div></div>
+      <div id="cap-g01" class="cap-slot"><div id="cap-g01-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g01-w3" class="cap-word">agent</span> <span id="cap-g01-w4" class="cap-word">raw</span> <span id="cap-g01-w5" class="cap-word">internet</span></div></div>
+      <div id="cap-g02" class="cap-slot"><div id="cap-g02-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g02-w6" class="cap-word">access</span> <span id="cap-g02-w7" class="cap-word">is</span> <span id="cap-g02-w8" class="cap-word">like</span></div></div>
+      <div id="cap-g03" class="cap-slot"><div id="cap-g03-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g03-w9" class="cap-word">handing</span> <span id="cap-g03-w10" class="cap-word cap-word-emp">root</span> <span id="cap-g03-w11" class="cap-word cap-word-emp">keys</span></div></div>
+      <div id="cap-g04" class="cap-slot"><div id="cap-g04-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g04-w12" class="cap-word">to</span> <span id="cap-g04-w13" class="cap-word cap-word-emp">every</span> <span id="cap-g04-w14" class="cap-word cap-word-emp">webpage</span></div></div>
+      <div id="cap-g05" class="cap-slot"><div id="cap-g05-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g05-w15" class="cap-word">it</span> <span id="cap-g05-w16" class="cap-word">reads.</span></div></div>
+      <div id="cap-g06" class="cap-slot"><div id="cap-g06-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g06-w17" class="cap-word">One</span> <span id="cap-g06-w18" class="cap-word">hidden</span> <span id="cap-g06-w19" class="cap-word cap-word-emp">prompt</span></div></div>
+      <div id="cap-g07" class="cap-slot"><div id="cap-g07-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g07-w20" class="cap-word cap-word-emp">injection</span> <span id="cap-g07-w21" class="cap-word">inside</span> <span id="cap-g07-w22" class="cap-word">an</span></div></div>
+      <div id="cap-g08" class="cap-slot"><div id="cap-g08-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g08-w23" class="cap-word">untrusted</span> <span id="cap-g08-w24" class="cap-word">feed</span> <span id="cap-g08-w25" class="cap-word">can</span></div></div>
+      <div id="cap-g09" class="cap-slot"><div id="cap-g09-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g09-w26" class="cap-word cap-word-emp">hijack</span> <span id="cap-g09-w27" class="cap-word">tool</span> <span id="cap-g09-w28" class="cap-word">calls</span></div></div>
+      <div id="cap-g10" class="cap-slot"><div id="cap-g10-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g10-w29" class="cap-word">and</span> <span id="cap-g10-w30" class="cap-word">leak</span> <span id="cap-g10-w31" class="cap-word cap-word-emp">secrets.</span></div></div>
+      <div id="cap-g11" class="cap-slot"><div id="cap-g11-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g11-w32" class="cap-word">The</span> <span id="cap-g11-w33" class="cap-word">fix</span> <span id="cap-g11-w34" class="cap-word">starts</span></div></div>
+      <div id="cap-g12" class="cap-slot"><div id="cap-g12-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g12-w35" class="cap-word">with</span> <span id="cap-g12-w36" class="cap-word cap-word-emp">network-none</span> <span id="cap-g12-w37" class="cap-word">container</span></div></div>
+      <div id="cap-g13" class="cap-slot"><div id="cap-g13-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g13-w38" class="cap-word cap-word-emp">sandboxes</span> <span id="cap-g13-w39" class="cap-word">and</span> <span id="cap-g13-w40" class="cap-word">per-client</span></div></div>
+      <div id="cap-g14" class="cap-slot"><div id="cap-g14-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g14-w41" class="cap-word">egress</span> <span id="cap-g14-w42" class="cap-word cap-word-emp">allowlists.</span></div></div>
+      <div id="cap-g15" class="cap-slot"><div id="cap-g15-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g15-w43" class="cap-word">Next,</span></div></div>
+      <div id="cap-g16" class="cap-slot"><div id="cap-g16-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g16-w44" class="cap-word">a</span> <span id="cap-g16-w45" class="cap-word cap-word-emp">quarantined</span> <span id="cap-g16-w46" class="cap-word">reader</span></div></div>
+      <div id="cap-g17" class="cap-slot"><div id="cap-g17-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g17-w47" class="cap-word">extracts</span> <span id="cap-g17-w48" class="cap-word">plain</span> <span id="cap-g17-w49" class="cap-word">facts</span></div></div>
+      <div id="cap-g18" class="cap-slot"><div id="cap-g18-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g18-w50" class="cap-word">with</span> <span id="cap-g18-w51" class="cap-word cap-word-emp">zero</span> <span id="cap-g18-w52" class="cap-word cap-word-emp">tools</span></div></div>
+      <div id="cap-g19" class="cap-slot"><div id="cap-g19-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g19-w53" class="cap-word">while</span> <span id="cap-g19-w54" class="cap-word">code</span> <span id="cap-g19-w55" class="cap-word cap-word-emp">verifies</span></div></div>
+      <div id="cap-g20" class="cap-slot"><div id="cap-g20-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g20-w56" class="cap-word">sources.</span></div></div>
+      <div id="cap-g21" class="cap-slot"><div id="cap-g21-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g21-w57" class="cap-word">Finally,</span></div></div>
+      <div id="cap-g22" class="cap-slot"><div id="cap-g22-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g22-w58" class="cap-word">external</span> <span id="cap-g22-w59" class="cap-word">actions</span> <span id="cap-g22-w60" class="cap-word">stay</span></div></div>
+      <div id="cap-g23" class="cap-slot"><div id="cap-g23-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g23-w61" class="cap-word cap-word-emp">locked</span> <span id="cap-g23-w62" class="cap-word">behind</span> <span id="cap-g23-w63" class="cap-word">an</span></div></div>
+      <div id="cap-g24" class="cap-slot"><div id="cap-g24-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g24-w64" class="cap-word cap-word-emp">outbox</span> <span id="cap-g24-w65" class="cap-word">requiring</span> <span id="cap-g24-w66" class="cap-word">a</span></div></div>
+      <div id="cap-g25" class="cap-slot"><div id="cap-g25-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g25-w67" class="cap-word cap-word-emp">single-use</span> <span id="cap-g25-w68" class="cap-word cap-word-emp">ticket.</span></div></div>
+      <div id="cap-g26" class="cap-slot"><div id="cap-g26-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g26-w69" class="cap-word cap-word-emp">Zero</span> <span id="cap-g26-w70" class="cap-word">inbound</span> <span id="cap-g26-w71" class="cap-word">ports,</span></div></div>
+      <div id="cap-g27" class="cap-slot"><div id="cap-g27-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g27-w72" class="cap-word cap-word-emp">tool-less</span> <span id="cap-g27-w73" class="cap-word">readers,</span></div></div>
+      <div id="cap-g28" class="cap-slot"><div id="cap-g28-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g28-w74" class="cap-word">and</span> <span id="cap-g28-w75" class="cap-word cap-word-emp">hash-sealed</span> <span id="cap-g28-w76" class="cap-word">tickets</span></div></div>
+      <div id="cap-g29" class="cap-slot"><div id="cap-g29-box" class="cap-pill" style="opacity:0;visibility:hidden"><span id="cap-g29-w77" class="cap-word">build</span> <span id="cap-g29-w78" class="cap-word cap-word-emp">zero-trust</span> <span id="cap-g29-w79" class="cap-word">AI.</span></div></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var schedule = [{"id":"cap-g00-box","s":0.14,"e":0.831,"w":[["cap-g00-w0",0.14,"#67e8f9"],["cap-g00-w1",0.515,"#67e8f9"],["cap-g00-w2",0.685,"#67e8f9"]]},{"id":"cap-g01-box","s":0.856,"e":1.922,"w":[["cap-g01-w3",0.856,"#67e8f9"],["cap-g01-w4",1.214,"#67e8f9"],["cap-g01-w5",1.401,"#67e8f9"]]},{"id":"cap-g02-box","s":1.947,"e":2.808,"w":[["cap-g02-w6",1.947,"#67e8f9"],["cap-g02-w7",2.322,"#67e8f9"],["cap-g02-w8",2.492,"#67e8f9"]]},{"id":"cap-g03-box","s":2.833,"e":3.609,"w":[["cap-g03-w9",2.833,"#67e8f9"],["cap-g03-w10",3.225,"#6ee7b7"],["cap-g03-w11",3.43,"#6ee7b7"]]},{"id":"cap-g04-box","s":3.634,"e":4.802,"w":[["cap-g04-w12",3.634,"#67e8f9"],["cap-g04-w13",3.805,"#6ee7b7"],["cap-g04-w14",4.299,"#6ee7b7"]]},{"id":"cap-g05-box","s":4.827,"e":5.292,"w":[["cap-g05-w15",4.827,"#67e8f9"],["cap-g05-w16",4.998,"#67e8f9"]]},{"id":"cap-g06-box","s":6.12,"e":7.108,"w":[["cap-g06-w17",6.12,"#67e8f9"],["cap-g06-w18",6.47,"#67e8f9"],["cap-g06-w19",6.875,"#6ee7b7"]]},{"id":"cap-g07-box","s":7.133,"e":8.453,"w":[["cap-g07-w20",7.133,"#6ee7b7"],["cap-g07-w21",7.741,"#67e8f9"],["cap-g07-w22",8.294,"#67e8f9"]]},{"id":"cap-g08-box","s":8.478,"e":9.485,"w":[["cap-g08-w23",8.478,"#67e8f9"],["cap-g08-w24",9.086,"#67e8f9"],["cap-g08-w25",9.307,"#67e8f9"]]},{"id":"cap-g09-box","s":9.51,"e":10.351,"w":[["cap-g09-w26",9.51,"#6ee7b7"],["cap-g09-w27",9.915,"#67e8f9"],["cap-g09-w28",10.136,"#67e8f9"]]},{"id":"cap-g10-box","s":10.376,"e":11.299,"w":[["cap-g10-w29",10.376,"#67e8f9"],["cap-g10-w30",10.578,"#67e8f9"],["cap-g10-w31",10.799,"#6ee7b7"]]},{"id":"cap-g11-box","s":12.15,"e":12.815,"w":[["cap-g11-w32",12.15,"#67e8f9"],["cap-g11-w33",12.361,"#67e8f9"],["cap-g11-w34",12.572,"#67e8f9"]]},{"id":"cap-g12-box","s":12.84,"e":14.52,"w":[["cap-g12-w35",12.84,"#67e8f9"],["cap-g12-w36",13.07,"#6ee7b7"],["cap-g12-w37",13.913,"#67e8f9"]]},{"id":"cap-g13-box","s":14.545,"e":15.862,"w":[["cap-g13-w38",14.545,"#6ee7b7"],["cap-g13-w39",15.178,"#67e8f9"],["cap-g13-w40",15.388,"#67e8f9"]]},{"id":"cap-g14-box","s":15.887,"e":17.038,"w":[["cap-g14-w41",15.887,"#67e8f9"],["cap-g14-w42",16.308,"#6ee7b7"]]},{"id":"cap-g15-box","s":18.45,"e":18.768,"w":[["cap-g15-w43",18.45,"#67e8f9"]]},{"id":"cap-g16-box","s":18.793,"e":20.263,"w":[["cap-g16-w44",18.793,"#67e8f9"],["cap-g16-w45",18.975,"#6ee7b7"],["cap-g16-w46",19.843,"#67e8f9"]]},{"id":"cap-g17-box","s":20.288,"e":21.272,"w":[["cap-g17-w47",20.288,"#67e8f9"],["cap-g17-w48",20.772,"#67e8f9"],["cap-g17-w49",21.035,"#67e8f9"]]},{"id":"cap-g18-box","s":21.297,"e":22.181,"w":[["cap-g18-w50",21.297,"#67e8f9"],["cap-g18-w51",21.54,"#6ee7b7"],["cap-g18-w52",21.944,"#6ee7b7"]]},{"id":"cap-g19-box","s":22.206,"e":23.656,"w":[["cap-g19-w53",22.206,"#67e8f9"],["cap-g19-w54",22.63,"#67e8f9"],["cap-g19-w55",23.034,"#6ee7b7"]]},{"id":"cap-g20-box","s":23.681,"e":24.226,"w":[["cap-g20-w56",23.681,"#67e8f9"]]},{"id":"cap-g21-box","s":24.85,"e":25.461,"w":[["cap-g21-w57",24.85,"#67e8f9"]]},{"id":"cap-g22-box","s":25.486,"e":26.645,"w":[["cap-g22-w58",25.486,"#67e8f9"],["cap-g22-w59",26.051,"#67e8f9"],["cap-g22-w60",26.458,"#67e8f9"]]},{"id":"cap-g23-box","s":26.67,"e":27.599,"w":[["cap-g23-w61",26.67,"#6ee7b7"],["cap-g23-w62",27.058,"#67e8f9"],["cap-g23-w63",27.447,"#67e8f9"]]},{"id":"cap-g24-box","s":27.624,"e":28.729,"w":[["cap-g24-w64",27.624,"#6ee7b7"],["cap-g24-w65",28.012,"#67e8f9"],["cap-g24-w66",28.595,"#67e8f9"]]},{"id":"cap-g25-box","s":28.754,"e":29.959,"w":[["cap-g25-w67",28.754,"#6ee7b7"],["cap-g25-w68",29.496,"#6ee7b7"]]},{"id":"cap-g26-box","s":30.5,"e":31.745,"w":[["cap-g26-w69",30.5,"#6ee7b7"],["cap-g26-w70",30.916,"#67e8f9"],["cap-g26-w71",31.395,"#67e8f9"]]},{"id":"cap-g27-box","s":31.77,"e":32.849,"w":[["cap-g27-w72",31.77,"#6ee7b7"],["cap-g27-w73",32.291,"#67e8f9"]]},{"id":"cap-g28-box","s":32.874,"e":34.286,"w":[["cap-g28-w74",32.874,"#67e8f9"],["cap-g28-w75",33.103,"#6ee7b7"],["cap-g28-w76",33.832,"#67e8f9"]]},{"id":"cap-g29-box","s":34.311,"e":35.581,"w":[["cap-g29-w77",34.311,"#67e8f9"],["cap-g29-w78",34.582,"#6ee7b7"],["cap-g29-w79",35.29,"#67e8f9"]]}];
+      var tl = gsap.timeline({ paused: true });
+      schedule.forEach(function (g) {
+        var sel = "#" + g.id;
+        tl.set(sel, { visibility: "visible" }, g.s);
+        tl.fromTo(
+          sel,
+          { opacity: 0, y: 12 },
+          { opacity: 1, y: 0, duration: 0.08, ease: "power2.out" },
+          g.s
+        );
+        g.w.forEach(function (wc) {
+          tl.fromTo(
+            "#" + wc[0],
+            { color: "#f8fafc", scale: 1.0 },
+            { color: wc[2], scale: 1.07, duration: 0.11, ease: "power2.out" },
+            wc[1]
+          );
+        });
+        var fadeAt = Math.max(g.s + 0.08, +(g.e - 0.06).toFixed(3));
+        tl.to(sel, { opacity: 0, duration: 0.05, ease: "power2.in" }, fadeAt);
+        tl.set(sel, { opacity: 0, visibility: "hidden" }, g.e);
+      });
+      window.__timelines["captions-track"] = tl;
+    })();
+  </script>
+</template>

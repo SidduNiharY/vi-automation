@@ -1,0 +1,52 @@
+{
+  "engine": "local_offline_macos_say (Daniel) + kokoro_configured",
+  "kokoro_config": "examples/pilot-short/audio_request.json",
+  "sample_rate_hz": 48000,
+  "transcript_path": "assets/transcript.json",
+  "transcript_sha256": "0d7c8a4bc987a14db805d2b5de13427c0686e42d12697b69d64a5cf965efd2ca",
+  "word_count": 80,
+  "beats": [
+    {
+      "beat_id": "b01_hook",
+      "path": "assets/voice/b01_hook.wav",
+      "start_s": 0.14,
+      "duration_s": 5.127,
+      "sha256": "5825dda892f5911ae3fb3a6e17d956fa8ae490809c5f7224e9f3e7d81ccfb493"
+    },
+    {
+      "beat_id": "b02_threat",
+      "path": "assets/voice/b02_threat.wav",
+      "start_s": 6.12,
+      "duration_s": 5.154,
+      "sha256": "a8c60ec09be537a750f6d012613f42257ae71fc623cdf020748fbc49aa1e6ac8"
+    },
+    {
+      "beat_id": "b03_archify_zones",
+      "path": "assets/voice/b03_archify_zones.wav",
+      "start_s": 12.15,
+      "duration_s": 4.863,
+      "sha256": "3aea88f0c9dc789efe33ffc8335af94e9c2691d7a94880acdf62dabfca7ad6c5"
+    },
+    {
+      "beat_id": "b04_archify_camel",
+      "path": "assets/voice/b04_archify_camel.wav",
+      "start_s": 18.45,
+      "duration_s": 5.751,
+      "sha256": "7dea6157d290ee30385661135307eccde6d782216c256da8d5ceb2851d847a67"
+    },
+    {
+      "beat_id": "b05_parallax_outbox",
+      "path": "assets/voice/b05_parallax_outbox.wav",
+      "start_s": 24.85,
+      "duration_s": 5.084,
+      "sha256": "713eeeaa053bbc620f3ea56254d49446e076978c5babd74289c1c2061f29e05a"
+    },
+    {
+      "beat_id": "b06_payoff",
+      "path": "assets/voice/b06_payoff.wav",
+      "start_s": 30.5,
+      "duration_s": 5.056,
+      "sha256": "123fdf188fdc933a4d486812da9fae2b734730a8f34b38140e58fad647d97fb2"
+    }
+  ]
+}

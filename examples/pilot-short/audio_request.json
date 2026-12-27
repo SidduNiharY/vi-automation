@@ -1,0 +1,35 @@
+{
+  "provider": "kokoro",
+  "voice": "am_michael",
+  "lang": "en-us",
+  "speed": 1.04,
+  "lines": [
+    {
+      "id": "b01_hook",
+      "text": "Giving an AI agent raw internet access is like handing root keys to every webpage it reads."
+    },
+    {
+      "id": "b02_threat",
+      "text": "One hidden prompt injection inside an untrusted feed can hijack tool calls and leak secrets."
+    },
+    {
+      "id": "b03_archify_zones",
+      "text": "The fix starts with network-none container sandboxes and per-client egress allowlists."
+    },
+    {
+      "id": "b04_archify_camel",
+      "text": "Next, a quarantined reader extracts plain facts with zero tools while deterministic code verifies sources."
+    },
+    {
+      "id": "b05_parallax_outbox",
+      "text": "Finally, external actions stay locked behind an outbox requiring a single-use cryptographic ticket."
+    },
+    {
+      "id": "b06_payoff",
+      "text": "Zero inbound ports, tool-less readers, and hash-sealed tickets turn fragile agents into zero-trust systems."
+    }
+  ],
+  "bgm": {
+    "mode": "none"
+  }
+}

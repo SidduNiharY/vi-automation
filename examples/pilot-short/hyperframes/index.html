@@ -1,0 +1,232 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[{"id": "episodeTitle", "type": "string", "label": "Episode Title", "default": "Why AI Agents Need Zero-Trust Sandboxes"}, {"id": "accentColor", "type": "color", "label": "Accent Colour", "default": "#22d3ee"}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Why AI Agents Need Zero-Trust Sandboxes — V&amp;I Pilot Short (9:16)</title>
+    <link rel="stylesheet" href="assets/fonts/fonts.css" />
+    <link rel="stylesheet" href="assets/channel-looks.css" />
+    <script src="assets/vendor/gsap-3.14.2.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        background: #060b16;
+        overflow: hidden;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+      }
+      #master-bg-plate {
+        position: absolute;
+        inset: 0;
+        background: #060b16;
+        z-index: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      class="vi-look-cobalt-studio"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="36"
+      data-width="1080"
+      data-height="1920"
+      data-fps="30"
+    >
+      <div id="master-bg-plate"></div>
+
+      <!-- Lane 1: Non-overlapping visual grammar scenes -->
+      <div
+        id="scene1-hook"
+        class="clip"
+        data-composition-id="scene1-hook"
+        data-composition-src="compositions/scene1-hook.html"
+        data-start="0"
+        data-duration="6"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 1"
+      ></div>
+
+      <div
+        id="scene2-threat"
+        class="clip"
+        data-composition-id="scene2-threat"
+        data-composition-src="compositions/scene2-threat.html"
+        data-start="6"
+        data-duration="6"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 2"
+      ></div>
+
+      <div
+        id="scene3-archify"
+        class="clip"
+        data-composition-id="scene3-archify"
+        data-composition-src="compositions/scene3-archify.html"
+        data-start="12"
+        data-duration="12.65"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 3"
+      ></div>
+
+      <div
+        id="scene4-outbox"
+        class="clip"
+        data-composition-id="scene4-outbox"
+        data-composition-src="compositions/scene4-outbox.html"
+        data-start="24.65"
+        data-duration="5.7"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 4"
+      ></div>
+
+      <div
+        id="scene5-payoff"
+        class="clip"
+        data-composition-id="scene5-payoff"
+        data-composition-src="compositions/scene5-payoff.html"
+        data-start="30.35"
+        data-duration="5.65"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 5"
+      ></div>
+
+      <!-- Lane 2: Single dedicated safe-zone captions track (y <= 1248, x in [120, 780]) -->
+      <div
+        id="captions-track"
+        class="clip"
+        data-composition-id="captions-track"
+        data-composition-src="compositions/captions.html"
+        data-start="0"
+        data-duration="36"
+        data-track-index="2"
+        data-track-kind="captions"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 10"
+      ></div>
+
+      <!-- Lane 3: Claim-free BPM-locked editorial pulse underscore (ducked under voice) -->
+      <audio
+        id="bgm-editorial"
+        class="clip"
+        src="assets/bgm/editorial-pulse.wav"
+        data-start="0"
+        data-duration="36"
+        data-track-index="3"
+        data-timeline-role="music"
+        data-volume="0.22"
+        data-fade-in="0.35"
+        data-fade-out="1.1"
+      ></audio>
+
+      <!-- Lane 4: Per-beat 48 kHz voiceover tracks -->
+      <audio id="vox-b01_hook" class="clip" src="assets/voice/b01_hook.wav" data-start="0.14" data-duration="5.127" data-track-index="4" data-volume="1.25"></audio>
+      <audio id="vox-b02_threat" class="clip" src="assets/voice/b02_threat.wav" data-start="6.12" data-duration="5.154" data-track-index="4" data-volume="1.25"></audio>
+      <audio id="vox-b03_archify_zones" class="clip" src="assets/voice/b03_archify_zones.wav" data-start="12.15" data-duration="4.863" data-track-index="4" data-volume="1.25"></audio>
+      <audio id="vox-b04_archify_camel" class="clip" src="assets/voice/b04_archify_camel.wav" data-start="18.45" data-duration="5.751" data-track-index="4" data-volume="1.25"></audio>
+      <audio id="vox-b05_parallax_outbox" class="clip" src="assets/voice/b05_parallax_outbox.wav" data-start="24.85" data-duration="5.084" data-track-index="4" data-volume="1.25"></audio>
+      <audio id="vox-b06_payoff" class="clip" src="assets/voice/b06_payoff.wav" data-start="30.5" data-duration="5.056" data-track-index="4" data-volume="1.25"></audio>
+
+      <!-- Lanes 5-6: Non-overlapping claim-free ORIGINAL procedural foley micro-SFX -->
+      <audio
+        id="sfx-hook-impact"
+        class="clip"
+        src="assets/sfx/impact-sub.wav"
+        data-start="0.04"
+        data-duration="0.55"
+        data-track-index="5"
+        data-volume="0.55"
+      ></audio>
+      <audio
+        id="sfx-cut-threat"
+        class="clip"
+        src="assets/sfx/whoosh.wav"
+        data-start="5.92"
+        data-duration="0.42"
+        data-track-index="5"
+        data-volume="0.45"
+      ></audio>
+      <audio
+        id="sfx-cut-archify"
+        class="clip"
+        src="assets/sfx/whoosh.wav"
+        data-start="11.92"
+        data-duration="0.42"
+        data-track-index="5"
+        data-volume="0.45"
+      ></audio>
+      <audio
+        id="sfx-camel-morph"
+        class="clip"
+        src="assets/sfx/data-pulse.wav"
+        data-start="16.25"
+        data-duration="0.18"
+        data-track-index="5"
+        data-volume="0.5"
+      ></audio>
+      <audio
+        id="sfx-cut-outbox"
+        class="clip"
+        src="assets/sfx/whoosh.wav"
+        data-start="24.55"
+        data-duration="0.42"
+        data-track-index="5"
+        data-volume="0.45"
+      ></audio>
+      <audio
+        id="sfx-payoff-riser"
+        class="clip"
+        src="assets/sfx/riser.wav"
+        data-start="29.35"
+        data-duration="1.1"
+        data-track-index="5"
+        data-volume="0.42"
+      ></audio>
+      <audio
+        id="sfx-payoff-hit"
+        class="clip"
+        src="assets/sfx/impact-sub.wav"
+        data-start="30.36"
+        data-duration="0.55"
+        data-track-index="6"
+        data-volume="0.5"
+      ></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,64 @@
+/*
+ * U4 — Per-Channel Cinematic Brand Palette & Code-Scene Finishing Styles
+ * Note: For real photographic `<img>` and `<video>` media, always apply pixel-level
+ * treatments via `vi-hyperframes media-treatment --grading <preset> --apply` (Rec.709 shader).
+ * These CSS custom properties unify code-drawn DOM typography, cards, and backgrounds
+ * around each channel profile's exact `color_lut_preset` in `config/profiles/*.yaml`.
+ */
+
+.vi-look-cobalt-studio {
+  --vi-bg-primary: #060b16;
+  --vi-bg-elevated: #0e192d;
+  --vi-accent-primary: #22d3ee;
+  --vi-accent-secondary: #34d399;
+  --vi-accent-alert: #fb7185;
+  --vi-text-primary: #f8fafc;
+  --vi-text-muted: #94a3b8;
+  --vi-vignette-alpha: 0.34;
+  --vi-flare-color: rgba(34, 211, 238, 0.12);
+}
+
+.vi-look-warm-archival {
+  --vi-bg-primary: #120e0a;
+  --vi-bg-elevated: #211a13;
+  --vi-accent-primary: #f59e0b;
+  --vi-accent-secondary: #fde68a;
+  --vi-accent-alert: #ef4444;
+  --vi-text-primary: #fef3c7;
+  --vi-text-muted: #d6d3d1;
+  --vi-vignette-alpha: 0.46;
+  --vi-flare-color: rgba(245, 158, 11, 0.14);
+}
+
+.vi-look-amber-cinema {
+  --vi-bg-primary: #05080f;
+  --vi-bg-elevated: #0c1524;
+  --vi-accent-primary: #fb923c;
+  --vi-accent-secondary: #38bdf8;
+  --vi-accent-alert: #f43f5e;
+  --vi-text-primary: #f8fafc;
+  --vi-text-muted: #94a3b8;
+  --vi-vignette-alpha: 0.42;
+  --vi-flare-color: rgba(251, 146, 60, 0.14);
+}
+
+.vi-look-neutral-studio {
+  --vi-bg-primary: #090d16;
+  --vi-bg-elevated: #131b2e;
+  --vi-accent-primary: #38bdf8;
+  --vi-accent-secondary: #a78bfa;
+  --vi-accent-alert: #f87171;
+  --vi-text-primary: #f8fafc;
+  --vi-text-muted: #94a3b8;
+  --vi-vignette-alpha: 0.24;
+  --vi-flare-color: rgba(56, 189, 248, 0.08);
+}
+
+.vi-code-scene-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 18% 14%, var(--vi-flare-color, rgba(34, 211, 238, 0.1)), transparent 46%),
+    radial-gradient(circle at 50% 50%, transparent 56%, rgba(0, 0, 0, var(--vi-vignette-alpha, 0.34)) 100%);
+}

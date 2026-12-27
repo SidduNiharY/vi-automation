@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "CaMeL Reader-Writer Trust Pipeline",
+    "output": "examples/pilot-short/views/camel-flow.html",
+    "viewBox": [1080, 520],
+    "quality_profile": "showcase"
+  },
+  "stages": [
+    { "label": "Ingest" },
+    { "label": "Sanitize" },
+    { "label": "Extract" },
+    { "label": "Verify" },
+    { "label": "Execute" }
+  ],
+  "nodes": [
+    {
+      "id": "feeds",
+      "type": "frontend",
+      "label": "Raw Payload",
+      "sublabel": "untrusted HTML",
+      "stage": 0,
+      "row": 1,
+      "tag": "tainted"
+    },
+    {
+      "id": "parser",
+      "type": "security",
+      "label": "Intake Guard",
+      "sublabel": "NFKC + YARA",
+      "stage": 1,
+      "row": 1,
+      "tag": "net: none"
+    },
+    {
+      "id": "reader",
+      "type": "backend",
+      "label": "Quarantined LLM",
+      "sublabel": "Pydantic JSON",
+      "stage": 2,
+      "row": 1,
+      "tag": "0 tools"
+    },
+    {
+      "id": "verifier",
+      "type": "security",
+      "label": "Claim Verifier",
+      "sublabel": ">=2 domains",
+      "stage": 3,
+      "row": 1,
+      "tag": "code gate"
+    },
+    {
+      "id": "outbox",
+      "type": "database",
+      "label": "Ticket Outbox",
+      "sublabel": "SHA-256 seal",
+      "stage": 4,
+      "row": 1,
+      "tag": "approved"
+    }
+  ],
+  "flows": [
+    {
+      "id": "raw-to-guard",
+      "from": "feeds",
+      "to": "parser",
+      "label": "bytes",
+      "classification": "untrusted",
+      "variant": "security",
+      "route": "straight"
+    },
+    {
+      "id": "guard-to-reader",
+      "from": "parser",
+      "to": "reader",
+      "label": "scrubbed text",
+      "classification": "quarantined",
+      "variant": "default",
+      "route": "straight"
+    },
+    {
+      "id": "reader-to-verifier",
+      "from": "reader",
+      "to": "verifier",
+      "label": "FactClaim[]",
+      "classification": "links stripped",
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "verifier-to-outbox",
+      "from": "verifier",
+      "to": "outbox",
+      "label": "sealed artifact",
+      "classification": "ticketed",
+      "variant": "emphasis",
+      "route": "straight"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Capability Separation",
+      "items": ["Reader LLM never receives tool schemas or credentials"]
+    },
+    {
+      "dot": "emerald",
+      "title": "Deterministic Gate",
+      "items": ["Plain Python verifies domain provenance and SHA-256 hashes"]
+    }
+  ]
+}

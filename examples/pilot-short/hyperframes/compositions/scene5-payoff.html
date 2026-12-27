@@ -1,0 +1,170 @@
+<!--
+  Scene 5 (Beat 6): HyperFrames GSAP Kinetic Blueprint Summary Card
+  Safe-zone & 28px floor verified: all boxes strictly inside x in [132, 768], y in [296, 1075].
+-->
+<template>
+  <style>
+    @font-face {
+      font-family: "VI Barlow Condensed";
+      src: url("assets/fonts/BarlowCondensed-ExtraBold.woff2") format("woff2");
+      font-weight: 800;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "VI Geist";
+      src: url("assets/fonts/Geist-Bold.ttf") format("truetype");
+      font-weight: 700;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "VI Recursive";
+      src: url("assets/fonts/Recursive-Variable.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "VI Geist", "Inter", sans-serif;
+    }
+
+    #s5-backdrop {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 46% 34%, #0d2744 0%, #060b16 68%);
+    }
+
+    #s5-head {
+      position: absolute;
+      top: 296px;
+      left: 132px;
+      width: 636px;
+    }
+
+    #s5-tag {
+      display: inline-block;
+      padding: 8px 16px;
+      border-radius: 8px;
+      background: #082836;
+      border: 2px solid #34d399;
+      color: #6ee7b7;
+      font-family: "VI Recursive", monospace;
+      font-size: 29px;
+      font-weight: 600;
+    }
+
+    #s5-title {
+      font-family: "VI Barlow Condensed", sans-serif;
+      font-weight: 800;
+      font-size: 80px;
+      line-height: 0.94;
+      color: #ffffff;
+      text-transform: uppercase;
+      margin-top: 12px;
+    }
+
+    .s5-pillar {
+      position: absolute;
+      left: 132px;
+      width: 636px;
+      padding: 16px 22px;
+      border-radius: 16px;
+      background: #0b172a;
+      border: 2px solid #22d3ee;
+      border-left: 8px solid #34d399;
+    }
+
+    #s5-p1 {
+      top: 566px;
+    }
+
+    #s5-p2 {
+      top: 734px;
+    }
+
+    #s5-p3 {
+      top: 902px;
+    }
+
+    .s5-p-num {
+      font-family: "VI Recursive", monospace;
+      font-size: 29px;
+      font-weight: 600;
+      color: #67e8f9;
+    }
+
+    .s5-p-label {
+      font-family: "VI Geist", sans-serif;
+      font-size: 32px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-top: 4px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene5-payoff" data-width="1080" data-height="1920">
+    <div id="s5-backdrop"></div>
+
+    <div id="s5-stage-clip" class="clip" data-start="0" data-duration="6.5" data-track-index="1">
+      <div id="s5-head">
+        <div id="s5-tag">ZERO-TRUST STACK</div>
+        <div id="s5-title">THREE HARD<br />BARRIERS</div>
+      </div>
+
+      <div id="s5-p1" class="s5-pillar">
+        <div class="s5-p-num">01 // SANDBOX</div>
+        <div class="s5-p-label">0 Ports + network: none</div>
+      </div>
+
+      <div id="s5-p2" class="s5-pillar">
+        <div class="s5-p-num">02 // CAMEL</div>
+        <div class="s5-p-label">0-Tool Reader + Verifier</div>
+      </div>
+
+      <div id="s5-p3" class="s5-pillar">
+        <div class="s5-p-num">03 // Z3-PUB</div>
+        <div class="s5-p-label">Ticket + SHA-256 Seal</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var tl = gsap.timeline({ paused: true });
+
+      tl.fromTo(
+        "#s5-head",
+        { opacity: 0.88, y: 16 },
+        { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" },
+        0,
+      );
+      tl.fromTo(
+        "#s5-p1",
+        { opacity: 0, x: 32 },
+        { opacity: 1, x: 0, duration: 0.36, ease: "power3.out" },
+        0.15,
+      );
+      tl.fromTo(
+        "#s5-p2",
+        { opacity: 0, x: 32 },
+        { opacity: 1, x: 0, duration: 0.36, ease: "power3.out" },
+        0.7,
+      );
+      tl.fromTo(
+        "#s5-p3",
+        { opacity: 0, x: 32, scale: 1.0 },
+        { opacity: 1, x: 0, scale: 1.0, duration: 0.4, ease: "power3.out" },
+        1.25,
+      );
+      tl.to(
+        ["#s5-p1", "#s5-p2", "#s5-p3"],
+        { y: -8, stagger: 0.12, duration: 2.4, ease: "sine.inOut" },
+        1.9,
+      );
+
+      window.__timelines["scene5-payoff"] = tl;
+    })();
+  </script>
+</template>

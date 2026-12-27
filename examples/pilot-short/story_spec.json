@@ -1,0 +1,402 @@
+{
+  "schema_version": "1.0",
+  "episode_id": "ep-2026-pilot-zerotrust-agents",
+  "channel_profile_id": "tech_ai_explainers",
+  "title": "Why AI Agents Need Zero-Trust Sandboxes",
+  "language_code": "en-US",
+  "target_formats": [
+    "youtube_short",
+    "instagram_reel"
+  ],
+  "narrative_archetype": "threat_to_architecture_breakdown",
+  "hook_archetype": "security_paradox_visual_metaphor",
+  "visual_grammar_plan": [
+    "parallax_25d",
+    "hyperframes_kinetic",
+    "archify_choreography",
+    "parallax_25d",
+    "hyperframes_kinetic"
+  ],
+  "require_factual_claims": true,
+  "contains_realistic_synthetic_media": false,
+  "seamless_loop": false,
+  "provenance": {
+    "contains_realistic_synthetic_media": false,
+    "all_audio_claim_free": true,
+    "claims": [
+      {
+        "claim_id": "c01_camel_isolation",
+        "statement": "Separating untrusted data readers from tool-executing control flows mitigates indirect prompt injection.",
+        "verbatim_quote": "CaMeL separates control and data flows around an untrusted LLM so untrusted retrieved data cannot directly invoke privileged tools.",
+        "source_urls": [
+          "https://arxiv.org/abs/2503.18813",
+          "https://owasp.org/www-project-top-10-for-large-language-model-applications/"
+        ],
+        "registrable_domains": [
+          "arxiv.org",
+          "owasp.org"
+        ],
+        "is_official_primary_source": true,
+        "verified_by": "vi-director-tier1",
+        "flagged_untrusted": false
+      },
+      {
+        "claim_id": "c02_network_none_sandboxing",
+        "statement": "Running untrusted parsers and headless browsers with network disabled prevents runtime SSRF and data exfiltration.",
+        "verbatim_quote": "Disable all networking for containers that only parse or render local files using network none.",
+        "source_urls": [
+          "https://docs.docker.com/engine/network/drivers/none/",
+          "https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html"
+        ],
+        "registrable_domains": [
+          "docker.com",
+          "owasp.org"
+        ],
+        "is_official_primary_source": true,
+        "verified_by": "vi-director-tier1",
+        "flagged_untrusted": false
+      }
+    ],
+    "media_assets": [
+      {
+        "asset_id": "archify_sandbox_mp4",
+        "source_name": "Archify v3.3.0 story video 1080p60",
+        "license_code": "Apache-2.0",
+        "sha256": "be061bd29e3228d3b1fee6ea3000fb5989bde6f8dc729496fe27bc8baaa11d80",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": false,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false,
+        "model_id": "archify-v3.3.0"
+      },
+      {
+        "asset_id": "scene_hero_plate",
+        "source_name": "V&I Bespoke Procedural Scene Plate + Depth Map",
+        "license_code": "ORIGINAL",
+        "sha256": "7eedff52934d2450872de8be6c0307949891f6d64fbd3043fc158c2eb2840b95",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": false,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false
+      },
+      {
+        "asset_id": "scene_hero_cutout",
+        "source_name": "V&I Foreground Subject Matte",
+        "license_code": "ORIGINAL",
+        "sha256": "759067c67e0d9c05eec3623a6cbee81d6d85831e98d228da41948ac8214ca475",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": false,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false
+      },
+      {
+        "asset_id": "scene_ticket_plate",
+        "source_name": "V&I Outbox Ticket Seal Plate + Depth Map",
+        "license_code": "ORIGINAL",
+        "sha256": "035aedba15d5d335d6f6c69cfb3cc58a9ecc4ee1079ba1386af43b61081fb21f",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": false,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false
+      },
+      {
+        "asset_id": "editorial_pulse_bgm",
+        "source_name": "V&I Procedural 48kHz Editorial Underscore",
+        "license_code": "ORIGINAL",
+        "sha256": "10d402093de0717cb84c049d685401fa4eff84d9b0c2bf3e64f9e671e1d79c95",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": true,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false
+      },
+      {
+        "asset_id": "foley_impact_sub",
+        "source_name": "V&I Procedural 48kHz Sub Impact",
+        "license_code": "ORIGINAL",
+        "sha256": "bf7224de0a1703c97f3d4393baec3abb1913ab49116877f422f2de20e9457562",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": true,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false
+      },
+      {
+        "asset_id": "foley_whoosh",
+        "source_name": "V&I Procedural 48kHz Stereo Whoosh",
+        "license_code": "ORIGINAL",
+        "sha256": "b47a053897b0bf26c4d63f76c47b75e6090c5e086c1ef6824e9879d4f15c4360",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": true,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false
+      },
+      {
+        "asset_id": "voice_b01_hook",
+        "source_name": "macOS Local Speech Synthesis (say - offline pilot fallback for Kokoro-82M)",
+        "license_code": "ORIGINAL",
+        "sha256": "5825dda892f5911ae3fb3a6e17d956fa8ae490809c5f7224e9f3e7d81ccfb493",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": true,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false,
+        "model_id": "macos-say-pilot"
+      },
+      {
+        "asset_id": "voice_b02_threat",
+        "source_name": "macOS Local Speech Synthesis (say - offline pilot fallback for Kokoro-82M)",
+        "license_code": "ORIGINAL",
+        "sha256": "a8c60ec09be537a750f6d012613f42257ae71fc623cdf020748fbc49aa1e6ac8",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": true,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false,
+        "model_id": "macos-say-pilot"
+      },
+      {
+        "asset_id": "voice_b03_archify_zones",
+        "source_name": "macOS Local Speech Synthesis (say - offline pilot fallback for Kokoro-82M)",
+        "license_code": "ORIGINAL",
+        "sha256": "3aea88f0c9dc789efe33ffc8335af94e9c2691d7a94880acdf62dabfca7ad6c5",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": true,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false,
+        "model_id": "macos-say-pilot"
+      },
+      {
+        "asset_id": "voice_b04_archify_camel",
+        "source_name": "macOS Local Speech Synthesis (say - offline pilot fallback for Kokoro-82M)",
+        "license_code": "ORIGINAL",
+        "sha256": "7dea6157d290ee30385661135307eccde6d782216c256da8d5ceb2851d847a67",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": true,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false,
+        "model_id": "macos-say-pilot"
+      },
+      {
+        "asset_id": "voice_b05_parallax_outbox",
+        "source_name": "macOS Local Speech Synthesis (say - offline pilot fallback for Kokoro-82M)",
+        "license_code": "ORIGINAL",
+        "sha256": "713eeeaa053bbc620f3ea56254d49446e076978c5babd74289c1c2061f29e05a",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": true,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false,
+        "model_id": "macos-say-pilot"
+      },
+      {
+        "asset_id": "voice_b06_payoff",
+        "source_name": "macOS Local Speech Synthesis (say - offline pilot fallback for Kokoro-82M)",
+        "license_code": "ORIGINAL",
+        "sha256": "123fdf188fdc933a4d486812da9fae2b734730a8f34b38140e58fad647d97fb2",
+        "commercial_cleared": true,
+        "share_alike_required": false,
+        "attribution_required": false,
+        "is_audio": true,
+        "content_id_claim_free": true,
+        "is_synthetic_realistic": false,
+        "model_id": "macos-say-pilot"
+      }
+    ],
+    "source_excerpts": [
+      "CaMeL separates control and data flows around an untrusted LLM so untrusted retrieved data cannot directly invoke privileged tools.",
+      "Disable all networking for containers that only parse or render local files using network none."
+    ]
+  },
+  "beats": [
+    {
+      "beat_id": "b01_hook",
+      "order": 0,
+      "narration_text": "Giving an AI agent raw internet access is like handing root keys to every webpage it reads.",
+      "duration_hint_s": 6.0,
+      "visual_grammar": "parallax_25d",
+      "speaker_id": "narrator",
+      "image_prompt": "Isometric zero-trust cobalt containment monolith with luminous perimeter rings",
+      "asset_ids": [
+        "scene_hero_plate",
+        "scene_hero_cutout",
+        "voice_b01_hook",
+        "foley_impact_sub"
+      ],
+      "caption_y": 1220,
+      "caption_x_min": 132,
+      "caption_x_max": 768,
+      "caption_emphasis_words": [
+        "root",
+        "keys",
+        "every",
+        "webpage"
+      ],
+      "sfx_cue": "impact-sub",
+      "bgm_energy": 0.35,
+      "has_opening_motion": true,
+      "pattern_interrupt": true,
+      "is_filler_intro": false,
+      "chapter_title": "The Root-Access Paradox"
+    },
+    {
+      "beat_id": "b02_threat",
+      "order": 1,
+      "narration_text": "One hidden prompt injection inside an untrusted feed can hijack tool calls and leak secrets.",
+      "duration_hint_s": 6.0,
+      "visual_grammar": "hyperframes_kinetic",
+      "speaker_id": "narrator",
+      "asset_ids": [
+        "voice_b02_threat",
+        "foley_whoosh"
+      ],
+      "caption_y": 1220,
+      "caption_x_min": 132,
+      "caption_x_max": 768,
+      "caption_emphasis_words": [
+        "prompt",
+        "injection",
+        "hijack",
+        "secrets"
+      ],
+      "sfx_cue": "whoosh",
+      "bgm_energy": 0.42,
+      "has_opening_motion": false,
+      "pattern_interrupt": true,
+      "is_filler_intro": false,
+      "chapter_title": "Indirect Prompt Injection"
+    },
+    {
+      "beat_id": "b03_archify_zones",
+      "order": 2,
+      "narration_text": "The fix starts with network-none container sandboxes and per-client egress allowlists.",
+      "duration_hint_s": 6.3,
+      "visual_grammar": "archify_choreography",
+      "speaker_id": "narrator",
+      "archify_spec_ref": "archify-choreography.json#zones",
+      "asset_ids": [
+        "archify_sandbox_mp4",
+        "voice_b03_archify_zones",
+        "foley_whoosh"
+      ],
+      "caption_y": 1220,
+      "caption_x_min": 132,
+      "caption_x_max": 768,
+      "caption_emphasis_words": [
+        "network-none",
+        "sandboxes",
+        "allowlists"
+      ],
+      "sfx_cue": "whoosh",
+      "bgm_energy": 0.32,
+      "has_opening_motion": false,
+      "pattern_interrupt": true,
+      "is_filler_intro": false,
+      "chapter_title": "Air-Gapped Container Zones"
+    },
+    {
+      "beat_id": "b04_archify_camel",
+      "order": 3,
+      "narration_text": "Next, a quarantined reader extracts plain facts with zero tools while code verifies sources.",
+      "duration_hint_s": 6.35,
+      "visual_grammar": "archify_choreography",
+      "speaker_id": "narrator",
+      "archify_spec_ref": "archify-choreography.json#camel",
+      "asset_ids": [
+        "archify_sandbox_mp4",
+        "voice_b04_archify_camel"
+      ],
+      "caption_y": 1220,
+      "caption_x_min": 132,
+      "caption_x_max": 768,
+      "caption_emphasis_words": [
+        "quarantined",
+        "zero",
+        "tools",
+        "verifies"
+      ],
+      "sfx_cue": "data-pulse",
+      "bgm_energy": 0.34,
+      "has_opening_motion": false,
+      "pattern_interrupt": true,
+      "is_filler_intro": false,
+      "chapter_title": "CaMeL Reader-Writer Isolation"
+    },
+    {
+      "beat_id": "b05_parallax_outbox",
+      "order": 4,
+      "narration_text": "Finally, external actions stay locked behind an outbox requiring a single-use ticket.",
+      "duration_hint_s": 5.7,
+      "visual_grammar": "parallax_25d",
+      "speaker_id": "narrator",
+      "image_prompt": "Emerald cryptographic verification seal and hash-locked outbox vault card",
+      "asset_ids": [
+        "scene_ticket_plate",
+        "voice_b05_parallax_outbox",
+        "foley_whoosh"
+      ],
+      "caption_y": 1220,
+      "caption_x_min": 132,
+      "caption_x_max": 768,
+      "caption_emphasis_words": [
+        "locked",
+        "outbox",
+        "single-use",
+        "ticket"
+      ],
+      "sfx_cue": "whoosh",
+      "bgm_energy": 0.38,
+      "has_opening_motion": false,
+      "pattern_interrupt": true,
+      "is_filler_intro": false,
+      "chapter_title": "Ticketed Outbox Execution"
+    },
+    {
+      "beat_id": "b06_payoff",
+      "order": 5,
+      "narration_text": "Zero inbound ports, tool-less readers, and hash-sealed tickets build zero-trust AI.",
+      "duration_hint_s": 5.65,
+      "visual_grammar": "hyperframes_kinetic",
+      "speaker_id": "narrator",
+      "asset_ids": [
+        "voice_b06_payoff",
+        "foley_impact_sub"
+      ],
+      "caption_y": 1220,
+      "caption_x_min": 132,
+      "caption_x_max": 768,
+      "caption_emphasis_words": [
+        "zero",
+        "tool-less",
+        "hash-sealed",
+        "zero-trust"
+      ],
+      "sfx_cue": "impact-sub",
+      "bgm_energy": 0.45,
+      "has_opening_motion": false,
+      "pattern_interrupt": true,
+      "is_filler_intro": false,
+      "chapter_title": "Zero-Trust Blueprint"
+    }
+  ],
+  "derived_short_candidates": []
+}

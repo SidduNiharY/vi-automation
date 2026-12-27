@@ -1,0 +1,180 @@
+<!--
+  Scene 2 (Beat 2): HyperFrames GSAP Kinetic Typography — Indirect Prompt Injection Threat Chain
+  Safe-zone & 28px floor verified: all boxes inside x in [132, 768], y in [296, 1075], zero overlap!
+-->
+<template>
+  <style>
+    @font-face {
+      font-family: "VI Barlow Condensed";
+      src: url("assets/fonts/BarlowCondensed-ExtraBold.woff2") format("woff2");
+      font-weight: 800;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "VI Geist";
+      src: url("assets/fonts/Geist-Bold.ttf") format("truetype");
+      font-weight: 700;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "VI Recursive";
+      src: url("assets/fonts/Recursive-Variable.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "VI Geist", "Inter", sans-serif;
+    }
+
+    #s2-backdrop {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 38% 30%, #1d1024 0%, #090d1a 60%, #050811 100%);
+    }
+
+    #s2-header-wrap {
+      position: absolute;
+      top: 296px;
+      left: 132px;
+      width: 636px;
+    }
+
+    #s2-alert-tag {
+      display: inline-block;
+      padding: 8px 16px;
+      border-radius: 8px;
+      background: #3b0d1d;
+      border: 2px solid #fb7185;
+      color: #fecdd3;
+      font-family: "VI Recursive", monospace;
+      font-size: 29px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+
+    #s2-title {
+      font-family: "VI Barlow Condensed", sans-serif;
+      font-weight: 800;
+      font-size: 80px;
+      line-height: 0.94;
+      color: #ffffff;
+      text-transform: uppercase;
+      margin-top: 12px;
+    }
+
+    .s2-chain-card {
+      position: absolute;
+      left: 132px;
+      width: 636px;
+      padding: 16px 22px;
+      border-radius: 16px;
+      background: #0d172a;
+      border: 2px solid #334155;
+    }
+
+    #s2-card-1 {
+      top: 566px;
+      border-left: 7px solid #fbbf24;
+    }
+
+    #s2-card-2 {
+      top: 734px;
+      border-left: 7px solid #fb7185;
+    }
+
+    #s2-card-3 {
+      top: 902px;
+      background: #230b17;
+      border-color: #fb7185;
+      border-left: 7px solid #f43f5e;
+    }
+
+    .s2-step-code {
+      font-family: "VI Recursive", monospace;
+      font-size: 29px;
+      font-weight: 600;
+      color: #67e8f9;
+      letter-spacing: 0.02em;
+    }
+
+    #s2-card-3 .s2-step-code {
+      color: #fda4af;
+    }
+
+    .s2-step-text {
+      font-family: "VI Geist", sans-serif;
+      font-size: 32px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-top: 4px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene2-threat" data-width="1080" data-height="1920">
+    <div id="s2-backdrop"></div>
+
+    <div id="s2-stage-clip" class="clip" data-start="0" data-duration="6.5" data-track-index="1">
+      <div id="s2-header-wrap">
+        <div id="s2-alert-tag">THREAT: VSEC-16</div>
+        <div id="s2-title">INJECTION<br />KILL CHAIN</div>
+      </div>
+
+      <div id="s2-card-1" class="s2-chain-card">
+        <div class="s2-step-code">01 // UNTRUSTED FEED</div>
+        <div class="s2-step-text">Hidden override in text</div>
+      </div>
+
+      <div id="s2-card-2" class="s2-chain-card">
+        <div class="s2-step-code">02 // TOOL HIJACK</div>
+        <div class="s2-step-text">Agent executes shell/HTTP</div>
+      </div>
+
+      <div id="s2-card-3" class="s2-chain-card">
+        <div class="s2-step-code">03 // SECRET LEAK</div>
+        <div class="s2-step-text">Tokens exfiltrated out</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var tl = gsap.timeline({ paused: true });
+
+      tl.fromTo(
+        "#s2-header-wrap",
+        { opacity: 0.88, y: 16 },
+        { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" },
+        0,
+      );
+      tl.fromTo(
+        "#s2-card-1",
+        { opacity: 0, x: -34 },
+        { opacity: 1, x: 0, duration: 0.38, ease: "power3.out" },
+        0.18,
+      );
+      tl.fromTo(
+        "#s2-card-2",
+        { opacity: 0, x: -34 },
+        { opacity: 1, x: 0, duration: 0.38, ease: "power3.out" },
+        0.82,
+      );
+      tl.fromTo(
+        "#s2-card-3",
+        { opacity: 0, x: -34, scale: 0.97 },
+        { opacity: 1, x: 0, scale: 1.0, duration: 0.42, ease: "back.out(1.4)" },
+        1.48,
+      );
+      tl.to(
+        "#s2-card-3",
+        { x: 6, duration: 1.7, repeat: 1, yoyo: true, ease: "sine.inOut" },
+        2.15,
+      );
+
+      window.__timelines["scene2-threat"] = tl;
+    })();
+  </script>
+</template>

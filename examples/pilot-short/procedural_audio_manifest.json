@@ -1,0 +1,37 @@
+{
+  "impact_sub": {
+    "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/examples/pilot-short/hyperframes/assets/sfx/impact-sub.wav",
+    "sha256": "bf7224de0a1703c97f3d4393baec3abb1913ab49116877f422f2de20e9457562",
+    "bytes": 105644,
+    "duration_s": 0.55,
+    "license_code": "ORIGINAL"
+  },
+  "whoosh": {
+    "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/examples/pilot-short/hyperframes/assets/sfx/whoosh.wav",
+    "sha256": "b47a053897b0bf26c4d63f76c47b75e6090c5e086c1ef6824e9879d4f15c4360",
+    "bytes": 80684,
+    "duration_s": 0.42,
+    "license_code": "ORIGINAL"
+  },
+  "data_pulse": {
+    "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/examples/pilot-short/hyperframes/assets/sfx/data-pulse.wav",
+    "sha256": "74bd2f3b4cacbaba55f375aac6b748d3d5b66e1a2a143aa5bf757c543a4cf914",
+    "bytes": 34604,
+    "duration_s": 0.18,
+    "license_code": "ORIGINAL"
+  },
+  "riser": {
+    "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/examples/pilot-short/hyperframes/assets/sfx/riser.wav",
+    "sha256": "cc472fca581d3e54064796110c6bf90453cad4a44a9a4c714004d79536ded37f",
+    "bytes": 211244,
+    "duration_s": 1.1,
+    "license_code": "ORIGINAL"
+  },
+  "editorial_bgm": {
+    "path": "/Users/siddumanju/Desktop/Resume Projects/V&I automation/examples/pilot-short/hyperframes/assets/bgm/editorial-pulse.wav",
+    "sha256": "10d402093de0717cb84c049d685401fa4eff84d9b0c2bf3e64f9e671e1d79c95",
+    "bytes": 6912044,
+    "duration_s": 36,
+    "license_code": "ORIGINAL"
+  }
+}
