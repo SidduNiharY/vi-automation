@@ -8,6 +8,8 @@ secrets/*
 # Runtime data & generated media outputs
 data/
 out/
+examples/slm-qwen-*/
+*.tsbuildinfo
 .archify/
 .hyperframes/
 *.mp4
