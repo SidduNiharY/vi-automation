@@ -8,6 +8,7 @@ Read the specifications before changing code:
 - [02_Architecture_Security_and_Networking.md](02_Architecture_Security_and_Networking.md)
 - [03_Media_Tier_Matrix_and_Plugins.md](03_Media_Tier_Matrix_and_Plugins.md)
 - [04_Upgrades_ZeroCost_and_Tier2.md](04_Upgrades_ZeroCost_and_Tier2.md)
+- [05_Upgrades_Local_SLM_Studio_Quality.md](05_Upgrades_Local_SLM_Studio_Quality.md)
 - [docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md](docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md)
 
 ## 2. Commands

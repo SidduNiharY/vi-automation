@@ -88,6 +88,7 @@ vi-automation/
 ├── 02_Architecture_Security_and_Networking.md   # Services, Z0–Z6 zones, Squid, TUF coexistence, VSEC-01..40
 ├── 03_Media_Tier_Matrix_and_Plugins.md          # Tier 1/Tier 2 adapters, VSEC-39 license allow/deny lists
 ├── 04_Upgrades_ZeroCost_and_Tier2.md            # U1–U10 $0 upgrades, Higgsfield Tier 2, G1–G6 resilience
+├── 05_Upgrades_Local_SLM_Studio_Quality.md      # U11–U17 TUF-first local SLM quality, multi-voice, 60fps & VRAM plan
 ├── AGENTS.md                                    # Coding-agent invariants & MCP/skills allowlists
 ├── compose.yaml · compose.dev.yaml              # 19 hardened `name: vi` services (`10.250.20.0/24`)
 ├── config/profiles/                             # 3 Global English starter channel profiles

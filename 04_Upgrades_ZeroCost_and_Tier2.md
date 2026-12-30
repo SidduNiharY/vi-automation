@@ -4,7 +4,7 @@
 - **Part A — Tier 1 (\$0 API Cost) Studio-Grade Upgrades:** Ten verified, commercial-safe (`VSEC-39`) upgrades running strictly on **MacBook Air M4 (16 GB)** + **ASUS TUF A15 (`jarvis`, RTX 3060 6 GB / 16 GB RAM)** + **Antigravity** to maximize 3-second retention, visual craft, audio feel, and distribution reach before spending a dollar on cloud APIs.
 - **Part B — Tier 2 (`pro_monetized`, `VI_ALLOW_CLOUD_AI=true`) Upgrades:** Post-monetization cloud adapters — including **Higgsfield AI (`api.higgsfield.ai`)** — wired behind our existing adapter `Protocol`s and isolated inside `vi-cloud-ai` (`10.250.20.14`).
 
-> **Companion Specs:** [01_Idea_Monetization_and_Story_Pipeline.md](01_Idea_Monetization_and_Story_Pipeline.md) · [02_Architecture_Security_and_Networking.md](02_Architecture_Security_and_Networking.md) · [03_Media_Tier_Matrix_and_Plugins.md](03_Media_Tier_Matrix_and_Plugins.md) · [2026-12-25-vi-automation-00-overview.md](docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md)
+> **Companion Specs:** [01_Idea_Monetization_and_Story_Pipeline.md](01_Idea_Monetization_and_Story_Pipeline.md) · [02_Architecture_Security_and_Networking.md](02_Architecture_Security_and_Networking.md) · [03_Media_Tier_Matrix_and_Plugins.md](03_Media_Tier_Matrix_and_Plugins.md) · [05_Upgrades_Local_SLM_Studio_Quality.md](05_Upgrades_Local_SLM_Studio_Quality.md) · [2026-12-25-vi-automation-00-overview.md](docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md)
 
 ---
 
