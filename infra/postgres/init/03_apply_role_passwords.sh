@@ -15,8 +15,9 @@ apply_pw() {
         pw="$(tr -d '\r\n' < "$file")"
         if [ -n "$pw" ]; then
             psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-                -v role="$role" -v pw="$pw" \
-                -c "ALTER ROLE :\"role\" WITH PASSWORD :'pw';" >/dev/null
+                -v role="$role" -v pw="$pw" <<'SQL' >/dev/null
+ALTER ROLE :"role" WITH PASSWORD :'pw';
+SQL
         fi
     fi
 }
