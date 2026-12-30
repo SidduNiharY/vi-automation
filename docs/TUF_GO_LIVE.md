@@ -61,10 +61,13 @@ sudo mv /var/lib/aide/techradar.db.new /var/lib/aide/techradar.db
 Expose `vi-web` privately to your tailnet on port `8443` (leaves TechRadarBrain's `:443` untouched):
 
 ```bash
+sudo ufw allow in on tailscale0 to any port 8443 proto tcp comment 'vi-web Tailscale Serve'
 sudo tailscale serve --bg --https=8443 http://127.0.0.1:18300
 tailscale serve status
 tailscale funnel status   # MUST report Funnel OFF!
 ```
+
+> **Tailscale Admin Console ACL:** In [Access Controls](https://login.tailscale.com/admin/acls), add TCP port `8443` alongside `443` on the rule granting your owner devices access to `jarvis` (e.g., `"tag:jarvis:443,8443"` or `"ip": ["tcp:443", "tcp:8443"]`). Keep Tailscale Funnel permanently OFF.
 
 In the existing host Syncthing GUI (`http://127.0.0.1:8384`, bound strictly to `tailscale0:22000`), add two asymmetric folders:
 1. **`vi-mac-assets`**: MacBook Air M4 (**Send Only**) → `jarvis:~/vi-automation/data/mac-inbox` (**Receive Only**).
