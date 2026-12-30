@@ -103,3 +103,42 @@ def test_cannot_downgrade_synthetic_disclosure() -> None:
     payload["contains_realistic_synthetic_media"] = False
     with pytest.raises(ValidationError, match="cannot be False"):
         StorySpec.model_validate(payload)
+
+
+def test_story_beat_u11_u17_optional_fields_and_speech_rate_bounds() -> None:
+    spec = make_sample_story_spec()
+    beat = spec.beats[0]
+    # Defaults preserve backward compatibility
+    assert beat.registry_block_id is None
+    assert beat.camera_motion is None
+    assert beat.delivery_cue is None
+    assert beat.speech_rate == 1.0
+    assert beat.image_prompt_styled is None
+    assert beat.sfx_cue_type is None
+    assert beat.visual_layers == []
+
+    payload = spec.model_dump()
+    payload["beats"][0].update(
+        {
+            "registry_block_id": "caption-clip-wipe",
+            "camera_motion": "slow_push_in",
+            "delivery_cue": "urgent_hook",
+            "speech_rate": 1.08,
+            "image_prompt_styled": "35mm editorial lens, cobalt studio lighting",
+            "sfx_cue_type": "riser",
+            "visual_layers": ["bg_broll", "ui_midground", "u2net_cutout"],
+        }
+    )
+    updated = StorySpec.model_validate(payload)
+    assert updated.beats[0].registry_block_id == "caption-clip-wipe"
+    assert updated.beats[0].speech_rate == 1.08
+    assert updated.beats[0].visual_layers == ["bg_broll", "ui_midground", "u2net_cutout"]
+
+    # Bounds enforced on speech_rate
+    payload["beats"][0]["speech_rate"] = 1.50
+    with pytest.raises(ValidationError):
+        StorySpec.model_validate(payload)
+
+    payload["beats"][0]["speech_rate"] = 0.50
+    with pytest.raises(ValidationError):
+        StorySpec.model_validate(payload)

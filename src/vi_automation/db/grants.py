@@ -31,6 +31,7 @@ ALLOWED_TABLES: frozenset[str] = frozenset(
         "template_performance_scores",
         "visual_rotation_history",
         "oauth_token_states",
+        "channel_style_exemplars",
     }
 )
 

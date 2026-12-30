@@ -353,6 +353,9 @@ services:
       VI_ALLOW_CLOUD_AI: "${VI_ALLOW_CLOUD_AI:-false}"
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: "q8_0"
+      OLLAMA_MAX_LOADED_MODELS: "1"
       VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"
       TZ: Asia/Kolkata
     healthcheck:
@@ -430,6 +433,7 @@ services:
       TMPDIR: /tmp
       CHROME_CRASHPAD_PIPE_NAME: ""
       CHROMIUM_FLAGS: "--headless=new --no-sandbox --disable-gpu --disable-background-networking --disable-default-apps --disable-extensions --disable-sync --metrics-recording-only --no-first-run"
+      VI_RENDER_FPS: "60"
       TZ: Asia/Kolkata
     healthcheck:
       test: ["CMD", "node", "-e", "process.exit(0)"]
@@ -704,6 +708,9 @@ services:
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
       TORCH_HOME: /opt/models/torch
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: "q8_0"
+      OLLAMA_MAX_LOADED_MODELS: "1"
       TZ: Asia/Kolkata
     healthcheck:
       test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]

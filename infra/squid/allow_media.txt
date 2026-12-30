@@ -20,11 +20,11 @@ api.openverse.org
 www.loc.gov
 tile.loc.gov
 
-# Pexels (Commercial-cleared visuals/B-roll)
+# Pexels (Commercial-cleared human/object photography & 1080p60 video B-roll, U13)
 api.pexels.com
 images.pexels.com
 videos.pexels.com
 
-# Freesound (CC0 / CC-BY SFX only)
+# Freesound (CC0 / CC-BY micro-foley SFX only — U14; never Pixabay Audio)
 freesound.org
 cdn.freesound.org

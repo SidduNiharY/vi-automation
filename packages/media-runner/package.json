@@ -14,7 +14,8 @@
   },
   "exports": {
     "./runtime": "./src/runtime.mjs",
-    "./procedural-audio": "./src/procedural-audio.mjs"
+    "./procedural-audio": "./src/procedural-audio.mjs",
+    "./v2-timeline": "./src/v2-timeline.mjs"
   },
   "scripts": {
     "test": "/Users/siddumanju/.nvm/versions/node/v22.21.1/bin/node --test tests/*.test.mjs"

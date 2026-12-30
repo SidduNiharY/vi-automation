@@ -24,6 +24,7 @@ from vi_automation.pipeline.dedup import (
     text_to_deterministic_vector,
 )
 from vi_automation.pipeline.reader import QuarantinedReader
+from vi_automation.pipeline.slm_director import FewShotExemplar, MultiPassScriptPipeline
 from vi_automation.pipeline.verifier import FactVerifier
 from vi_automation.pipeline.writer import StoryWriter
 from vi_automation.schemas.intake import IntakeVerdict, SanitizedDocument
@@ -65,6 +66,7 @@ class StoryPipelineOrchestrator:
         reader: QuarantinedReader | None = None,
         verifier: FactVerifier | None = None,
         script_engine: ScriptEngine | None = None,
+        multi_pass_director: MultiPassScriptPipeline | None = None,
         dedup_engine: DedupEngine | None = None,
         embedder: Callable[[str], list[float]] = text_to_deterministic_vector,
     ) -> None:
@@ -72,6 +74,7 @@ class StoryPipelineOrchestrator:
         self.reader = reader
         self.verifier = verifier
         self.script_engine = script_engine
+        self.multi_pass_director = multi_pass_director
         self.dedup_engine = dedup_engine or DedupEngine(SQLAlchemyVectorBackend(session))
         self.writer = StoryWriter(session)
         self.embedder = embedder
@@ -122,11 +125,17 @@ class StoryPipelineOrchestrator:
         profile: ChannelProfile,
         source_docs: Sequence[SanitizedDocument],
         is_controversial: bool = False,
+        few_shot_exemplars: Sequence[FewShotExemplar] = (),
     ) -> PipelineRunResult:
         """Run crash-safe resumable `story_read -> verify -> dedup -> storyboard` loop."""
-        if self.reader is None or self.verifier is None or self.script_engine is None:
+        if (
+            self.reader is None
+            or self.verifier is None
+            or (self.script_engine is None and self.multi_pass_director is None)
+        ):
             raise RuntimeError(
-                "Autonomous mode requires reader, verifier, and script_engine dependencies"
+                "Autonomous mode requires reader, verifier, and script_engine or "
+                "multi_pass_director dependencies"
             )
 
         self._ensure_placeholder_episode(episode_id, profile, topic)
@@ -244,8 +253,19 @@ class StoryPipelineOrchestrator:
                 story_spec=StorySpec.model_validate(ep_row.story_spec_json),
             )
 
-        context_lines = [f"{c.statement} (quote: {c.verbatim_quote})" for c in verified_claims]
-        draft_spec = await self.script_engine.draft_story_spec(topic, profile, context_lines)
+        if self.multi_pass_director is not None:
+            mp_result = await self.multi_pass_director.generate_story_spec(
+                episode_id=episode_id,
+                topic=topic,
+                profile=profile,
+                verified_claims=verified_claims,
+                exemplars=few_shot_exemplars,
+            )
+            draft_spec = mp_result.story_spec
+        else:
+            assert self.script_engine is not None
+            context_lines = [f"{c.statement} (quote: {c.verbatim_quote})" for c in verified_claims]
+            draft_spec = await self.script_engine.draft_story_spec(topic, profile, context_lines)
         # Attach verified claims & episode_id deterministically.
         updated_prov = draft_spec.provenance.model_copy(
             update={

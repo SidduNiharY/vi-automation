@@ -1,24 +1,46 @@
-"""U1-U4 commercial-safe visual specs: Depth Anything V2 Small 2.5D, Matte, Maps, Manim, Looks."""
+"""U1-U4 & U13 commercial-safe visual specs: Z-Image-Turbo, mflux, 3-layer UI, Depth Small, Maps."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vi_automation.compliance.licenses import BannedLicenseError, validate_model_license
 
 DEPTH_ANYTHING_V2_SMALL_MODEL = "depth-anything-v2-small-24.8m"
 DEPTH_ANYTHING_V2_SMALL_LICENSE = "Apache-2.0"
 
-_CHANNEL_LOOKS_JSON = (
-    Path(__file__).resolve().parents[3]
-    / "packages"
-    / "media-runner"
-    / "presets"
-    / "channel-looks.json"
+Z_IMAGE_TURBO_MODEL = "z-image-turbo-gguf-q4-k-m"
+Z_IMAGE_TURBO_LICENSE = "Apache-2.0"
+
+MFLUX_KLEIN_MODEL = "flux-2-klein-4b"
+MFLUX_KLEIN_LICENSE = "Apache-2.0"
+
+_PRESETS_DIR = Path(__file__).resolve().parents[3] / "packages" / "media-runner" / "presets"
+_CHANNEL_LOOKS_JSON = _PRESETS_DIR / "channel-looks.json"
+_REGISTRY_UI_KIT_JSON = _PRESETS_DIR / "registry-ui-kit.json"
+
+_DEFAULT_CURATED_UI_BLOCKS: frozenset[str] = frozenset(
+    {
+        "frame-macos-notification",
+        "frame-glitch-title",
+        "frame-light-leak-cinema",
+        "frame-data-chart-nyt",
+        "social-x-post-card",
+        "social-reddit-card",
+        "social-spotify-card",
+        "bar-chart-race",
+        "vfx-text-cursor",
+        "chromatic-radial-split",
+        "beat-freeze-cut",
+        "cinematic-zoom",
+        "camera-shake",
+        "caption-clip-wipe",
+        "caption-editorial-emphasis",
+    }
 )
 
 _FALLBACK_LOOK_PRESETS: dict[str, dict[str, Any]] = {
@@ -118,6 +140,113 @@ class TextBehindSubjectSpec(BaseModel):
     depth_parallax: DepthParallaxSpec | None = None
 
 
+class ZImageTurboSpec(BaseModel):
+    """U13 TUF RTX 3060 6GB ComfyUI-GGUF Z-Image-Turbo (Apache 2.0, CFG=1.0, 8-10 steps)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: str = Field(default=Z_IMAGE_TURBO_MODEL, min_length=1)
+    license_code: str = Field(default=Z_IMAGE_TURBO_LICENSE, min_length=1)
+    quantization: Literal["Q3_K_S", "Q4_K_M"] = "Q4_K_M"
+    text_encoder_gguf: str = Field(default="qwen3-4b-q4_k_m.gguf", min_length=1)
+    prompt: str = Field(min_length=1)
+    width: int = Field(default=1024, ge=512, le=2048)
+    height: int = Field(default=1024, ge=512, le=2048)
+    steps: int = Field(default=9, ge=8, le=10)
+    cfg_scale: float = Field(default=1.0, ge=1.0, le=1.0)
+    sampler: str = Field(default="euler", min_length=1)
+    scheduler: str = Field(default="simple", min_length=1)
+    seed: int = Field(default=42, ge=0)
+    ip_adapter_model_id: str | None = None
+    hf_hub_offline: bool = True
+    trust_remote_code: bool = False
+
+    @model_validator(mode="after")
+    def _validate_vsec39_and_vsec19(self) -> ZImageTurboSpec:
+        if not self.hf_hub_offline or self.trust_remote_code:
+            raise ValueError(
+                "VSEC-19 violation: Z-Image-Turbo requires hf_hub_offline=True and "
+                "trust_remote_code=False"
+            )
+        validate_model_license(self.model_id, self.license_code)
+        if self.ip_adapter_model_id:
+            validate_model_license(self.ip_adapter_model_id, "Apache-2.0")
+        return self
+
+
+class MfluxMacSpec(BaseModel):
+    """U13 Optional Mac M4 dev preview art using FLUX.2 [klein] 4B / FLUX.1-schnell (Apache 2.0)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: str = Field(default=MFLUX_KLEIN_MODEL, min_length=1)
+    license_code: str = Field(default=MFLUX_KLEIN_LICENSE, min_length=1)
+    quantize_bits: Literal[4, 8] = 4
+    prompt: str = Field(min_length=1)
+    width: int = Field(default=1024, ge=512, le=2048)
+    height: int = Field(default=1024, ge=512, le=2048)
+    steps: int = Field(default=4, ge=2, le=8)
+    low_ram: bool = True
+    seed: int = Field(default=42, ge=0)
+    hf_hub_offline: bool = True
+    trust_remote_code: bool = False
+
+    @model_validator(mode="after")
+    def _validate_vsec39_and_vsec19(self) -> MfluxMacSpec:
+        if not self.hf_hub_offline or self.trust_remote_code:
+            raise ValueError(
+                "VSEC-19 violation: mflux requires hf_hub_offline=True and trust_remote_code=False"
+            )
+        validate_model_license(self.model_id, self.license_code)
+        return self
+
+
+class ThreeLayerSceneSpec(BaseModel):
+    """U13 mandatory 3-layer depth composition formula (Background + Pro UI + Foreground Cutout)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scene_id: str = Field(min_length=1)
+    # Layer 1: Full-bleed human/object photography, cleared video B-roll, or WebGL shader
+    background_asset_path: str = Field(min_length=1)
+    background_kind: Literal["human_photo", "object_scene", "video_broll", "webgl_shader"] = (
+        "human_photo"
+    )
+    background_model_id: str | None = None
+    background_license_code: str = Field(default="Apache-2.0", min_length=1)
+    # Layer 2: Curated hyperframes-registry / open-design interactive UI block
+    ui_registry_block_id: str = Field(min_length=1)
+    ui_headline: str = Field(min_length=1, max_length=120)
+    # Layer 3: Foreground transparent u2net cutout floating in front of UI
+    foreground_cutout_path: str = Field(min_length=1)
+    foreground_matte_engine: str = Field(default="hyperframes-remove-background-u2net")
+    foreground_matte_license_code: str = Field(default="Apache-2.0")
+    parallax_drift_px: float = Field(default=18.0, ge=0.0, le=64.0)
+    continuous_motion_coverage: float = Field(default=1.0, ge=1.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _validate_three_layers(self) -> ThreeLayerSceneSpec:
+        if self.background_asset_path.strip().lower().startswith(("http://", "https://", "//")):
+            raise ValueError(
+                "VSEC-06 violation: ThreeLayerSceneSpec background_asset_path must be local offline"
+            )
+        if self.foreground_cutout_path.strip().lower().startswith(("http://", "https://", "//")):
+            raise ValueError(
+                "VSEC-06 violation: ThreeLayerSceneSpec foreground_cutout_path must be local"
+            )
+        if self.background_model_id:
+            validate_model_license(self.background_model_id, self.background_license_code)
+        validate_model_license(self.foreground_matte_engine, self.foreground_matte_license_code)
+
+        allowed_blocks = load_curated_registry_ui_blocks()
+        if self.ui_registry_block_id not in allowed_blocks:
+            raise ValueError(
+                f"U13 violation: ui_registry_block_id {self.ui_registry_block_id!r} is not in the "
+                f"curated hyperframes-registry/open-design UI kit"
+            )
+        return self
+
+
 class MapWaypoint(BaseModel):
     """Single geographic coordinate pinned on an offline U1 animated map."""
 
@@ -180,6 +309,16 @@ class ChannelLookPreset(BaseModel):
     adjustments: dict[str, float] = Field(default_factory=dict)
     details: dict[str, float] = Field(default_factory=dict)
     palette: dict[str, str] = Field(default_factory=dict)
+
+
+def load_curated_registry_ui_blocks() -> frozenset[str]:
+    """Load allowed curated hyperframes-registry & open-design UI block IDs from JSON manifest."""
+    if _REGISTRY_UI_KIT_JSON.is_file():
+        raw = json.loads(_REGISTRY_UI_KIT_JSON.read_text(encoding="utf-8"))
+        blocks = raw.get("blocks", {})
+        if isinstance(blocks, dict) and blocks:
+            return frozenset(str(k) for k in blocks)
+    return _DEFAULT_CURATED_UI_BLOCKS
 
 
 def build_depth_parallax_spec(

@@ -191,3 +191,141 @@ class ThompsonSamplingOptimizer:
             sampled_score=round(chosen.ewma_reward, 6),
             ewma_reward=chosen.ewma_reward,
         )
+
+
+ExemplarKind = Literal["winner_hook", "winner_beat", "anti_pattern"]
+
+
+@dataclass(frozen=True, slots=True)
+class ExemplarCandidate:
+    """Episode analytics + script payload evaluated for U16 few-shot exemplar promotion."""
+
+    channel_profile_id: str
+    episode_id: str
+    hook_text: str
+    script_excerpt: str
+    snapshot: EpisodeMetricsSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class PromotedExemplar:
+    """Promoted U16 winner or anti-pattern record ready for DB storage & SLM prompt injection."""
+
+    exemplar_key: str
+    channel_profile_id: str
+    episode_id: str
+    kind: ExemplarKind
+    hook_text: str
+    script_excerpt: str
+    retention_score: float
+    skip_rate: float | None
+    promoted_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class WeeklyExemplarPromotionResult:
+    """Per-profile weekly promotion bundle of Top-K winners and Bottom-K anti-patterns."""
+
+    channel_profile_id: str
+    winner_hooks: tuple[PromotedExemplar, ...]
+    winner_beats: tuple[PromotedExemplar, ...]
+    anti_patterns: tuple[PromotedExemplar, ...]
+
+    @property
+    def all_exemplars(self) -> tuple[PromotedExemplar, ...]:
+        return (*self.winner_hooks, *self.winner_beats, *self.anti_patterns)
+
+
+def _rank_key_for_exemplar(candidate: ExemplarCandidate) -> tuple[float, float, int]:
+    """Higher retention score first, then lower skip_rate, then higher views."""
+    retention = compute_episode_reward(candidate.snapshot)
+    skip = (
+        candidate.snapshot.reels_skip_rate
+        if candidate.snapshot.reels_skip_rate is not None
+        else 0.5
+    )
+    return (retention, -skip, candidate.snapshot.views)
+
+
+def promote_weekly_few_shot_exemplars(
+    candidates: Sequence[ExemplarCandidate],
+    *,
+    top_k: int = 3,
+    bottom_k: int = 3,
+    now: datetime | None = None,
+) -> dict[str, WeeklyExemplarPromotionResult]:
+    """U16: Promote Top-K highest-retention winners + Bottom-K anti-patterns per profile."""
+    if top_k < 1 or bottom_k < 0:
+        raise ValueError("top_k must be >= 1 and bottom_k must be >= 0.")
+
+    ts = now or datetime.now(UTC)
+    by_profile: dict[str, list[ExemplarCandidate]] = {}
+    for cand in candidates:
+        by_profile.setdefault(cand.channel_profile_id, []).append(cand)
+
+    results: dict[str, WeeklyExemplarPromotionResult] = {}
+    for profile_id, items in sorted(by_profile.items()):
+        # Deduplicate by episode_id keeping the strongest snapshot if multiple windows are passed.
+        best_by_ep: dict[str, ExemplarCandidate] = {}
+        for item in items:
+            prev = best_by_ep.get(item.episode_id)
+            if prev is None or _rank_key_for_exemplar(item) > _rank_key_for_exemplar(prev):
+                best_by_ep[item.episode_id] = item
+
+        ranked = sorted(best_by_ep.values(), key=_rank_key_for_exemplar, reverse=True)
+        winners = ranked[:top_k]
+        winner_ids = {w.episode_id for w in winners}
+
+        remaining = [item for item in ranked if item.episode_id not in winner_ids]
+        losers = list(reversed(remaining))[:bottom_k] if bottom_k > 0 else []
+
+        winner_hooks = tuple(
+            PromotedExemplar(
+                exemplar_key=f"{profile_id}:{w.episode_id}:winner_hook",
+                channel_profile_id=profile_id,
+                episode_id=w.episode_id,
+                kind="winner_hook",
+                hook_text=w.hook_text.strip(),
+                script_excerpt=w.script_excerpt.strip(),
+                retention_score=compute_episode_reward(w.snapshot),
+                skip_rate=w.snapshot.reels_skip_rate,
+                promoted_at=ts,
+            )
+            for w in winners
+        )
+        winner_beats = tuple(
+            PromotedExemplar(
+                exemplar_key=f"{profile_id}:{w.episode_id}:winner_beat",
+                channel_profile_id=profile_id,
+                episode_id=w.episode_id,
+                kind="winner_beat",
+                hook_text=w.hook_text.strip(),
+                script_excerpt=w.script_excerpt.strip(),
+                retention_score=compute_episode_reward(w.snapshot),
+                skip_rate=w.snapshot.reels_skip_rate,
+                promoted_at=ts,
+            )
+            for w in winners
+        )
+        anti_patterns = tuple(
+            PromotedExemplar(
+                exemplar_key=f"{profile_id}:{loser.episode_id}:anti_pattern",
+                channel_profile_id=profile_id,
+                episode_id=loser.episode_id,
+                kind="anti_pattern",
+                hook_text=loser.hook_text.strip(),
+                script_excerpt=loser.script_excerpt.strip(),
+                retention_score=compute_episode_reward(loser.snapshot),
+                skip_rate=loser.snapshot.reels_skip_rate,
+                promoted_at=ts,
+            )
+            for loser in losers
+        )
+        results[profile_id] = WeeklyExemplarPromotionResult(
+            channel_profile_id=profile_id,
+            winner_hooks=winner_hooks,
+            winner_beats=winner_beats,
+            anti_patterns=anti_patterns,
+        )
+
+    return results

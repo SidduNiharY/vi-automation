@@ -1,0 +1,159 @@
+{
+  "schema_version": "1.0",
+  "description": "U13 Curated commercial-safe manifest of hyperframes-registry & open-design interactive UI/motion/caption blocks and 3-layer depth presets. Local SLMs select strictly from these block IDs (never arbitrary raw CSS).",
+  "network_fetch_required": false,
+  "three_layer_depth_presets": {
+    "hero_cutout_magazine": {
+      "description": "Full-bleed human/object plate -> giant kinetic headline/UI -> u2net foreground cutout with opposite parallax drift",
+      "layer_1_background": "full_bleed_photo_or_broll",
+      "layer_2_midground": "kinetic_headline_or_registry_ui",
+      "layer_3_foreground": "u2net_rgba_cutout",
+      "background_drift_px": 14,
+      "foreground_drift_px": -20,
+      "zoom_range": [1.0, 1.075],
+      "continuous_motion_coverage": 1.0
+    },
+    "hud_telemetry_overlay": {
+      "description": "Slightly defocused physical hardware/human B-roll -> glassmorphic notification/KPI card -> foreground subject rim",
+      "layer_1_background": "video_broll_or_photo",
+      "layer_2_midground": "interactive_hud_card",
+      "layer_3_foreground": "u2net_rgba_cutout",
+      "background_drift_px": 10,
+      "foreground_drift_px": -14,
+      "zoom_range": [1.02, 1.09],
+      "continuous_motion_coverage": 1.0
+    },
+    "archival_documentary_split": {
+      "description": "Warm 16mm historical photo with Depth Anything V2 Small 2.5D displacement -> editorial serif callout -> foreground artifact matte",
+      "layer_1_background": "depth_25d_archival_plate",
+      "layer_2_midground": "editorial_nyt_chart_or_quote",
+      "layer_3_foreground": "u2net_artifact_cutout",
+      "background_drift_px": 18,
+      "foreground_drift_px": -12,
+      "zoom_range": [1.01, 1.11],
+      "continuous_motion_coverage": 1.0
+    }
+  },
+  "blocks": {
+    "frame-macos-notification": {
+      "source": "open-design",
+      "category": "alerts_hooks",
+      "license_code": "Apache-2.0",
+      "best_for": ["hook", "breaking_alert", "system_event"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "ui_click"
+    },
+    "frame-glitch-title": {
+      "source": "open-design",
+      "category": "alerts_hooks",
+      "license_code": "Apache-2.0",
+      "best_for": ["hook", "twist_reveal", "threat_warning"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "low_hit"
+    },
+    "frame-light-leak-cinema": {
+      "source": "open-design",
+      "category": "transitions",
+      "license_code": "Apache-2.0",
+      "best_for": ["scene_transition", "emotional_shift"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "whoosh"
+    },
+    "frame-data-chart-nyt": {
+      "source": "open-design",
+      "category": "data_numbers",
+      "license_code": "Apache-2.0",
+      "best_for": ["benchmark", "historical_trend", "stat_proof"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "ui_click"
+    },
+    "social-x-post-card": {
+      "source": "hyperframes-registry",
+      "category": "social_proof",
+      "license_code": "Apache-2.0",
+      "best_for": ["quote", "reaction", "release_announcement"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "ui_click"
+    },
+    "social-reddit-card": {
+      "source": "hyperframes-registry",
+      "category": "social_proof",
+      "license_code": "Apache-2.0",
+      "best_for": ["community_debate", "myth_bust"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "ui_click"
+    },
+    "social-spotify-card": {
+      "source": "hyperframes-registry",
+      "category": "social_proof",
+      "license_code": "Apache-2.0",
+      "best_for": ["audio_story", "cultural_moment"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "ui_click"
+    },
+    "bar-chart-race": {
+      "source": "hyperframes-registry",
+      "category": "data_numbers",
+      "license_code": "Apache-2.0",
+      "best_for": ["ranking", "growth_comparison", "market_shift"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "riser"
+    },
+    "vfx-text-cursor": {
+      "source": "hyperframes-registry",
+      "category": "data_numbers",
+      "license_code": "Apache-2.0",
+      "best_for": ["code_spotlight", "terminal_typing", "cli_demo"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "ui_click"
+    },
+    "chromatic-radial-split": {
+      "source": "hyperframes-registry",
+      "category": "transitions",
+      "license_code": "Apache-2.0",
+      "best_for": ["pattern_interrupt", "twist_cut"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "whoosh"
+    },
+    "beat-freeze-cut": {
+      "source": "hyperframes-registry",
+      "category": "transitions",
+      "license_code": "Apache-2.0",
+      "best_for": ["drop_emphasis", "freeze_frame_callout"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "low_hit"
+    },
+    "cinematic-zoom": {
+      "source": "hyperframes-registry",
+      "category": "camera_motion",
+      "license_code": "Apache-2.0",
+      "best_for": ["continuous_motion", "focal_push_in"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "riser"
+    },
+    "camera-shake": {
+      "source": "hyperframes-registry",
+      "category": "camera_motion",
+      "license_code": "Apache-2.0",
+      "best_for": ["impact_accent", "hook_drop"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": "low_hit"
+    },
+    "caption-clip-wipe": {
+      "source": "hyperframes-registry",
+      "category": "captions",
+      "license_code": "Apache-2.0",
+      "best_for": ["shorts_captions", "high_energy_sync"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": null
+    },
+    "caption-editorial-emphasis": {
+      "source": "hyperframes-registry",
+      "category": "captions",
+      "license_code": "Apache-2.0",
+      "best_for": ["documentary_captions", "keyword_pop"],
+      "safe_zone_compatible": true,
+      "default_sfx_cue": null
+    }
+  }
+}

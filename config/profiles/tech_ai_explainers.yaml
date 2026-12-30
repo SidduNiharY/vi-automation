@@ -28,6 +28,8 @@ voice_blend:
   speaker_map:
     narrator: "blend:am_michael:0.65+af_heart:0.35"
     analyst: "am_fenrir"
+    challenger: "af_bella"
+    quote: "bm_george"
 warmup_cadence:
   max_longform_per_week: 2
   max_shorts_per_week: 5

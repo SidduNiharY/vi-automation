@@ -538,3 +538,30 @@ class OAuthTokenStateRow(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
+
+
+class ChannelStyleExemplar(Base):
+    """U16 few-shot golden exemplars & anti-patterns promoted weekly from analytics."""
+
+    __tablename__ = "channel_style_exemplars"
+    __table_args__ = (
+        Index(
+            "ix_channel_style_exemplars_profile_kind_promoted",
+            "channel_profile_id",
+            "kind",
+            "promoted_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_PK, Identity(always=False), primary_key=True)
+    exemplar_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    channel_profile_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    episode_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    hook_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    script_excerpt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    retention_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    skip_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    promoted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )

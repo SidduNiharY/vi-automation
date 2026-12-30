@@ -16,6 +16,7 @@ from sqlalchemy.schema import CreateTable
 
 from vi_automation.db.models import (
     Base,
+    ChannelStyleExemplar,
     CleanDocument,
     ConfirmationTicketRow,
     Episode,
@@ -53,6 +54,7 @@ EXPECTED_TABLES = {
     "template_performance_scores",
     "visual_rotation_history",
     "oauth_token_states",
+    "channel_style_exemplars",
 }
 
 
@@ -104,6 +106,7 @@ def test_alembic_postgres_offline_sql_emits_hnsw_and_role_grants() -> None:
     assert "CREATE EXTENSION IF NOT EXISTS vector" in sql_output
     assert "USING hnsw (embedding vector_cosine_ops)" in sql_output
     assert "uq_publish_outbox_ep_platform_sha" in sql_output
+    assert "CREATE TABLE channel_style_exemplars" in sql_output
     for role in ("vi_app", "vi_publisher", "vi_bot", "vi_ro"):
         assert f"rolname = '{role}'" in sql_output
 
@@ -270,6 +273,17 @@ def test_core_models_crud_and_checkpoint_uniqueness() -> None:
                     issued_at=now,
                     expires_at=now + timedelta(days=60),
                     refresh_at_day=45,
+                ),
+                ChannelStyleExemplar(
+                    exemplar_key="tech_ai_explainers:ep-camel-1:winner_hook",
+                    channel_profile_id="tech_ai_explainers",
+                    episode_id=ep.episode_id,
+                    kind="winner_hook",
+                    hook_text="What if an LLM could read anything without obeying it?",
+                    script_excerpt="CaMeL removes tools from the Reader.",
+                    retention_score=0.92,
+                    skip_rate=0.14,
+                    promoted_at=now,
                 ),
             ]
         )

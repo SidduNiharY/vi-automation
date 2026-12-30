@@ -18,7 +18,15 @@ from vi_automation.analytics import (
     update_ewma_template_score,
     validate_instagram_metrics,
 )
-from vi_automation.schemas.analytics import AnalyticsWindow, TemplatePerformanceScore
+from vi_automation.analytics.optimizer import (
+    ExemplarCandidate,
+    promote_weekly_few_shot_exemplars,
+)
+from vi_automation.schemas.analytics import (
+    AnalyticsWindow,
+    EpisodeMetricsSnapshot,
+    TemplatePerformanceScore,
+)
 from vi_automation.schemas.publish import Platform, PublishReceipt
 
 
@@ -180,3 +188,66 @@ def test_ewma_updates_and_80_20_thompson_sampling_with_diversity_cooldown() -> N
 
 async def _async_val(val: str) -> str:
     return val
+
+
+def test_promote_weekly_few_shot_exemplars_selects_top3_winners_and_bottom3_antipatterns() -> None:
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+
+    def _make_cand(
+        profile: str,
+        ep: str,
+        avp: float,
+        skip: float,
+        views: int = 10_000,
+    ) -> ExemplarCandidate:
+        snap = EpisodeMetricsSnapshot(
+            snapshot_id=f"snap-{ep}",
+            episode_id=ep,
+            platform=Platform.YOUTUBE_SHORT,
+            window=AnalyticsWindow.T_7D,
+            views=views,
+            average_view_percentage=avp,
+            subscribers_gained=int(views * 0.01),
+            reels_skip_rate=skip,
+            reach=views,
+            saved=int(views * 0.03),
+            shares=int(views * 0.02),
+            captured_at=now,
+        )
+        return ExemplarCandidate(
+            channel_profile_id=profile,
+            episode_id=ep,
+            hook_text=f"Hook for {ep}",
+            script_excerpt=f"Script excerpt for {ep}",
+            snapshot=snap,
+        )
+
+    candidates = [
+        _make_cand("tech_ai_explainers", "ep-1", avp=96.0, skip=0.10),
+        _make_cand("tech_ai_explainers", "ep-2", avp=91.0, skip=0.14),
+        _make_cand("tech_ai_explainers", "ep-3", avp=88.0, skip=0.16),
+        _make_cand("tech_ai_explainers", "ep-4", avp=65.0, skip=0.35),
+        _make_cand("tech_ai_explainers", "ep-5", avp=42.0, skip=0.55),
+        _make_cand("tech_ai_explainers", "ep-6", avp=31.0, skip=0.68),
+        _make_cand("tech_ai_explainers", "ep-7", avp=22.0, skip=0.79),
+        _make_cand("history_psych_stories", "hist-1", avp=93.0, skip=0.12),
+        _make_cand("history_psych_stories", "hist-2", avp=28.0, skip=0.70),
+    ]
+
+    promoted = promote_weekly_few_shot_exemplars(candidates, top_k=3, bottom_k=3, now=now)
+    assert set(promoted.keys()) == {"tech_ai_explainers", "history_psych_stories"}
+
+    tech = promoted["tech_ai_explainers"]
+    assert [w.episode_id for w in tech.winner_hooks] == ["ep-1", "ep-2", "ep-3"]
+    assert [w.episode_id for w in tech.winner_beats] == ["ep-1", "ep-2", "ep-3"]
+    assert [a.episode_id for a in tech.anti_patterns] == ["ep-7", "ep-6", "ep-5"]
+    assert {w.episode_id for w in tech.winner_hooks}.isdisjoint(
+        {a.episode_id for a in tech.anti_patterns}
+    )
+    assert all(w.kind == "winner_hook" for w in tech.winner_hooks)
+    assert all(a.kind == "anti_pattern" for a in tech.anti_patterns)
+
+    # Small profile with 2 episodes: top_k=3 yields 2 winners and 0 overlapping anti-patterns
+    hist = promoted["history_psych_stories"]
+    assert [w.episode_id for w in hist.winner_hooks] == ["hist-1", "hist-2"]
+    assert hist.anti_patterns == ()

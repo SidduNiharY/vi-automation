@@ -26,7 +26,9 @@ voice_blend:
       weight: 0.40
   speaker_map:
     narrator: "blend:af_heart:0.60+af_bella:0.40"
+    challenger: "am_michael"
     quote: "bm_george"
+    historian: "bf_emma"
 warmup_cadence:
   max_longform_per_week: 1
   max_shorts_per_week: 4

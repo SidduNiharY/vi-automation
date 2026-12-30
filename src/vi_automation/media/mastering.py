@@ -1,4 +1,4 @@
-"""Two-pass EBU R128 loudness mastering, ducking, faststart, and C2PA metadata guard (VD17)."""
+"""Two-pass EBU R128 mastering, U17 60fps CFR hardware post-pass & FFmpeg track compositing."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,6 +18,8 @@ TARGET_TRUE_PEAK_DBTP = -1.0
 TARGET_LRA = 11.0
 MIN_AUDIO_BITRATE_KBPS = 192
 AUDIO_SAMPLE_RATE_HZ = 48000
+
+HardwareVideoEncoder = Literal["h264_nvenc", "h264_videotoolbox", "libx264"]
 
 _LOUDNORM_JSON_RE = re.compile(r"\{[^{}]*\"input_i\"[^{}]*\}", re.DOTALL)
 
@@ -50,6 +53,22 @@ class MasteringResult(BaseModel):
     faststart_enabled: bool = True
 
 
+class OverlayTrackSegment(BaseModel):
+    """Single pre-rendered clip (Archify/Manim/B-roll) composited natively in FFmpeg (U17)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    clip_path: str = Field(min_length=1)
+    start_s: float = Field(ge=0.0)
+    end_s: float = Field(gt=0.0)
+    x_px: int = Field(default=0, ge=0)
+    y_px: int = Field(default=0, ge=0)
+    width_px: int | None = Field(default=None, gt=0)
+    height_px: int | None = Field(default=None, gt=0)
+    use_xfade: bool = False
+    xfade_duration_s: float = Field(default=0.25, ge=0.05, le=1.5)
+
+
 class _AsyncExecExecutor:
     async def run(self, argv: list[str], *, cwd: Path | None = None) -> tuple[int, str, str]:
         proc = await asyncio.create_subprocess_exec(
@@ -64,6 +83,13 @@ class _AsyncExecExecutor:
             stdout_b.decode("utf-8", errors="replace"),
             stderr_b.decode("utf-8", errors="replace"),
         )
+
+
+def _reject_leading_dash(path: Path | str, label: str) -> str:
+    text = str(path)
+    if text.startswith("-"):
+        raise ValueError(f"{label} passed to FFmpeg cannot start with '-': {text!r}")
+    return text
 
 
 def assert_metadata_preserved(argv: Sequence[str]) -> None:
@@ -111,6 +137,190 @@ def build_ducking_filter(
     )
 
 
+def build_cfr60_hardware_postpass_command(
+    input_mp4: Path,
+    output_mp4: Path,
+    *,
+    ffmpeg_bin: str = "ffmpeg",
+    encoder: HardwareVideoEncoder = "h264_nvenc",
+    fps: int = 60,
+    lut3d_cube_path: Path | None = None,
+    grain_strength: int = 4,
+    vignette_angle: float = 0.35,
+    video_bitrate_mbps: int = 10,
+    crf: int = 18,
+) -> list[str]:
+    """U17: Build matched 60fps CFR hardware post-pass with lut3d, subtle grain & vignette.
+
+    Strips expensive full-frame CSS/SVG filters out of headless Chromium and applies grading +
+    film grain + vignette in one GPU-accelerated FFmpeg pass (`h264_nvenc`, `h264_videotoolbox`,
+    or `libx264`), preserving C2PA/IPTC metadata and `+faststart`.
+    """
+    in_str = _reject_leading_dash(input_mp4, "input_mp4")
+    out_str = _reject_leading_dash(output_mp4, "output_mp4")
+    if fps < 24 or fps > 60:
+        raise ValueError(f"Unsupported target fps: {fps}")
+    if not (8 <= video_bitrate_mbps <= 16):
+        raise ValueError(f"video_bitrate_mbps ({video_bitrate_mbps}) must be in [8, 16] Mbps")
+
+    vf_parts: list[str] = [f"fps={fps}"]
+    if lut3d_cube_path is not None:
+        lut_str = _reject_leading_dash(lut3d_cube_path, "lut3d_cube_path")
+        escaped_lut = lut_str.replace(":", "\\:")
+        vf_parts.append(f"lut3d=file='{escaped_lut}'")
+    if grain_strength > 0:
+        vf_parts.append(f"noise=alls={grain_strength}:allf=t+u")
+    if vignette_angle > 0.0:
+        vf_parts.append(f"vignette=angle={vignette_angle:.3f}")
+    vf_parts.append("format=yuv420p")
+
+    argv = [
+        ffmpeg_bin,
+        "-hide_banner",
+        "-y",
+        "-i",
+        in_str,
+        "-vf",
+        ",".join(vf_parts),
+        "-fps_mode",
+        "cfr",
+        "-r",
+        str(fps),
+        "-c:v",
+        encoder,
+    ]
+
+    if encoder == "h264_nvenc":
+        argv.extend(
+            [
+                "-preset",
+                "p5",
+                "-rc",
+                "vbr",
+                "-cq",
+                str(crf),
+                "-b:v",
+                f"{video_bitrate_mbps}M",
+                "-maxrate",
+                f"{min(16, video_bitrate_mbps + 2)}M",
+                "-bufsize",
+                f"{video_bitrate_mbps * 2}M",
+            ]
+        )
+    elif encoder == "h264_videotoolbox":
+        argv.extend(
+            [
+                "-allow_sw",
+                "1",
+                "-b:v",
+                f"{video_bitrate_mbps}M",
+                "-maxrate",
+                f"{min(16, video_bitrate_mbps + 2)}M",
+            ]
+        )
+    else:
+        argv.extend(["-preset", "medium", "-crf", str(crf)])
+
+    argv.extend(
+        [
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "copy",
+            "-map_metadata",
+            "0",
+            "-movflags",
+            "+faststart",
+            out_str,
+        ]
+    )
+    assert_metadata_preserved(argv)
+    return argv
+
+
+def build_ffmpeg_track_composite_command(
+    base_video: Path,
+    segments: Sequence[OverlayTrackSegment],
+    output_mp4: Path,
+    *,
+    ffmpeg_bin: str = "ffmpeg",
+    encoder: HardwareVideoEncoder = "libx264",
+    fps: int = 60,
+    crf: int = 18,
+    video_bitrate_mbps: int = 10,
+) -> list[str]:
+    """U17: Composite pre-rendered Archify/Manim/B-roll clips natively in FFmpeg (zero Chrome seek).
+
+    Replaces headless Chromium `<video>` frame seeking with exact FFmpeg `overlay`
+    (`enable=between`) filtergraphs at locked CFR 60fps while preserving C2PA and `+faststart`.
+    """
+    base_str = _reject_leading_dash(base_video, "base_video")
+    out_str = _reject_leading_dash(output_mp4, "output_mp4")
+    if not segments:
+        raise ValueError("build_ffmpeg_track_composite_command requires >= 1 OverlayTrackSegment")
+
+    argv = [ffmpeg_bin, "-hide_banner", "-y", "-i", base_str]
+    filter_lines: list[str] = [f"[0:v]fps={fps},setpts=PTS-STARTPTS[base0]"]
+    current_label = "base0"
+
+    for idx, seg in enumerate(segments, start=1):
+        clip_str = _reject_leading_dash(seg.clip_path, f"segment[{idx}].clip_path")
+        argv.extend(["-i", clip_str])
+
+        prep_filters = [f"fps={fps}", f"setpts=PTS-STARTPTS+{seg.start_s:.4f}/TB"]
+        if seg.width_px and seg.height_px:
+            prep_filters.append(f"scale={seg.width_px}:{seg.height_px}:flags=lanczos")
+        clip_label = f"clip{idx}"
+        next_label = f"comp{idx}"
+        filter_lines.append(f"[{idx}:v]{','.join(prep_filters)}[{clip_label}]")
+        filter_lines.append(
+            f"[{current_label}][{clip_label}]overlay=x={seg.x_px}:y={seg.y_px}:"
+            f"enable='between(t,{seg.start_s:.4f},{seg.end_s:.4f})':eof_action=pass[{next_label}]"
+        )
+        current_label = next_label
+
+    filter_lines.append(f"[{current_label}]format=yuv420p[vout]")
+
+    argv.extend(
+        [
+            "-filter_complex",
+            ";".join(filter_lines),
+            "-map",
+            "[vout]",
+            "-map",
+            "0:a?",
+            "-fps_mode",
+            "cfr",
+            "-r",
+            str(fps),
+            "-c:v",
+            encoder,
+        ]
+    )
+    if encoder == "h264_nvenc":
+        argv.extend(["-preset", "p5", "-cq", str(crf), "-b:v", f"{video_bitrate_mbps}M"])
+    elif encoder == "h264_videotoolbox":
+        argv.extend(["-allow_sw", "1", "-b:v", f"{video_bitrate_mbps}M"])
+    else:
+        argv.extend(["-preset", "medium", "-crf", str(crf)])
+
+    argv.extend(
+        [
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "copy",
+            "-map_metadata",
+            "0",
+            "-movflags",
+            "+faststart",
+            out_str,
+        ]
+    )
+    assert_metadata_preserved(argv)
+    return argv
+
+
 def build_loudnorm_pass1_command(
     input_media: Path,
     *,
@@ -120,14 +330,13 @@ def build_loudnorm_pass1_command(
     target_lra: float = TARGET_LRA,
 ) -> list[str]:
     """Build Pass-1 EBU R128 analysis argv (no output file written)."""
-    if str(input_media).startswith("-"):
-        raise ValueError(f"Input path cannot start with '-': {input_media!s}")
+    in_str = _reject_leading_dash(input_media, "input_media")
     argv = [
         ffmpeg_bin,
         "-hide_banner",
         "-y",
         "-i",
-        str(input_media),
+        in_str,
         "-af",
         f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}:print_format=json",
         "-f",
@@ -156,8 +365,8 @@ def build_loudnorm_pass2_command(
             f"Audio bitrate {audio_bitrate_kbps} kbps is below required minimum "
             f"{MIN_AUDIO_BITRATE_KBPS} kbps"
         )
-    if str(input_media).startswith("-") or str(output_mp4).startswith("-"):
-        raise ValueError("Media paths passed to FFmpeg cannot start with '-'")
+    in_str = _reject_leading_dash(input_media, "input_media")
+    out_str = _reject_leading_dash(output_mp4, "output_mp4")
 
     loudnorm_filter = (
         f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}:"
@@ -168,15 +377,14 @@ def build_loudnorm_pass2_command(
         f"offset={measurements.target_offset}:linear=true"
     )
 
-    argv = [ffmpeg_bin, "-hide_banner", "-y", "-i", str(input_media)]
+    argv = [ffmpeg_bin, "-hide_banner", "-y", "-i", in_str]
     if bgm_wav is not None:
-        if str(bgm_wav).startswith("-"):
-            raise ValueError("BGM path passed to FFmpeg cannot start with '-'")
+        bgm_str = _reject_leading_dash(bgm_wav, "bgm_wav")
         duck = build_ducking_filter()
         argv.extend(
             [
                 "-i",
-                str(bgm_wav),
+                bgm_str,
                 "-filter_complex",
                 f"{duck};[aout]{loudnorm_filter}[amastered]",
                 "-map",
@@ -204,7 +412,7 @@ def build_loudnorm_pass2_command(
             "0",
             "-movflags",
             "+faststart",
-            str(output_mp4),
+            out_str,
         ]
     )
     assert_metadata_preserved(argv)

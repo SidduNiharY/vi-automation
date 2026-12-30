@@ -20,6 +20,14 @@ import {
   synthImpactSub,
   synthWhooshTransition,
 } from "../src/procedural-audio.mjs";
+import {
+  SPRING_EASE,
+  STUDIO_V2_FPS,
+  buildContinuousMicroMotionRig,
+  buildSpringCaptionCues,
+  quantizeToCfrFrame,
+  renderGsapV2TimelineScript,
+} from "../src/v2-timeline.mjs";
 import "../assets/vendor/d3-geo-topojson.js";
 
 const VID3Geo = globalThis.VID3Geo;
@@ -139,4 +147,59 @@ test("synthesizes deterministic 48 kHz stereo WAV foley and editorial underscore
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("validates U13 curated registry-ui-kit.json manifest and 3-layer depth presets", () => {
+  const kit = JSON.parse(readFileSync(join(PKG_ROOT, "presets/registry-ui-kit.json"), "utf8"));
+  assert.equal(kit.network_fetch_required, false);
+  assert.ok(kit.three_layer_depth_presets.hero_cutout_magazine);
+  assert.equal(kit.three_layer_depth_presets.hero_cutout_magazine.continuous_motion_coverage, 1.0);
+
+  for (const requiredBlock of [
+    "frame-macos-notification",
+    "frame-data-chart-nyt",
+    "social-x-post-card",
+    "bar-chart-race",
+    "caption-clip-wipe",
+    "caption-editorial-emphasis",
+  ]) {
+    assert.ok(kit.blocks[requiredBlock], `Missing curated UI block: ${requiredBlock}`);
+    assert.equal(kit.blocks[requiredBlock].license_code, "Apache-2.0");
+    assert.equal(kit.blocks[requiredBlock].safe_zone_compatible, true);
+  }
+});
+
+test("builds 60fps CFR spring-eased captions and 100%-coverage continuous motion rigs (U12/U17)", () => {
+  assert.equal(STUDIO_V2_FPS, 60);
+  assert.equal(quantizeToCfrFrame(1.008, 60), 1.0);
+
+  const cues = buildSpringCaptionCues(
+    [
+      { id: "w0", word: "Zero", start_s: 0.12, end_s: 0.35, emphasis: true },
+      { id: "w1", word: "trust", start_s: 0.36, end_s: 0.62, emphasis: false },
+    ],
+    { captionY: 1140 },
+  );
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].ease, SPRING_EASE);
+  assert.equal(cues[0].to.scale, 1.12);
+  assert.equal(cues[1].to.scale, 1.05);
+
+  assert.throws(
+    () => buildSpringCaptionCues([{ word: "bad", start_s: 0, end_s: 0.2 }], { captionY: 1400 }),
+    /violates 9:16 safe zone/,
+  );
+
+  const rig = buildContinuousMicroMotionRig("b01", {
+    durationS: 3.5,
+    cameraMotion: "slow_push_in",
+  });
+  assert.equal(rig.fps, 60);
+  assert.equal(rig.totalFrames, 210);
+  assert.equal(rig.continuousMotionCoverage, 1.0);
+  assert.ok(rig.tweens.some((t) => t.duration === 3.5 && t.target === "#b01-bg"));
+
+  const script = renderGsapV2TimelineScript("scene-b01", rig, cues);
+  assert.match(script, /back\.out\(1\.7\)/);
+  assert.match(script, /window\.__timelines\["scene-b01"\] = tl/);
 });

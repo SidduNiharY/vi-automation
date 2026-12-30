@@ -114,6 +114,14 @@ class StoryBeat(BaseModel):
     pattern_interrupt: bool = False
     is_filler_intro: bool = False
     chapter_title: str | None = None
+    # U11-U17 Studio-Quality Local SLM optional fields
+    registry_block_id: str | None = None
+    camera_motion: str | None = None
+    delivery_cue: str | None = None
+    speech_rate: float = Field(default=1.0, ge=0.80, le=1.25)
+    image_prompt_styled: str | None = None
+    sfx_cue_type: str | None = None
+    visual_layers: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_caption_bounds(self) -> StoryBeat:

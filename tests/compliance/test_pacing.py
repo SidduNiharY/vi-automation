@@ -6,8 +6,10 @@ import pytest
 
 from tests.fakes import make_sample_story_spec
 from vi_automation.compliance.pacing import (
+    AntiSlopViolationError,
     PacingViolationError,
     PlagiarismOverlapError,
+    check_anti_slop_and_cadence,
     check_script_originality,
     compute_8gram_overlap,
     lint_story_pacing,
@@ -81,3 +83,68 @@ def test_anti_plagiarism_8gram_overlap_check() -> None:
 
     overlap = check_script_originality(original, [source], max_overlap=0.15)
     assert overlap == 0.0
+
+
+@pytest.mark.parametrize(
+    "cliche_line",
+    [
+        "In today's fast-paced world, AI agents need sandboxes.",
+        "This architecture is a true game-changer for security.",
+        "Let us delve deeper into container isolation.",
+        "It will revolutionize how teams ship video code.",
+        "Unlock the power of local models right now.",
+        "Security is a rich tapestry of strict layers.",
+    ],
+)
+def test_anti_slop_rejects_banned_cliches(cliche_line: str) -> None:
+    spec = make_sample_story_spec(duration_per_beat_s=3.5)
+    spec.beats[0].narration_text = cliche_line
+    with pytest.raises(AntiSlopViolationError, match="cliché"):
+        check_anti_slop_and_cadence(spec.beats)
+
+
+def test_anti_slop_passes_varied_spoken_cadence_and_flags_wpm_or_monotone() -> None:
+    spec = make_sample_story_spec(duration_per_beat_s=5.0)
+    # 3 beats, 15s total -> target ~36-40 words (~144-160 WPM) with varied sentence lengths
+    spec.beats[0].narration_text = "Stop. Your agent just leaked a token in two seconds."
+    spec.beats[
+        1
+    ].narration_text = (
+        "Most builders trust a single prompt filter and pray nobody sneaks a bad link."
+    )
+    spec.beats[
+        2
+    ].narration_text = "Zero-network sandboxes kill the socket before data moves. Clean and final."
+    notes = check_anti_slop_and_cadence(spec.beats)
+    assert any(n.startswith("wpm=") for n in notes)
+
+    # Too slow WPM
+    slow_spec = make_sample_story_spec(duration_per_beat_s=10.0)
+    slow_spec.beats[0].narration_text = "Stop now."
+    slow_spec.beats[1].narration_text = "Wait here."
+    slow_spec.beats[2].narration_text = "Done."
+    with pytest.raises(AntiSlopViolationError, match="WPM"):
+        check_anti_slop_and_cadence(slow_spec.beats)
+
+    # Monotone identical sentence lengths across 4 sentences (40 words / 15s = 160 WPM)
+    mono = make_sample_story_spec(duration_per_beat_s=5.0)
+    mono.beats[0].narration_text = (
+        "One two three four five six seven eight nine ten. "
+        "One two three four five six seven eight nine ten."
+    )
+    mono.beats[1].narration_text = "One two three four five six seven eight nine ten."
+    mono.beats[2].narration_text = "One two three four five six seven eight nine ten."
+    with pytest.raises(AntiSlopViolationError, match="monotone"):
+        check_anti_slop_and_cadence(mono.beats)
+
+
+def test_seamless_loop_rejects_closed_outro_and_verifies_connective() -> None:
+    closed = make_sample_story_spec(seamless_loop=True)
+    closed.beats[-1].narration_text = "And that is everything. Thanks for watching."
+    with pytest.raises(PacingViolationError, match="closed outro"):
+        lint_story_pacing(closed)
+
+    connective = make_sample_story_spec(seamless_loop=True)
+    connective.beats[-1].narration_text = "Which means the only way to survive is because"
+    notes = lint_story_pacing(connective)
+    assert any("open connective ending verified" in n for n in notes)

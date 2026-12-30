@@ -54,6 +54,22 @@ def test_depth_anything_small_and_approved_licenses_pass() -> None:
     validate_model_license("ACE-Step-1.5-2B", "MIT")
     validate_model_license("FLUX.1-schnell", "Apache-2.0")
     validate_model_license("Parakeet-TDT-0.6B", "CC-BY-4.0")
+    # U13 / U14 Studio-Quality Apache 2.0 & cleared stock video assets
+    validate_model_license("z-image-turbo", "Apache-2.0")
+    validate_model_license("flux-2-klein-4b", "Apache-2.0")
+    validate_model_license("fun-cosyvoice3-0.5b", "Apache-2.0")
+    validate_model_license("qwen3-tts", "Apache-2.0")
+    validate_model_license("pexels-video", "PEXELS")
+    validate_model_license("pixabay-video", "PIXABAY-VIDEO")
+
+
+@pytest.mark.parametrize(
+    "banned_audio",
+    ["pixabay_audio", "pixabay audio", "pixabay.com/music/test", "pixabay.com/sound-effects/hit"],
+)
+def test_pixabay_audio_variants_remain_blocked(banned_audio: str) -> None:
+    with pytest.raises(BannedLicenseError):
+        validate_model_license(banned_audio, "CC0")
 
 
 def test_cc_by_sa_and_share_alike_raise() -> None:
