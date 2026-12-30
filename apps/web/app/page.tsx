@@ -1,8 +1,35 @@
 import Link from "next/link";
 import { headers } from "next/headers";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Cpu,
+  HardDrive,
+  Inbox,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { StudioShell } from "@/components/StudioShell";
 import { getStudioSnapshot } from "@/lib/bff/studio-data";
 import { VERIFIED_OWNER_HEADER } from "@/lib/security/constants";
+
+const STAGE_LABELS: Record<string, string> = {
+  intake_verified: "Intake Verified",
+  story_compiled: "Story Ready",
+  audio_aligned: "Audio Synced",
+  rendered: "Rendered",
+  qa_passed: "QA Passed",
+  awaiting_ticket: "Ready to Approve",
+  approved_draft: "Approved (Draft)",
+  approved_scheduled: "Scheduled",
+  rejected: "Rejected",
+};
+
+function formatGrammar(raw: string): string {
+  return raw
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
 export default async function OverviewPage() {
   const hdrs = await headers();
@@ -17,6 +44,19 @@ export default async function OverviewPage() {
       snapshot.nvmeHealth.totalGb) *
       100,
   );
+  const diskBarBucket = Math.min(100, Math.max(10, Math.round(diskUsedPct / 10) * 10));
+  const diskWidthClass: Record<number, string> = {
+    10: "w-[10%]",
+    20: "w-[20%]",
+    30: "w-[30%]",
+    40: "w-[40%]",
+    50: "w-[50%]",
+    60: "w-[60%]",
+    70: "w-[70%]",
+    80: "w-[80%]",
+    90: "w-[90%]",
+    100: "w-full",
+  };
 
   return (
     <StudioShell
@@ -26,196 +66,226 @@ export default async function OverviewPage() {
       ownerLogin={ownerLogin}
     >
       <div className="space-y-8">
-        {/* Editorial Hero Header */}
-        <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 border-b border-studio-border pb-6">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-widest text-amber-300">
-              01 · Production Overview &amp; Pipeline Queue
-            </p>
-            <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-slate-50">
-              Split MacBook Air M4 &amp; TUF jarvis Control Room
+        {/* Clean Editorial Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-amber-400">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Production Overview</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
+              Video Studio
             </h1>
-            <p className="mt-1.5 text-sm text-slate-300 max-w-3xl">
-              Canonical StorySpec episodes compiled natively to 16:9 YouTube Long-Form and 9:16 Shorts &amp; Instagram Reels with zero inbound exposure.
+            <p className="text-sm text-zinc-400 max-w-2xl">
+              Autonomous storytelling pipeline running on TUF{" "}
+              <span className="text-zinc-200 font-medium">jarvis</span> — compiling
+              16:9 YouTube and 9:16 Shorts &amp; Reels at $0 API cost.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+
+          <div className="flex items-center gap-2.5">
             <Link
               href="/review"
-              className="rounded-md bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
             >
-              Open Approval Inbox ({snapshot.reviewQueue.length})
+              <span>Review Queue ({snapshot.reviewQueue.length})</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
             <Link
               href="/security"
-              className="rounded-md border border-studio-border bg-studio-panel px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-studio-elevated"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-studio-panel px-4 py-2.5 text-sm font-medium text-zinc-200 hover:bg-studio-elevated transition-colors"
             >
-              VSEC Posture
+              <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+              <span>Security</span>
             </Link>
           </div>
         </div>
 
-        {/* 4 Key Operational Cards: Tier, GPU Blackout, NVMe Health, Outbox */}
+        {/* 4 Clean Operational KPI Cards */}
         <section
           aria-label="Operational health indicators"
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
         >
-          <div className="rounded-xl border border-studio-border bg-studio-panel p-4 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-mono text-slate-400">DUAL-TIER ENGINE</span>
-              <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
-                VSEC-28
+          <div className="studio-card p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-400">
+                Inference Tier
               </span>
+              <Sparkles className="h-4 w-4 text-emerald-400" aria-hidden="true" />
             </div>
-            <p className="text-lg font-bold text-slate-100">
-              {snapshot.allowCloudAi ? "Tier 2 · pro_monetized" : "Tier 1 · free_local"}
-            </p>
-            <p className="text-xs text-slate-400">
-              {snapshot.allowCloudAi
-                ? "Isolated vi-cloud-ai (.14) enabled with per-episode USD cap."
-                : "VI_ALLOW_CLOUD_AI=false · $0 API spend · cloud adapters unregistered."}
-            </p>
+            <div>
+              <p className="text-xl font-semibold tracking-tight text-zinc-50">
+                {snapshot.allowCloudAi ? "Tier 2 · Cloud" : "Local Free"}
+              </p>
+              <p className="mt-1 text-xs text-zinc-400">
+                {snapshot.allowCloudAi
+                  ? "Isolated cloud gateway active"
+                  : "$0 API spend · Cloud AI locked off"}
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-studio-border bg-studio-panel p-4 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-mono text-slate-400">TUF GPU BLACKOUT</span>
-              <span className="rounded bg-cyan-500/15 px-2 py-0.5 font-mono text-[11px] text-cyan-200">
-                VSEC-40
+          <div className="studio-card p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-400">
+                GPU Blackout
               </span>
+              <Cpu className="h-4 w-4 text-zinc-400" aria-hidden="true" />
             </div>
-            <p
-              data-testid="gpu-blackout-window"
-              className="text-lg font-bold text-slate-100"
-            >
-              {snapshot.gpuStatus.hardBlackoutIst}
-            </p>
-            <p className="text-xs text-slate-400">
-              Soft blackout {snapshot.gpuStatus.softBlackoutIst} · Primary render{" "}
-              {snapshot.gpuStatus.primaryRenderWindowIst} ·{" "}
-              {snapshot.gpuStatus.executionDefault}.
-            </p>
+            <div>
+              <p
+                data-testid="gpu-blackout-window"
+                className="text-xl font-semibold tracking-tight text-zinc-50 tabular-nums"
+              >
+                {snapshot.gpuStatus.hardBlackoutIst}
+              </p>
+              <p className="mt-1 text-xs text-zinc-400">
+                Render slot {snapshot.gpuStatus.primaryRenderWindowIst} · RTX 3060 safe
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-studio-border bg-studio-panel p-4 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-mono text-slate-400">NVME DISK GUARD</span>
-              <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
-                {snapshot.nvmeHealth.status}
+          <div className="studio-card p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-400">
+                NVMe Headroom
               </span>
+              <HardDrive className="h-4 w-4 text-emerald-400" aria-hidden="true" />
             </div>
-            <p
-              data-testid="nvme-free-gb"
-              className="text-lg font-bold text-slate-100"
-            >
-              {snapshot.nvmeHealth.freeGb.toFixed(1)} GB Free /{" "}
-              {snapshot.nvmeHealth.totalGb.toFixed(0)} GB
-            </p>
-            <progress
-              aria-label="NVMe storage usage percentage"
-              value={diskUsedPct}
-              max={100}
-              className="w-full h-1.5 overflow-hidden rounded-full accent-emerald-400"
-            />
-            <p className="text-xs text-slate-400">
-              Hard stop at &lt;{snapshot.nvmeHealth.hardStopThresholdGb} GB free · Auto-purge intermediates after{" "}
-              {snapshot.nvmeHealth.tempPurgeDays}d.
-            </p>
+            <div className="space-y-2">
+              <p
+                data-testid="nvme-free-gb"
+                className="text-xl font-semibold tracking-tight text-zinc-50 tabular-nums"
+              >
+                {snapshot.nvmeHealth.freeGb.toFixed(0)} GB{" "}
+                <span className="text-sm font-normal text-zinc-400">
+                  / {snapshot.nvmeHealth.totalGb.toFixed(0)} GB
+                </span>
+              </p>
+              <div
+                role="progressbar"
+                aria-label="NVMe storage usage percentage"
+                aria-valuenow={diskUsedPct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden"
+              >
+                <div
+                  className={`h-full rounded-full bg-emerald-400 ${diskWidthClass[diskBarBucket] ?? "w-[40%]"}`}
+                />
+              </div>
+              <p className="text-xs text-zinc-400">
+                Hard stop below {snapshot.nvmeHealth.hardStopThresholdGb} GB free
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-studio-border bg-studio-panel p-4 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-mono text-slate-400">Z3-PUB OUTBOX</span>
-              <span className="rounded bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] text-amber-200">
-                VSEC-35 / 38
+          <div className="studio-card p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-400">
+                Approval Queue
               </span>
+              <Inbox className="h-4 w-4 text-amber-400" aria-hidden="true" />
             </div>
-            <p className="text-lg font-bold text-slate-100">
-              {snapshot.reviewQueue.length} Episodes Queued
-            </p>
-            <p className="text-xs text-slate-400">
-              Requires single-use owner confirmation ticket + exact read-only MP4 SHA-256 verification.
-            </p>
+            <div>
+              <p className="text-xl font-semibold tracking-tight text-zinc-50 tabular-nums">
+                {snapshot.reviewQueue.length} Episodes
+              </p>
+              <p className="mt-1 text-xs text-zinc-400">
+                Single-use owner ticket + SHA-256 sealed
+              </p>
+            </div>
           </div>
         </section>
 
-        {/* Active Episodes Pipeline Queue Across All 3 Starter Profiles */}
+        {/* Clean Production Queue */}
         <section
           aria-labelledby="pipeline-queue-heading"
-          className="rounded-xl border border-studio-border bg-studio-panel p-6"
+          className="studio-card overflow-hidden"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5">
+          <div className="px-6 py-5 border-b border-white/[0.06] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
               <h2
                 id="pipeline-queue-heading"
-                className="text-base font-semibold text-slate-100"
+                className="text-base font-semibold text-zinc-100"
               >
-                Active Multi-Format Pipeline Queue Across 3 Starter Profiles
+                Ready for Review
               </h2>
-              <p className="text-xs text-slate-400">
-                Crash-safe stage checkpoints: story -&gt; audio -&gt; assets -&gt; render -&gt; qa -&gt; publish
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Multi-format renders across your 3 Global English channels
               </p>
             </div>
-            <span className="font-mono text-xs text-slate-400">
-              Snapshot: {snapshot.generatedAtIst}
+            <span className="studio-pill font-mono text-[11px]">
+              Updated {snapshot.generatedAtIst}
             </span>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-studio-border font-mono text-slate-400">
-                  <th className="py-3 pr-4">Episode &amp; Profile</th>
-                  <th className="py-3 pr-4">Formats Compiled</th>
-                  <th className="py-3 pr-4">Visual Grammars</th>
-                  <th className="py-3 pr-4">Loudness / Safe-Zone</th>
-                  <th className="py-3 pr-4">Stage</th>
-                  <th className="py-3">Scheduled Slot (IST)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-studio-border/60">
-                {snapshot.reviewQueue.map((ep) => (
-                  <tr key={ep.episodeId} className="text-slate-200">
-                    <td className="py-3.5 pr-4">
-                      <div className="font-semibold text-slate-100">
-                        {ep.title}
-                      </div>
-                      <div className="mt-0.5 font-mono text-[11px] text-amber-300">
-                        {ep.profileId} · {ep.episodeId}
-                      </div>
-                    </td>
-                    <td className="py-3.5 pr-4 font-mono text-[11px] text-slate-300">
-                      <div>16:9 ({ep.formats.longForm16x9.durationSec}s @ 60fps)</div>
-                      <div>9:16 ({ep.formats.short9x16.durationSec}s @ 60fps)</div>
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <div className="flex flex-wrap gap-1">
-                        {ep.visualGrammars.map((vg) => (
-                          <span
-                            key={vg}
-                            className="rounded border border-studio-border bg-studio-elevated px-2 py-0.5 font-mono text-[11px] text-cyan-200"
-                          >
-                            {vg}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-3.5 pr-4 font-mono text-[11px] text-emerald-300">
-                      <div>{ep.formats.longForm16x9.lufs.toFixed(1)} LUFS</div>
-                      <div>y_max={ep.formats.short9x16.captionMaxY}px (&lt;=1248)</div>
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <span className="rounded bg-amber-500/15 border border-amber-400/30 px-2.5 py-1 font-mono text-[11px] text-amber-200">
-                        {ep.stage}
+          <div className="divide-y divide-white/[0.06]">
+            {snapshot.reviewQueue.map((ep) => (
+              <div
+                key={ep.episodeId}
+                className="px-6 py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-white/[0.02] transition-colors"
+              >
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-amber-400">
+                      {ep.profileLabel}
+                    </span>
+                    <span className="text-zinc-600">·</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-400/20 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      {STAGE_LABELS[ep.stage] ?? ep.stage}
+                    </span>
+                  </div>
+
+                  <h3 className="text-sm sm:text-base font-medium text-zinc-100 leading-snug">
+                    {ep.title}
+                  </h3>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {ep.visualGrammars.map((vg) => (
+                      <span
+                        key={vg}
+                        className="rounded-md bg-white/[0.04] border border-white/[0.07] px-2 py-0.5 text-[11px] text-zinc-300"
+                      >
+                        {formatGrammar(vg)}
                       </span>
-                    </td>
-                    <td className="py-3.5 font-mono text-[11px] text-slate-300">
-                      {ep.scheduledPublishAtIst}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-5 shrink-0">
+                  <div className="grid grid-cols-2 gap-4 text-xs tabular-nums">
+                    <div>
+                      <span className="text-zinc-400 block text-[11px]">
+                        Formats (60fps)
+                      </span>
+                      <span className="text-zinc-200 font-medium">
+                        16:9 ({ep.formats.longForm16x9.durationSec}s) · 9:16 (
+                        {ep.formats.short9x16.durationSec}s)
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-zinc-400 block text-[11px]">
+                        Audio / Safe-Zone
+                      </span>
+                      <span className="text-emerald-300 font-medium">
+                        {ep.formats.longForm16x9.lufs.toFixed(1)} LUFS ·{" "}
+                        {ep.formats.short9x16.captionMaxY}px
+                      </span>
+                    </div>
+                  </div>
+
+                  <Link
+                    href="/review"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-studio-elevated px-3.5 py-2 text-xs font-medium text-zinc-100 hover:bg-studio-hover hover:border-amber-400/40 transition-colors"
+                  >
+                    <span>Inspect</span>
+                    <ArrowRight className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            ))}
           </div>
         </section>
       </div>

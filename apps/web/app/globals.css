@@ -8,6 +8,21 @@
   }
 
   body {
-    @apply bg-studio-bg text-studio-ink antialiased selection:bg-amber-500/30 selection:text-amber-100;
+    @apply bg-studio-bg text-studio-ink antialiased selection:bg-amber-500/25 selection:text-amber-100;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+@layer components {
+  .studio-card {
+    @apply rounded-2xl border border-white/[0.08] bg-studio-panel shadow-panel;
+  }
+
+  .studio-subcard {
+    @apply rounded-xl border border-white/[0.07] bg-studio-elevated/80;
+  }
+
+  .studio-pill {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-0.5 text-xs font-medium text-zinc-300;
   }
 }

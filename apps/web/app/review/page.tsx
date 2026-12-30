@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { Clapperboard } from "lucide-react";
 import { ReviewWorkbench } from "@/components/ReviewWorkbench";
 import { StudioShell } from "@/components/StudioShell";
 import { getStudioSnapshot } from "@/lib/bff/studio-data";
@@ -19,16 +20,18 @@ export default async function ReviewPage() {
       allowCloudAi={snapshot.allowCloudAi}
       ownerLogin={ownerLogin}
     >
-      <div className="space-y-6">
-        <div className="border-b border-studio-border pb-5">
-          <p className="font-mono text-xs uppercase tracking-widest text-amber-300">
-            02 · Approval Inbox &amp; Studio Player
-          </p>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-slate-50">
-            Multi-Format QA Inspection &amp; Two-Step Ticket Vault
+      <div className="space-y-8">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-amber-400">
+            <Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Review &amp; Approval</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
+            Episode Workbench
           </h1>
-          <p className="mt-1.5 text-sm text-slate-300 max-w-3xl">
-            Inspect 16:9 Long-Form and 9:16 Short/Reel masters, verify 5-layer QA metrics, audit VSEC-39 commercial licenses, and issue single-use owner confirmation tickets.
+          <p className="text-sm text-zinc-400 max-w-2xl">
+            Preview 9:16 vertical and 16:9 widescreen masters, inspect automated QA
+            and license checks, then confirm release with a single-use owner ticket.
           </p>
         </div>
 

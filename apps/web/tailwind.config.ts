@@ -10,12 +10,14 @@ const config: Config = {
     extend: {
       colors: {
         studio: {
-          bg: "#090b10",
-          panel: "#10141d",
-          elevated: "#161c28",
-          border: "#222b3d",
-          muted: "#8b98b1",
-          ink: "#edf2fb",
+          bg: "#09090b",
+          panel: "#111114",
+          elevated: "#18181c",
+          hover: "#1f1f25",
+          border: "#27272a",
+          muted: "#a1a1aa",
+          subtle: "#71717a",
+          ink: "#fafafa",
           amber: "#f59e0b",
           emerald: "#10b981",
           rose: "#f43f5e",
@@ -25,6 +27,7 @@ const config: Config = {
       },
       fontFamily: {
         sans: [
+          "Inter",
           "ui-sans-serif",
           "-apple-system",
           "BlinkMacSystemFont",
@@ -40,6 +43,9 @@ const config: Config = {
           "Consolas",
           "monospace",
         ],
+      },
+      boxShadow: {
+        panel: "0 1px 0 0 rgba(255,255,255,0.04) inset, 0 8px 24px -12px rgba(0,0,0,0.65)",
       },
     },
   },

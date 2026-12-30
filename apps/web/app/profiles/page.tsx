@@ -1,7 +1,14 @@
 import { headers } from "next/headers";
+import { BookOpen, Clock, Layers, Mic, Radio } from "lucide-react";
 import { StudioShell } from "@/components/StudioShell";
 import { getStudioSnapshot } from "@/lib/bff/studio-data";
 import { VERIFIED_OWNER_HEADER } from "@/lib/security/constants";
+
+function formatGrammar(raw: string): string {
+  return raw
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
 export default async function ProfilesPage() {
   const hdrs = await headers();
@@ -19,15 +26,17 @@ export default async function ProfilesPage() {
       ownerLogin={ownerLogin}
     >
       <div className="space-y-8">
-        <div className="border-b border-studio-border pb-5">
-          <p className="font-mono text-xs uppercase tracking-widest text-amber-300">
-            03 · Channel Profiles &amp; Anti-Template Rotation Ledger
-          </p>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-slate-50">
-            Global English Starter Profiles, Lore Bible &amp; Warm-Up Cadence
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-amber-400">
+            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Channels &amp; Originality</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
+            Channel Profiles
           </h1>
-          <p className="mt-1.5 text-sm text-slate-300 max-w-3xl">
-            Enforces &gt;=2 (Shorts) / &gt;=3 (Long-Form) visual grammars, rejects repeating any of the last 5 scene sequences, and protects new channels with warm-up limits + jitter.
+          <p className="text-sm text-zinc-400 max-w-2xl">
+            Global English starter channels with distinct voice blends, safe warm-up
+            cadence, and a 5-episode visual rotation ledger to stay YPP &amp; Reels original.
           </p>
         </div>
 
@@ -36,57 +45,60 @@ export default async function ProfilesPage() {
             <section
               key={profile.profileId}
               aria-labelledby={`profile-${profile.profileId}`}
-              className="rounded-xl border border-studio-border bg-studio-panel p-6 space-y-5"
+              className="studio-card p-6 space-y-6"
             >
-              <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
-                <div className="space-y-1.5">
+              <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-5">
+                <div className="space-y-2.5 max-w-2xl">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h2
                       id={`profile-${profile.profileId}`}
-                      className="text-lg font-bold text-slate-100"
+                      className="text-lg font-semibold text-zinc-50"
                     >
                       {profile.displayName}
                     </h2>
-                    <span className="rounded border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 font-mono text-xs text-amber-200">
-                      {profile.profileId} · {profile.languageCode}
+                    <span className="studio-pill font-mono text-[11px]">
+                      {profile.languageCode}
                     </span>
                   </div>
-                  <p className="text-sm text-slate-300">{profile.niche}</p>
-                  <p className="text-xs text-slate-400">
-                    <strong className="text-slate-200">Sourcing Mode:</strong>{" "}
-                    {profile.sourcingMode}
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    <strong className="text-slate-200">Blended Channel Voice (U6):</strong>{" "}
-                    <span className="font-mono text-cyan-200">
-                      {profile.voiceBlend}
+                  <p className="text-sm text-zinc-300">{profile.niche}</p>
+
+                  <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1 text-xs text-zinc-400">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Radio className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                      <span>{profile.sourcingMode}</span>
                     </span>
-                  </p>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Mic className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                      <span className="font-mono text-zinc-200">{profile.voiceBlend}</span>
+                    </span>
+                  </div>
                 </div>
 
-                <div className="rounded-lg border border-studio-border bg-studio-bg p-3.5 min-w-[260px] space-y-1.5 text-xs">
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
-                    Warm-Up Cadence &amp; Jitter Guard
+                {/* Compact Cadence Card */}
+                <div className="studio-subcard p-4 min-w-[260px] space-y-2 text-xs">
+                  <div className="flex items-center gap-1.5 font-medium text-zinc-200">
+                    <Clock className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                    <span>Publishing Cadence</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Daily / Weekly Cap:</span>
-                    <span className="font-mono text-slate-100">
+                  <div className="flex justify-between text-zinc-400">
+                    <span>Warm-Up Cap</span>
+                    <span className="text-zinc-100 font-medium tabular-nums">
                       {profile.warmupCadence.maxPerDay}/day ·{" "}
                       {profile.warmupCadence.maxPerWeek}/wk
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Publish Jitter:</span>
-                    <span className="font-mono text-cyan-200">
+                  <div className="flex justify-between text-zinc-400">
+                    <span>Schedule Jitter</span>
+                    <span className="text-zinc-200 font-mono">
                       {profile.warmupCadence.jitterMinutes}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Zero-Touch Autopublish:</span>
-                    <span className="font-mono text-amber-300">
+                  <div className="flex justify-between text-zinc-400">
+                    <span>Auto-Publish</span>
+                    <span className="text-amber-300 font-medium">
                       {profile.warmupCadence.autopublishEnabled
-                        ? "ENABLED"
-                        : "OFF (Ticket Required)"}
+                        ? "On"
+                        : "Off · Ticket Required"}
                     </span>
                   </div>
                 </div>
@@ -95,34 +107,42 @@ export default async function ProfilesPage() {
               {profile.loreBibleStatus && (
                 <div
                   data-testid="scifi-lore-bible-banner"
-                  className="rounded-lg border border-violet-400/40 bg-violet-500/10 p-3.5 font-mono text-xs text-violet-200"
+                  className="rounded-xl border border-violet-400/25 bg-violet-500/[0.07] px-4 py-3 text-xs text-violet-200 flex items-center gap-2.5"
                 >
-                  Profile 3 Lore &amp; Character Bible: {profile.loreBibleStatus}
+                  <BookOpen className="h-4 w-4 text-violet-300 shrink-0" aria-hidden="true" />
+                  <span>{profile.loreBibleStatus}</span>
                 </div>
               )}
 
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2.5">
-                  Recent Visual-Grammar Rotation Ledger (5-Episode Anti-Repeat Window)
+              <div className="space-y-3">
+                <h3 className="text-xs font-medium text-zinc-400">
+                  Recent Visual Rotation (Anti-Template Window)
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {profile.recentGrammarHistory.map((item) => (
                     <div
                       key={item.episodeId}
-                      className="rounded-lg border border-studio-border bg-studio-elevated/60 p-3 space-y-1.5"
+                      className="studio-subcard p-3.5 space-y-2"
                     >
-                      <div className="flex items-center justify-between font-mono text-[11px]">
-                        <span className="text-slate-300">{item.publishedDate}</span>
-                        <span className="text-emerald-300">
-                          pHash min d={item.pHashMinHamming}
+                      <div className="flex items-center justify-between text-[11px] tabular-nums">
+                        <span className="text-zinc-400">{item.publishedDate}</span>
+                        <span className="text-emerald-300 font-mono">
+                          pHash d={item.pHashMinHamming}
                         </span>
                       </div>
-                      <p className="font-mono text-xs text-amber-200 truncate">
+                      <p className="font-mono text-xs text-zinc-200 truncate">
                         {item.episodeId}
                       </p>
-                      <p className="font-mono text-[11px] text-cyan-200">
-                        {item.sequence.join(" -> ")}
-                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {item.sequence.map((g, idx) => (
+                          <span
+                            key={`${item.episodeId}-${g}-${idx}`}
+                            className="rounded-md bg-white/[0.04] border border-white/[0.06] px-2 py-0.5 text-[11px] text-zinc-300"
+                          >
+                            {formatGrammar(g)}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>

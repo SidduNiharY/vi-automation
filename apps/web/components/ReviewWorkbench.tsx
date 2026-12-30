@@ -1,6 +1,23 @@
 "use client";
 
 import { useState } from "react";
+import {
+  AlertTriangle,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
+  FileCheck2,
+  Fingerprint,
+  Monitor,
+  Play,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
 import type {
   PipelineStage,
   ReviewCandidate,
@@ -33,6 +50,24 @@ const ACTION_LABELS: Record<TicketAction, string> = {
   reject: "Reject & Quarantine Export",
 };
 
+const STAGE_LABELS: Record<PipelineStage, string> = {
+  intake_verified: "Intake Verified",
+  story_compiled: "Story Compiled",
+  audio_aligned: "Audio Synced",
+  rendered: "Rendered",
+  qa_passed: "QA Passed",
+  awaiting_ticket: "Ready",
+  approved_draft: "Approved Draft",
+  approved_scheduled: "Scheduled",
+  rejected: "Rejected",
+};
+
+function formatGrammar(raw: string): string {
+  return raw
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
   const [candidates, setCandidates] =
     useState<ReviewCandidate[]>(initialCandidates);
@@ -41,6 +76,7 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
   );
   const [aspectMode, setAspectMode] = useState<"16:9" | "9:16">("9:16");
   const [showSafeZone, setShowSafeZone] = useState<boolean>(true);
+  const [copiedSha, setCopiedSha] = useState<boolean>(false);
   const [armedTicket, setArmedTicket] = useState<ArmedTicketState | null>(null);
   const [receipt, setReceipt] = useState<RedeemedReceiptState | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -51,12 +87,25 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
 
   if (!active) {
     return (
-      <section className="rounded-xl border border-studio-border bg-studio-panel p-6">
-        <p className="text-sm text-slate-300">
-          No rendered episodes awaiting review in the Z3-Pub outbox.
+      <section className="studio-card p-8 text-center">
+        <p className="text-sm text-zinc-400">
+          No rendered episodes awaiting review in the outbox.
         </p>
       </section>
     );
+  }
+
+  async function handleCopySha() {
+    if (!active || typeof navigator === "undefined" || !navigator.clipboard) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(active.artifactSha256);
+      setCopiedSha(true);
+      setTimeout(() => setCopiedSha(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted contexts
+    }
   }
 
   async function handleStepOneArmTicket(action: TicketAction) {
@@ -155,27 +204,21 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
     }
   }
 
+  const passedQaCount = active.qaLayers.filter((l) => l.passed).length;
+
   return (
     <div className="space-y-8">
-      {/* Episode Inbox Selector */}
-      <section
-        aria-labelledby="inbox-heading"
-        className="rounded-xl border border-studio-border bg-studio-panel p-5"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-          <div>
-            <h2
-              id="inbox-heading"
-              className="text-base font-semibold text-slate-100"
-            >
-              Z3-Pub Outbox Approval Queue ({candidates.length})
-            </h2>
-            <p className="text-xs text-slate-400">
-              Select a QA-verified episode to inspect 16:9 / 9:16 masters, VSEC-39 provenance, and arm a single-use confirmation ticket.
-            </p>
-          </div>
-          <span className="rounded border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 font-mono text-xs text-amber-200">
-            VSEC-35 + VSEC-38 Enforced
+      {/* Compact Episode Switcher */}
+      <section aria-labelledby="inbox-heading" className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2
+            id="inbox-heading"
+            className="text-sm font-medium text-zinc-300"
+          >
+            Outbox Queue ({candidates.length})
+          </h2>
+          <span className="text-xs text-zinc-400">
+            Select an episode to preview and sign off
           </span>
         </div>
 
@@ -189,257 +232,254 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
                 onClick={() => {
                   setSelectedId(ep.episodeId);
                   setArmedTicket(null);
+                  setReceipt(null);
                   setStatusMessage(null);
                 }}
                 className={
                   isSelected
-                    ? "text-left rounded-lg border border-amber-400/60 bg-amber-500/10 p-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                    : "text-left rounded-lg border border-studio-border bg-studio-elevated/60 p-3.5 hover:border-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                    ? "text-left rounded-2xl border border-amber-400/50 bg-studio-panel p-4 shadow-panel ring-1 ring-amber-400/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                    : "text-left rounded-2xl border border-white/[0.07] bg-studio-panel/60 p-4 hover:bg-studio-panel hover:border-white/[0.14] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 }
               >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="font-mono text-xs text-amber-300">
-                    {ep.profileId}
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-xs font-medium text-amber-400 truncate">
+                    {ep.profileLabel}
                   </span>
-                  <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-200">
-                    {ep.stage}
+                  <span className="shrink-0 rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-zinc-200">
+                    {STAGE_LABELS[ep.stage]}
                   </span>
                 </div>
-                <p className="text-sm font-medium text-slate-100 line-clamp-2">
+                <p className="text-sm font-medium text-zinc-100 line-clamp-2 leading-snug">
                   {ep.title}
                 </p>
-                <p className="mt-1.5 font-mono text-[11px] text-slate-400">
-                  SHA-256: {ep.artifactSha256.slice(0, 16)}…
-                </p>
+                <div className="mt-3 flex items-center justify-between text-[11px] text-zinc-400 tabular-nums">
+                  <span>
+                    16:9 ({ep.formats.longForm16x9.durationSec}s) · 9:16 (
+                    {ep.formats.short9x16.durationSec}s)
+                  </span>
+                  <span className="font-mono">{ep.artifactSha256.slice(0, 8)}</span>
+                </div>
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* Studio Dual-Aspect Player + Two-Step Ticket Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* Main Split: Studio Preview Stage (7 cols) + Approval & Trust Panel (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Preview Stage */}
         <section
           aria-labelledby="player-heading"
-          className="lg:col-span-7 rounded-xl border border-studio-border bg-studio-panel p-5 space-y-4"
+          className="lg:col-span-7 studio-card overflow-hidden"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="px-5 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2
                 id="player-heading"
-                className="text-base font-semibold text-slate-100"
+                className="text-sm font-semibold text-zinc-100"
               >
-                Studio Master Preview Player
+                Master Preview
               </h2>
-              <p className="text-xs text-slate-400">
-                Native multi-format HyperFrames + Archify compilation (zero lazy center-cropping)
+              <p className="text-xs text-zinc-400">
+                Native multi-format composition · 60fps CFR
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAspectMode("16:9")}
-                aria-pressed={aspectMode === "16:9"}
-                className={
-                  aspectMode === "16:9"
-                    ? "rounded-md border border-cyan-400/50 bg-cyan-500/15 px-3 py-1 font-mono text-xs font-medium text-cyan-200"
-                    : "rounded-md border border-studio-border bg-studio-elevated px-3 py-1 font-mono text-xs text-slate-300 hover:text-slate-100"
-                }
-              >
-                16:9 Long-Form (1920×1080)
-              </button>
+            {/* Segmented Aspect Ratio Switch */}
+            <div className="inline-flex items-center rounded-xl bg-studio-bg p-1 border border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => setAspectMode("9:16")}
                 aria-pressed={aspectMode === "9:16"}
                 className={
                   aspectMode === "9:16"
-                    ? "rounded-md border border-amber-400/50 bg-amber-500/15 px-3 py-1 font-mono text-xs font-medium text-amber-200"
-                    : "rounded-md border border-studio-border bg-studio-elevated px-3 py-1 font-mono text-xs text-slate-300 hover:text-slate-100"
+                    ? "inline-flex items-center gap-1.5 rounded-lg bg-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-50 transition-colors"
+                    : "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
                 }
               >
-                9:16 Short / Reel (1080×1920)
+                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>9:16 Short</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAspectMode("16:9")}
+                aria-pressed={aspectMode === "16:9"}
+                className={
+                  aspectMode === "16:9"
+                    ? "inline-flex items-center gap-1.5 rounded-lg bg-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-50 transition-colors"
+                    : "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
+                }
+              >
+                <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>16:9 Long</span>
               </button>
             </div>
           </div>
 
-          <div className="rounded-lg border border-studio-border bg-studio-bg p-4 flex flex-col items-center justify-center">
+          {/* Cinema Canvas */}
+          <div className="p-6 bg-studio-bg/70 flex flex-col items-center justify-center min-h-[430px]">
             {aspectMode === "16:9" ? (
               <div
                 data-testid="studio-player-16x9"
-                className="w-full aspect-video rounded-md border border-cyan-500/30 bg-slate-950 relative overflow-hidden flex flex-col justify-between p-4"
+                className="w-full aspect-video rounded-xl border border-white/[0.1] bg-gradient-to-br from-zinc-900 via-zinc-950 to-black relative overflow-hidden flex flex-col justify-between p-5"
               >
-                <div className="flex items-center justify-between font-mono text-xs text-cyan-300">
-                  <span>MASTER 16:9 · 1920×1080 @ 60fps · CFR yuv420p</span>
+                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 text-zinc-200">
+                    <span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden="true" />
+                    1920×1080 · 60fps
+                  </span>
                   <span>
-                    {active.formats.longForm16x9.lufs.toFixed(1)} LUFS /{" "}
+                    {active.formats.longForm16x9.lufs.toFixed(1)} LUFS ·{" "}
                     {active.formats.longForm16x9.truePeakDbtp.toFixed(1)} dBTP
                   </span>
                 </div>
-                <div className="my-auto text-center space-y-2 px-4">
-                  <p className="font-mono text-xs uppercase tracking-widest text-amber-300">
+
+                <div className="my-auto text-center space-y-2.5 max-w-lg mx-auto">
+                  <span className="inline-block text-[11px] font-medium uppercase tracking-widest text-amber-400">
                     {active.profileLabel}
-                  </p>
-                  <p className="text-lg font-semibold text-slate-100">
+                  </span>
+                  <p className="text-lg sm:text-xl font-semibold text-zinc-50 leading-snug">
                     {active.title}
                   </p>
-                  <p className="font-mono text-xs text-slate-400">
-                    Grammars: {active.visualGrammars.join(" -> ")}
-                  </p>
+                  <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                    {active.visualGrammars.map((vg) => (
+                      <span
+                        key={vg}
+                        className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-zinc-300"
+                      >
+                        {formatGrammar(vg)}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <video
-                  aria-label="16:9 Long-Form episode preview player"
-                  controls
-                  preload="none"
-                  className="w-full h-10 rounded bg-slate-900/90"
-                >
-                  <track kind="captions" label="English" srcLang="en" default />
-                </video>
+
+                {/* Clean Mock Transport Strip */}
+                <div className="flex items-center gap-3 rounded-lg bg-black/60 border border-white/[0.08] px-3 py-2">
+                  <Play className="h-3.5 w-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                  <div className="h-1 flex-1 rounded-full bg-white/[0.12] overflow-hidden">
+                    <div className="h-full w-1/3 rounded-full bg-amber-400" />
+                  </div>
+                  <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                    00:00 / 0{Math.floor(active.formats.longForm16x9.durationSec / 60)}:
+                    {String(active.formats.longForm16x9.durationSec % 60).padStart(2, "0")}
+                  </span>
+                </div>
               </div>
             ) : (
               <div
                 data-testid="studio-player-9x16"
-                className="w-64 sm:w-72 aspect-[9/16] rounded-md border border-amber-500/40 bg-slate-950 relative overflow-hidden flex flex-col justify-between p-3.5"
+                className="w-64 sm:w-[272px] aspect-[9/16] rounded-[28px] border-2 border-white/[0.14] bg-gradient-to-b from-zinc-900 via-zinc-950 to-black relative overflow-hidden flex flex-col justify-between p-4 shadow-2xl"
               >
-                <div className="flex items-center justify-between font-mono text-[11px] text-amber-300">
-                  <span>9:16 · 1080×1920</span>
-                  <span>{active.formats.short9x16.durationSec}s · 60fps</span>
+                {/* Top phone notch + specs */}
+                <div className="space-y-2">
+                  <div className="mx-auto h-1.5 w-14 rounded-full bg-white/[0.15]" />
+                  <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
+                    <span>1080×1920</span>
+                    <span>{active.formats.short9x16.durationSec}s · 60fps</span>
+                  </div>
                 </div>
 
-                {showSafeZone && (
+                {/* Center preview + optional safe-zone overlay */}
+                {showSafeZone ? (
                   <div
                     data-testid="vertical-safe-zone-guide"
-                    className="rounded border border-dashed border-emerald-400/60 bg-emerald-500/5 p-2.5 my-2 space-y-1.5"
+                    className="rounded-xl border border-dashed border-emerald-400/50 bg-emerald-500/[0.06] p-3 my-auto space-y-2"
                   >
-                    <p className="font-mono text-[10px] text-emerald-300">
-                      SAFE ZONE CLEAR BAND: x in [120, 780] · y &lt;= 1248
-                    </p>
-                    <p className="text-xs font-semibold text-slate-100">
+                    <span className="inline-block font-mono text-[10px] text-emerald-300">
+                      SAFE ZONE · y ≤ 1248px
+                    </span>
+                    <p className="text-xs font-semibold text-zinc-100 leading-snug">
                       {active.title}
                     </p>
-                    <p className="font-mono text-[10px] text-slate-300">
-                      Measured caption max Y: {active.formats.short9x16.captionMaxY}px
+                    <p className="font-mono text-[10px] text-zinc-400">
+                      Caption Y: {active.formats.short9x16.captionMaxY}px (Clear)
+                    </p>
+                  </div>
+                ) : (
+                  <div className="my-auto text-center space-y-2 px-2">
+                    <span className="text-[10px] uppercase tracking-wider text-amber-400 font-medium">
+                      {active.profileLabel}
+                    </span>
+                    <p className="text-sm font-semibold text-zinc-100 leading-snug">
+                      {active.title}
                     </p>
                   </div>
                 )}
 
+                {/* Bottom platform UI exclusion zone */}
                 <div className="space-y-2">
-                  <div className="rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-center font-mono text-[10px] text-slate-400">
-                    Shorts/Reels Bottom UI Overlay Exclusion (&gt; 1248px)
+                  {showSafeZone && (
+                    <div className="rounded-lg bg-white/[0.04] border border-white/[0.08] px-2.5 py-1.5 text-center font-mono text-[10px] text-zinc-400">
+                      Shorts / Reels UI Zone (&gt; 1248px)
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2 rounded-lg bg-black/70 border border-white/[0.08] px-2.5 py-1.5">
+                    <Play className="h-3 w-3 text-amber-400 shrink-0" aria-hidden="true" />
+                    <div className="h-1 flex-1 rounded-full bg-white/[0.12] overflow-hidden">
+                      <div className="h-full w-2/5 rounded-full bg-amber-400" />
+                    </div>
+                    <span className="font-mono text-[10px] text-zinc-400">
+                      {active.formats.short9x16.durationSec}s
+                    </span>
                   </div>
-                  <video
-                    aria-label="9:16 Short and Reel preview player"
-                    controls
-                    preload="none"
-                    className="w-full h-9 rounded bg-slate-900"
-                  >
-                    <track kind="captions" label="English" srcLang="en" default />
-                  </video>
                 </div>
               </div>
             )}
+          </div>
 
-            <div className="mt-3 w-full flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-              <span className="font-mono">
-                Safe-Zone Gate: {active.formats.short9x16.safeZoneStatus}
-              </span>
+          {/* Stage Footer Bar */}
+          <div className="px-5 py-3.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{active.formats.short9x16.safeZoneStatus}</span>
+            </span>
+            {aspectMode === "9:16" && (
               <button
                 type="button"
                 onClick={() => setShowSafeZone((prev) => !prev)}
-                className="rounded border border-studio-border bg-studio-elevated px-2.5 py-1 font-mono text-xs text-slate-200 hover:border-slate-500"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-studio-elevated px-2.5 py-1 text-xs text-zinc-200 hover:bg-studio-hover transition-colors"
               >
-                {showSafeZone ? "Hide 9:16 Safe-Zone Guide" : "Show 9:16 Safe-Zone Guide"}
+                {showSafeZone ? (
+                  <>
+                    <EyeOff className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                    <span>Hide Safe Zone</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                    <span>Show Safe Zone</span>
+                  </>
+                )}
               </button>
-            </div>
+            )}
           </div>
         </section>
 
-        {/* Disclosure, SHA-256 Tamper Seal & Two-Step Confirmation Ticket */}
+        {/* Right Column: Two-Step Approval + Seal + Disclosure */}
         <section
           aria-labelledby="ticket-heading"
-          className="lg:col-span-5 rounded-xl border border-studio-border bg-studio-panel p-5 space-y-5"
+          className="lg:col-span-5 studio-card p-5 space-y-5"
         >
           <div>
             <h2
               id="ticket-heading"
-              className="text-base font-semibold text-slate-100"
+              className="text-sm font-semibold text-zinc-100"
             >
-              Tamper Seal, Disclosure &amp; Two-Step Ticket
+              Release &amp; Integrity Sign-Off
             </h2>
-            <p className="text-xs text-slate-400">
-              vi-publisher (Z3-Pub) refuses upload without a valid single-use owner ticket AND exact read-only MP4 SHA-256 match.
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Requires a single-use confirmation ticket + exact MP4 SHA-256 match
             </p>
           </div>
 
-          {/* SHA-256 Fingerprint */}
-          <div className="rounded-lg border border-studio-border bg-studio-bg p-3.5 space-y-1">
+          {/* Two-Step Approval Actions */}
+          <div className="studio-subcard p-4 space-y-3.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">
-                Approved Export SHA-256 Seal (VSEC-38)
+              <span className="font-medium text-zinc-200">
+                Step 1 · Choose Action
               </span>
-              <span className="font-mono text-emerald-300">READ-ONLY SEALED</span>
-            </div>
-            <p
-              data-testid="artifact-sha256"
-              className="break-all font-mono text-xs text-amber-200"
-            >
-              {active.artifactSha256}
-            </p>
-          </div>
-
-          {/* Synthetic-Media Disclosure Indicator */}
-          <div className="rounded-lg border border-studio-border bg-studio-elevated/60 p-3.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-200">
-                Synthetic-Media Disclosure (GATE-DISCLOSURE)
-              </span>
-              <span
-                data-testid="synthetic-disclosure-badge"
-                className={
-                  active.syntheticMediaDisclosure.containsRealisticSyntheticMedia
-                    ? "rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] text-amber-200"
-                    : "rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-200"
-                }
-              >
-                {active.syntheticMediaDisclosure.containsRealisticSyntheticMedia
-                  ? "DISCLOSURE REQUIRED: ON"
-                  : "STYLIZED / DIAGRAM: OFF"}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
-              <div className="rounded bg-studio-bg p-2 border border-studio-border">
-                <div className="text-slate-400">YT Synthetic</div>
-                <div className="text-slate-100 font-semibold">
-                  {String(active.syntheticMediaDisclosure.youtubeContainsSyntheticMedia)}
-                </div>
-              </div>
-              <div className="rounded bg-studio-bg p-2 border border-studio-border">
-                <div className="text-slate-400">IG AI Flag</div>
-                <div className="text-slate-100 font-semibold">
-                  {String(active.syntheticMediaDisclosure.instagramIsAiGenerated)}
-                </div>
-              </div>
-              <div className="rounded bg-studio-bg p-2 border border-studio-border">
-                <div className="text-slate-400">C2PA Intact</div>
-                <div className="text-emerald-300 font-semibold">
-                  {active.syntheticMediaDisclosure.c2paMetadataPreserved ? "YES" : "NO"}
-                </div>
-              </div>
-            </div>
-            <p className="text-xs text-slate-300">
-              {active.syntheticMediaDisclosure.rationale}
-            </p>
-          </div>
-
-          {/* Two-Step Single-Use Ticket Controls */}
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-amber-200">
-                Step 1 · Mint Single-Use Confirmation Ticket
-              </span>
-              <span className="font-mono text-[11px] text-slate-300">
-                TTL: 60s
+              <span className="font-mono text-[11px] text-zinc-400">
+                Ticket TTL 60s
               </span>
             </div>
 
@@ -449,51 +489,48 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
                 disabled={isBusy}
                 data-testid="btn-approve-draft"
                 onClick={() => handleStepOneArmTicket("approve_draft")}
-                className="rounded-md border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                Approve Draft
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Approve Draft</span>
               </button>
               <button
                 type="button"
                 disabled={isBusy}
                 data-testid="btn-approve-scheduled"
                 onClick={() => handleStepOneArmTicket("approve_scheduled")}
-                className="rounded-md border border-cyan-400/50 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-2.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
-                Approve Scheduled
+                <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Approve Scheduled</span>
               </button>
               <button
                 type="button"
                 disabled={isBusy}
                 data-testid="btn-reject"
                 onClick={() => handleStepOneArmTicket("reject")}
-                className="rounded-md border border-rose-400/50 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
               >
-                Reject
+                <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Reject</span>
               </button>
             </div>
 
             {armedTicket && (
               <div
                 data-testid="step-two-confirmation-box"
-                className="mt-3 rounded-md border border-amber-400/60 bg-studio-bg p-3.5 space-y-2.5"
+                className="rounded-xl border border-amber-400/45 bg-studio-bg p-4 space-y-3"
               >
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-amber-300">
-                    Step 2 · Confirm Single-Use Ticket Execution
+                    Step 2 · Confirm Ticket
                   </span>
-                  <span className="font-mono text-[11px] text-slate-400">
+                  <span className="font-mono text-[11px] text-zinc-400">
                     {armedTicket.ticketId}
                   </span>
                 </div>
-                <p className="text-xs text-slate-200">
-                  Action:{" "}
-                  <strong className="text-amber-200">
-                    {ACTION_LABELS[armedTicket.action]}
-                  </strong>
-                </p>
-                <p className="font-mono text-[11px] text-slate-400 break-all">
-                  Bound SHA-256: {armedTicket.artifactSha256}
+                <p className="text-xs text-zinc-200">
+                  {ACTION_LABELS[armedTicket.action]}
                 </p>
                 <div className="flex items-center gap-2 pt-1">
                   <button
@@ -501,15 +538,15 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
                     disabled={isBusy}
                     data-testid="btn-confirm-ticket"
                     onClick={handleStepTwoRedeemTicket}
-                    className="flex-1 rounded-md bg-amber-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                    className="flex-1 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                   >
-                    Confirm &amp; Execute Single-Use Ticket
+                    Confirm &amp; Execute
                   </button>
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => setArmedTicket(null)}
-                    className="rounded-md border border-studio-border bg-studio-elevated px-3 py-2 text-xs text-slate-200 hover:bg-slate-800"
+                    className="rounded-lg border border-white/[0.1] bg-studio-elevated px-3 py-2 text-xs text-zinc-300 hover:bg-studio-hover"
                   >
                     Cancel
                   </button>
@@ -520,12 +557,14 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
             {receipt && (
               <div
                 data-testid="ticket-receipt-banner"
-                className="rounded-md border border-emerald-400/50 bg-emerald-500/10 p-3 font-mono text-xs text-emerald-200 space-y-1"
+                className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 p-3 text-xs text-emerald-200 space-y-1"
               >
-                <div>OUTBOX RECEIPT COMMITTED: {receipt.receiptId}</div>
-                <div>
-                  Ticket {receipt.ticketId} marked CONSUMED · Stage:{" "}
-                  {receipt.newStage}
+                <div className="font-semibold flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Committed: {receipt.receiptId}</span>
+                </div>
+                <div className="font-mono text-[11px] text-emerald-300/90">
+                  Ticket {receipt.ticketId} consumed · Stage: {STAGE_LABELS[receipt.newStage]}
                 </div>
               </div>
             )}
@@ -533,57 +572,139 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
             {statusMessage && (
               <div
                 role="alert"
-                className="rounded-md border border-rose-400/50 bg-rose-500/10 p-2.5 text-xs text-rose-200"
+                className="rounded-xl border border-rose-400/40 bg-rose-500/10 p-3 text-xs text-rose-200 flex items-start gap-2"
               >
-                {statusMessage}
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{statusMessage}</span>
               </div>
             )}
+          </div>
+
+          {/* SHA-256 Seal */}
+          <div className="studio-subcard p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
+                <Fingerprint className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <span>MP4 SHA-256 Seal</span>
+              </span>
+              <button
+                type="button"
+                onClick={handleCopySha}
+                className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-100 transition-colors"
+              >
+                {copiedSha ? (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                    <span className="text-emerald-300">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" aria-hidden="true" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <p
+              data-testid="artifact-sha256"
+              className="break-all font-mono text-[11px] text-zinc-400 leading-relaxed"
+            >
+              {active.artifactSha256}
+            </p>
+          </div>
+
+          {/* Synthetic Media Disclosure */}
+          <div className="studio-subcard p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                <Sparkles className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                <span>AI Disclosure</span>
+              </span>
+              <span
+                data-testid="synthetic-disclosure-badge"
+                className={
+                  active.syntheticMediaDisclosure.containsRealisticSyntheticMedia
+                    ? "rounded-full bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 text-[11px] font-medium text-amber-300"
+                    : "rounded-full bg-emerald-500/15 border border-emerald-400/25 px-2 py-0.5 text-[11px] font-medium text-emerald-300"
+                }
+              >
+                {active.syntheticMediaDisclosure.containsRealisticSyntheticMedia
+                  ? "Disclosure Required"
+                  : "Stylized / Diagram"}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+              <div className="rounded-lg bg-studio-bg py-2 px-1 border border-white/[0.05]">
+                <span className="text-zinc-400 block">YouTube</span>
+                <span className="font-mono text-zinc-100 font-medium">
+                  {active.syntheticMediaDisclosure.youtubeContainsSyntheticMedia ? "Flagged" : "Clear"}
+                </span>
+              </div>
+              <div className="rounded-lg bg-studio-bg py-2 px-1 border border-white/[0.05]">
+                <span className="text-zinc-400 block">Instagram</span>
+                <span className="font-mono text-zinc-100 font-medium">
+                  {active.syntheticMediaDisclosure.instagramIsAiGenerated ? "Flagged" : "Clear"}
+                </span>
+              </div>
+              <div className="rounded-lg bg-studio-bg py-2 px-1 border border-white/[0.05]">
+                <span className="text-zinc-400 block">C2PA</span>
+                <span className="font-mono text-emerald-300 font-medium">
+                  {active.syntheticMediaDisclosure.c2paMetadataPreserved ? "Intact" : "Missing"}
+                </span>
+              </div>
+            </div>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              {active.syntheticMediaDisclosure.rationale}
+            </p>
           </div>
         </section>
       </div>
 
-      {/* 5-Layer QA Report Breakdown */}
-      <section
-        aria-labelledby="qa-layers-heading"
-        className="rounded-xl border border-studio-border bg-studio-panel p-5"
-      >
-        <h2
-          id="qa-layers-heading"
-          className="text-base font-semibold text-slate-100 mb-1"
-        >
-          5-Layer Automated Technical, Visual &amp; Originality QA Report
-        </h2>
-        <p className="text-xs text-slate-400 mb-4">
-          Every episode must pass all 5 deterministic gates prior to confirmation ticket minting.
-        </p>
+      {/* Automated QA Summary */}
+      <section aria-labelledby="qa-layers-heading" className="studio-card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2
+              id="qa-layers-heading"
+              className="text-sm font-semibold text-zinc-100"
+            >
+              Automated Quality Checks
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Technical, audio loudness, safe-zone, and originality verification
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-400/20 px-2.5 py-1 text-xs font-medium text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {passedQaCount} / {active.qaLayers.length} Passed
+          </span>
+        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {active.qaLayers.map((layer) => (
             <div
               key={layer.gateId}
-              className="rounded-lg border border-studio-border bg-studio-elevated/60 p-3.5 flex flex-col justify-between gap-2"
+              className="studio-subcard p-3.5 flex flex-col justify-between gap-2.5"
             >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="font-mono text-xs text-slate-400">
-                    L{layer.layer} · {layer.gateId}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px] text-zinc-400">
+                    Layer {layer.layer}
                   </span>
-                  <span
-                    className={
-                      layer.passed
-                        ? "rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-300"
-                        : "rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-300"
-                    }
-                  >
-                    {layer.passed ? "PASS" : "FAIL"}
-                  </span>
+                  {layer.passed ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-label="Pass" />
+                  ) : (
+                    <XCircle className="h-4 w-4 text-rose-400" aria-label="Fail" />
+                  )}
                 </div>
-                <h3 className="text-xs font-semibold text-slate-100">
+                <h3 className="text-xs font-semibold text-zinc-100">
                   {layer.title}
                 </h3>
-                <p className="mt-1 text-xs text-slate-300">{layer.summary}</p>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  {layer.summary}
+                </p>
               </div>
-              <p className="border-t border-studio-border pt-2 font-mono text-[11px] text-cyan-200">
+              <p className="border-t border-white/[0.06] pt-2 font-mono text-[11px] text-zinc-300">
                 {layer.metrics}
               </p>
             </div>
@@ -591,61 +712,56 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
         </div>
       </section>
 
-      {/* VSEC-39 Commercial License & Attribution Ledger */}
-      <section
-        aria-labelledby="license-ledger-heading"
-        className="rounded-xl border border-studio-border bg-studio-panel p-5"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
-          <div>
-            <h2
-              id="license-ledger-heading"
-              className="text-base font-semibold text-slate-100"
-            >
-              VSEC-39 Commercial License &amp; Content-ID Attribution Ledger
-            </h2>
-            <p className="text-xs text-slate-400">
-              Permanently blocks CC-BY-NC weights (OmniVoice, F5-TTS, MusicGen, FLUX.1-dev), Pixabay Audio, and viral CC BY-SA assets.
-            </p>
+      {/* Commercial License Ledger */}
+      <section aria-labelledby="license-ledger-heading" className="studio-card overflow-hidden">
+        <div className="px-6 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FileCheck2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+            <div>
+              <h2
+                id="license-ledger-heading"
+                className="text-sm font-semibold text-zinc-100"
+              >
+                VSEC-39 Commercial License &amp; Attribution Ledger
+              </h2>
+              <p className="text-xs text-zinc-400">
+                100% cleared commercial assets · Zero Content ID claims
+              </p>
+            </div>
           </div>
-          <span className="rounded border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs text-emerald-200">
-            100% Commercial &amp; Claim-Free Cleared
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-400/20 px-2.5 py-1 text-xs font-medium text-emerald-300">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Monetization Safe
           </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-studio-border font-mono text-slate-400">
-                <th className="py-2.5 pr-4">Asset ID</th>
-                <th className="py-2.5 pr-4">Role</th>
-                <th className="py-2.5 pr-4">Engine / Source</th>
-                <th className="py-2.5 pr-4">License</th>
-                <th className="py-2.5 pr-4">ShareAlike</th>
-                <th className="py-2.5 pr-4">SHA-256</th>
-                <th className="py-2.5">Required Attribution</th>
+              <tr className="border-b border-white/[0.06] text-zinc-400 bg-white/[0.015]">
+                <th className="py-3 pl-6 pr-4 font-medium">Role</th>
+                <th className="py-3 pr-4 font-medium">Engine / Source</th>
+                <th className="py-3 pr-4 font-medium">License</th>
+                <th className="py-3 pr-4 font-medium">SHA-256</th>
+                <th className="py-3 pr-6 font-medium">Attribution</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-studio-border/60 text-slate-200">
+            <tbody className="divide-y divide-white/[0.05] text-zinc-200">
               {active.licenseLedger.map((row) => (
-                <tr key={row.assetId}>
-                  <td className="py-2.5 pr-4 font-mono text-amber-200">
-                    {row.assetId}
-                  </td>
-                  <td className="py-2.5 pr-4 uppercase font-mono text-[11px] text-slate-300">
+                <tr key={row.assetId} className="hover:bg-white/[0.02] transition-colors">
+                  <td className="py-3 pl-6 pr-4 capitalize font-medium text-zinc-100">
                     {row.role}
                   </td>
-                  <td className="py-2.5 pr-4">{row.sourceOrModel}</td>
-                  <td className="py-2.5 pr-4 font-mono text-emerald-300">
-                    {row.licenseCode}
+                  <td className="py-3 pr-4 text-zinc-300">{row.sourceOrModel}</td>
+                  <td className="py-3 pr-4">
+                    <span className="rounded-md bg-emerald-500/10 border border-emerald-400/20 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
+                      {row.licenseCode}
+                    </span>
                   </td>
-                  <td className="py-2.5 pr-4 font-mono text-slate-300">
-                    false
-                  </td>
-                  <td className="py-2.5 pr-4 font-mono text-slate-400">
+                  <td className="py-3 pr-4 font-mono text-[11px] text-zinc-400">
                     {row.sha256Prefix}…
                   </td>
-                  <td className="py-2.5 font-mono text-[11px] text-slate-300">
+                  <td className="py-3 pr-6 text-zinc-400">
                     {row.attributionLine ?? "None required"}
                   </td>
                 </tr>
