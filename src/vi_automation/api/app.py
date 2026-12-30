@@ -149,6 +149,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
             )
 
     @app.get("/health")
+    @app.get("/healthz")
     async def health() -> dict[str, object]:
         return {
             "status": "ok",

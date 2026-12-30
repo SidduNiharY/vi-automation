@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import os
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from vi_automation.db.models import Base
+from vi_automation.db.session import build_database_url_from_env
 
 config = context.config
 
@@ -19,7 +19,7 @@ target_metadata = Base.metadata
 
 
 def _get_database_url() -> str:
-    env_url = os.environ.get("VI_DATABASE_URL")
+    env_url = build_database_url_from_env()
     if env_url:
         return env_url
     url = config.get_main_option("sqlalchemy.url")

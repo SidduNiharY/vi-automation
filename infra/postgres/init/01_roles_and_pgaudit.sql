@@ -36,6 +36,7 @@ REVOKE ALL ON SCHEMA vi FROM PUBLIC;
 GRANT CONNECT ON DATABASE vi_automation TO vi_migrator, vi_app, vi_publisher, vi_bot, vi_ro;
 GRANT USAGE, CREATE ON SCHEMA vi TO vi_migrator;
 GRANT USAGE ON SCHEMA vi TO vi_app, vi_publisher, vi_bot, vi_ro;
+ALTER DATABASE vi_automation SET search_path TO vi, public;
 
 -- Default privileges for tables/sequences created by vi_migrator during Alembic upgrades.
 -- Note: vi_publisher and vi_bot receive explicit table-level grants ONLY on their narrow

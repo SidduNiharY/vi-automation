@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -14,6 +17,56 @@ from vi_automation.db.models import Base
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+_ROLE_SECRET_MAP: dict[str, str] = {
+    "postgres": "pg_super_pw",
+    "vi_migrator": "pg_migrator_pw",
+    "vi_app": "pg_app_pw",
+    "vi_publisher": "pg_pub_pw",
+    "vi_bot": "pg_bot_pw",
+    "vi_ro": "pg_ro_pw",
+}
+
+
+def read_docker_secret(secret_name: str, secrets_dir: str | Path | None = None) -> str | None:
+    """Read a single-line Docker secret enforcing 0600 permissions and non-symlink safety."""
+    base = Path(secrets_dir or os.environ.get("VI_SECRETS_DIR", "/run/secrets"))
+    path = base / secret_name
+    try:
+        if not path.exists() or path.is_symlink() or not path.is_file():
+            return None
+        st = path.stat()
+        if (st.st_mode & 0o077) != 0:
+            return None
+        val = path.read_text(encoding="utf-8").strip()
+        return val or None
+    except OSError:
+        return None
+
+
+def build_database_url_from_env(*, driver: str = "postgresql+psycopg") -> str | None:
+    """Build a SQLAlchemy database URL from VI_DATABASE_URL or VI_DB_* + Docker secrets."""
+    explicit = os.environ.get("VI_DATABASE_URL", "").strip()
+    if explicit:
+        return explicit
+
+    host = os.environ.get("VI_DB_HOST", "").strip()
+    if not host:
+        return None
+    db_name = os.environ.get("VI_DB_NAME", "vi_automation").strip()
+    user = os.environ.get("VI_DB_USER", "vi_app").strip()
+    port = int(os.environ.get("VI_DB_PORT", "5432"))
+    secret_name = _ROLE_SECRET_MAP.get(user, "pg_app_pw")
+    password = os.environ.get("VI_DB_PASSWORD", "").strip() or read_docker_secret(secret_name)
+    url = URL.create(
+        drivername=driver,
+        username=user,
+        password=password,
+        host=host,
+        port=port,
+        database=db_name,
+    )
+    return url.render_as_string(hide_password=False)
 
 
 def _enable_sqlite_foreign_keys(dbapi_connection: Any, _connection_record: Any) -> None:

@@ -45,7 +45,7 @@
   items: [python, uvicorn]
 
 - list: vi_web_programs
-  items: [node]
+  items: [node, "next-server (v"]
 
 - list: vi_preview_programs
   items: [node]
