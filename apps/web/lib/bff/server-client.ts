@@ -11,10 +11,13 @@ import {
   type LicenseLedgerRow,
   type OAuthTokenCountdown,
   type PipelineStage,
+  type ProductionMode,
   type QaLayerCheck,
   type ReviewCandidate,
   type SecurityControlStatus,
   type SquidAclSummary,
+  type StudioStyleId,
+  type ViralCriticBreakdown,
 } from "@/lib/bff/studio-data";
 import { VERIFIED_OWNER_HEADER } from "@/lib/security/constants";
 import type { SecurityEnv } from "@/lib/security/guard";
@@ -29,6 +32,8 @@ export interface MediaAvailability {
 
 export interface LiveEpisode extends ReviewCandidate {
   createdAtIso?: string;
+  studioStyle?: StudioStyleId | null;
+  viralCriticScore?: number | null;
   mediaAvailability: MediaAvailability;
 }
 
@@ -77,6 +82,7 @@ export interface LiveModelItem {
   license: string;
   sizeGb: number;
   vramFit: string;
+  storageTier: "internal_nvme" | "external_ssd";
   installed: boolean;
   status: "installed" | "not_installed" | "available_in_ollama";
   detail: string;
@@ -145,76 +151,108 @@ const VALID_SOURCE_KINDS = new Set<ConceptSourceKind>([
 
 const DEFAULT_FALLBACK_MODELS: LiveModelItem[] = [
   {
-    id: "qwen3.5:4b",
-    displayName: "Qwen 3.5 4B (Story Writer)",
-    role: "Story Director, Hooks & Script",
+    id: "qwen3.5:9b",
+    displayName: "Qwen 3.5 (9B)",
+    role: "5-Pass Story Showrunner & Hook Writer",
     backend: "ollama",
     license: "Apache-2.0",
-    sizeGb: 3.3,
-    vramFit: "Fits 100% in 6 GB VRAM",
+    sizeGb: 5.5,
+    vramFit: "Fits RTX 3060 6 GB",
+    storageTier: "internal_nvme",
     installed: false,
     status: "not_installed",
-    detail: "Runs locally via jarvis Ollama bridge",
+    detail: "Primary writers' room model on jarvis Ollama",
   },
   {
-    id: "gemma4:e2b-it-qat",
-    displayName: "Gemma 4 E2B (Visual QA)",
-    role: "Visual Quality Check",
+    id: "gemma4:e4b",
+    displayName: "Gemma 4 (E4B)",
+    role: "Viral Critic & Visual Quality Judge",
     backend: "ollama",
     license: "Apache-2.0",
-    sizeGb: 4.3,
-    vramFit: "Fits 100% in 6 GB VRAM",
+    sizeGb: 5.3,
+    vramFit: "Fits RTX 3060 6 GB",
+    storageTier: "internal_nvme",
     installed: false,
     status: "not_installed",
-    detail: "Checks captions and scene framing locally",
-  },
-  {
-    id: "bge-m3:latest",
-    displayName: "BGE-M3 (Topic Memory)",
-    role: "Duplicate Guard & Asset Cache",
-    backend: "ollama",
-    license: "MIT",
-    sizeGb: 1.2,
-    vramFit: "Fits 100% in 6 GB VRAM",
-    installed: false,
-    status: "not_installed",
-    detail: "Keeps every episode fresh and distinct",
+    detail: "Cross-family script grader and visual frame inspector",
   },
   {
     id: "kokoro-82m-v1.0-onnx",
-    displayName: "Kokoro 82M (Studio Voices)",
-    role: "Multi-Speaker Narration",
+    displayName: "Kokoro-82M ONNX",
+    role: "Expressive Multi-Speaker Studio Voices",
     backend: "onnx",
     license: "Apache-2.0",
     sizeGb: 0.35,
     vramFit: "Fast on CPU or GPU",
+    storageTier: "internal_nvme",
     installed: false,
     status: "not_installed",
-    detail: "Pull with vi-model-pull for multi-voice narration",
-  },
-  {
-    id: "faster-whisper-small-en",
-    displayName: "Faster-Whisper Small (Captions)",
-    role: "Word-Level Caption Timing",
-    backend: "ctranslate2",
-    license: "MIT",
-    sizeGb: 0.49,
-    vramFit: "Fits (< 1 GB VRAM)",
-    installed: false,
-    status: "not_installed",
-    detail: "Aligns spoken words to exact frames",
+    detail: "Instant natural narration with zero robotic TTS",
   },
   {
     id: "depth-anything-v2-small-onnx",
-    displayName: "Depth Anything V2 Small (2.5D)",
-    role: "2.5D Scene Depth Maps",
+    displayName: "Depth Anything V2 Small",
+    role: "2.5D Volumetric Scene Depth Maps",
     backend: "onnx",
     license: "Apache-2.0",
     sizeGb: 0.1,
     vramFit: "Fits (< 0.5 GB VRAM)",
+    storageTier: "internal_nvme",
     installed: false,
     status: "not_installed",
-    detail: "Adds gentle depth parallax to illustrations",
+    detail: "Adds camera depth parallax to illustrated scenes",
+  },
+  {
+    id: "z-image-turbo-q4-k-m",
+    displayName: "Z-Image-Turbo",
+    role: "Local Cinema Keyframe Illustration",
+    backend: "gguf",
+    license: "Apache-2.0",
+    sizeGb: 4.2,
+    vramFit: "Fits Q4_K_M on 6 GB",
+    storageTier: "internal_nvme",
+    installed: false,
+    status: "not_installed",
+    detail: "Paints crisp bespoke frames locally at $0",
+  },
+  {
+    id: "chatterbox-turbo",
+    displayName: "Chatterbox",
+    role: "Dramatic Expressive Voice Acting",
+    backend: "local",
+    license: "MIT",
+    sizeGb: 1.5,
+    vramFit: "Fits (~2.2 GB VRAM)",
+    storageTier: "external_ssd",
+    installed: false,
+    status: "not_installed",
+    detail: "Optional external SSD tier dramatic storytelling voice",
+  },
+  {
+    id: "ace-step-1.5-turbo",
+    displayName: "ACE-Step 1.5",
+    role: "Bespoke Claim-Free Musical Score",
+    backend: "local",
+    license: "MIT",
+    sizeGb: 3.0,
+    vramFit: "Fits (~3.6 GB VRAM)",
+    storageTier: "external_ssd",
+    installed: false,
+    status: "not_installed",
+    detail: "Optional external SSD tier custom music composer",
+  },
+  {
+    id: "wan2.2-ti2v-5b-q4",
+    displayName: "Wan 2.2 (5B)",
+    role: "Selective Local Hero Motion Shots",
+    backend: "gguf",
+    license: "Apache-2.0",
+    sizeGb: 7.0,
+    vramFit: "External SSD + BlockSwap",
+    storageTier: "external_ssd",
+    installed: false,
+    status: "not_installed",
+    detail: "Optional external SSD tier for 1–2 atmospheric motion shots",
   },
 ];
 
@@ -583,7 +621,56 @@ function normalizeEpisode(raw: unknown): LiveEpisode | null {
       "Next safe publishing slot",
     ),
     createdAtIso: asString(obj.created_at ?? obj.createdAtIso, ""),
+    studioStyle: normalizeStudioStyle(obj.studio_style ?? obj.studioStyle),
+    viralCriticScore:
+      typeof (obj.viral_critic_score ?? obj.viralCriticScore) === "number"
+        ? Number(obj.viral_critic_score ?? obj.viralCriticScore)
+        : null,
     mediaAvailability,
+  };
+}
+
+const VALID_STUDIO_STYLES = new Set<StudioStyleId>([
+  "auto_mix",
+  "zack_3d",
+  "fern_mystery",
+  "kurzgesagt_visual",
+  "cinematic_thriller",
+]);
+
+function normalizeStudioStyle(raw: unknown): StudioStyleId | null {
+  const str = asString(raw);
+  return VALID_STUDIO_STYLES.has(str as StudioStyleId)
+    ? (str as StudioStyleId)
+    : null;
+}
+
+function normalizeProductionMode(raw: unknown): ProductionMode | undefined {
+  const str = asString(raw);
+  if (str === "preview_first" || str === "full_autopilot") {
+    return str;
+  }
+  return undefined;
+}
+
+function normalizeViralCriticReport(raw: unknown): ViralCriticBreakdown | null {
+  const rec = asRecord(raw);
+  if (Object.keys(rec).length === 0) return null;
+  const totalScore = asNumber(rec.total_score ?? rec.totalScore, -1);
+  if (totalScore < 0) return null;
+  return {
+    totalScore,
+    passed: asBoolean(rec.passed, totalScore >= 82),
+    hookShock: asNumber(rec.hook_shock ?? rec.hookShock, 0),
+    causalTension: asNumber(rec.causal_tension ?? rec.causalTension, 0),
+    visualDensity: asNumber(rec.visual_density ?? rec.visualDensity, 0),
+    audioSfxCraft: asNumber(rec.audio_sfx_craft ?? rec.audioSfxCraft, 0),
+    payoffLoop: asNumber(rec.payoff_loop ?? rec.payoffLoop, 0),
+    hasSlideshowViolation: asBoolean(
+      rec.has_slideshow_violation ?? rec.hasSlideshowViolation,
+      false,
+    ),
+    summary: asString(rec.summary, ""),
   };
 }
 
@@ -597,6 +684,7 @@ function normalizeJob(raw: unknown): GenerationJobSummary | null {
   const validStatuses = new Set<GenerationJobSummary["status"]>([
     "queued",
     "awaiting_hook_pick",
+    "awaiting_cinema_approval",
     "running",
     "review_ready",
     "failed",
@@ -605,6 +693,17 @@ function normalizeJob(raw: unknown): GenerationJobSummary | null {
   const status = (validStatuses.has(rawStatus as GenerationJobSummary["status"])
     ? rawStatus
     : "queued") as GenerationJobSummary["status"];
+
+  const recipeObj = asRecord(obj.recipe ?? obj.recipe_json);
+  const report = normalizeViralCriticReport(
+    obj.viral_critic_report ??
+      obj.viralCriticReport ??
+      recipeObj.viral_critic_report,
+  );
+  const rawScore =
+    obj.viral_critic_score ??
+    obj.viralCriticScore ??
+    recipeObj.viral_critic_score;
 
   return {
     jobId,
@@ -633,6 +732,21 @@ function normalizeJob(raw: unknown): GenerationJobSummary | null {
       obj.created_at ?? obj.createdAtIso,
       new Date().toISOString(),
     ),
+    studioStyle:
+      normalizeStudioStyle(
+        obj.studio_style ?? obj.studioStyle ?? recipeObj.studio_style,
+      ) ?? undefined,
+    productionMode: normalizeProductionMode(
+      obj.production_mode ?? obj.productionMode ?? recipeObj.production_mode,
+    ),
+    viralCriticScore:
+      typeof rawScore === "number"
+        ? rawScore
+        : report
+          ? report.totalScore
+          : null,
+    viralCriticReport: report,
+    previewReady: asBoolean(obj.preview_ready ?? obj.previewReady, false),
   };
 }
 
@@ -922,8 +1036,23 @@ export async function fetchLiveModels(
         rawStatus === "installed" || rawStatus === "available_in_ollama"
           ? rawStatus
           : "not_installed";
+      const rawTier = asString(
+        rec.storage_tier ?? rec.storageTier,
+        "internal_nvme",
+      );
+      const idStr = asString(rec.id, `model-${idx + 1}`);
+      const inferredExternal =
+        idStr.includes("chatterbox") ||
+        idStr.includes("ace-step") ||
+        idStr.includes("wan2.2");
+      const storageTier: LiveModelItem["storageTier"] =
+        rawTier === "external_ssd" || (rawTier !== "internal_nvme" && inferredExternal)
+          ? "external_ssd"
+          : inferredExternal && !rec.storage_tier && !rec.storageTier
+            ? "external_ssd"
+            : "internal_nvme";
       return {
-        id: asString(rec.id, `model-${idx + 1}`),
+        id: idStr,
         displayName: asString(
           rec.display_name ?? rec.displayName,
           asString(rec.id, `Model ${idx + 1}`),
@@ -933,6 +1062,7 @@ export async function fetchLiveModels(
         license: asString(rec.license, "Apache-2.0"),
         sizeGb: asNumber(rec.size_gb ?? rec.sizeGb, 0),
         vramFit: asString(rec.vram_fit ?? rec.vramFit, "Fits RTX 3060 6 GB"),
+        storageTier,
         installed: asBoolean(
           rec.installed,
           status === "installed" || status === "available_in_ollama",

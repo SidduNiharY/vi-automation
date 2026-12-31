@@ -35,6 +35,14 @@ PIPELINE_STAGES: tuple[str, ...] = (
     "script_compile",
     "voice_align",
     "art_depth",
+    "blender_3d",
+    "music",
+    "render_60fps",
+    "qa_vlm",
+)
+RESUME_CINEMA_STAGES: tuple[str, ...] = (
+    "art_depth",
+    "blender_3d",
     "music",
     "render_60fps",
     "qa_vlm",
@@ -73,9 +81,17 @@ def claim_next_generation_job(
 
     recipe = job.recipe_json or {}
     mode = str(recipe.get("mode", "generate"))
+    resuming_cinema = bool(recipe.get("cinema_approved", False)) and (
+        job.current_stage == "render_cinema"
+    )
     job.status = "running"
     job.started_at = current
-    job.current_stage = "hook_preview" if mode == "preview_hooks" else PIPELINE_STAGES[0]
+    if mode == "preview_hooks":
+        job.current_stage = "hook_preview"
+    elif resuming_cinema:
+        job.current_stage = RESUME_CINEMA_STAGES[0]
+    else:
+        job.current_stage = PIPELINE_STAGES[0]
     job.error_detail = None
     session.flush()
     session.commit()
@@ -183,7 +199,14 @@ def process_generation_job(
             session.flush()
             session.commit()
 
-        for stage in PIPELINE_STAGES:
+        stages_to_run = (
+            RESUME_CINEMA_STAGES
+            if bool(recipe.get("cinema_approved", False))
+            and job.current_stage in {"render_cinema", RESUME_CINEMA_STAGES[0]}
+            else PIPELINE_STAGES
+        )
+
+        for stage in stages_to_run:
             job.current_stage = stage
             _upsert_stage_checkpoint(
                 session,
@@ -203,6 +226,15 @@ def process_generation_job(
                 now=current,
             )
             session.commit()
+
+            # Mode A (`preview_first`): pause cleanly after Stage 2 for storyboard + voice review
+            if stage == "voice_align" and bool(stage_out.get("pause_for_cinema_approval", False)):
+                job.status = "awaiting_cinema_approval"
+                job.current_stage = "storyboard_preview"
+                job.error_detail = None
+                session.flush()
+                session.commit()
+                return job
 
         job.status = "review_ready"
         job.current_stage = "review_ready"

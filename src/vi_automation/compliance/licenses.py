@@ -39,7 +39,6 @@ APPROVED_LICENSE_CODES: frozenset[str] = frozenset(
         "OPENRAIL++-M",
         "STABILITY-COMMUNITY",
         "LTX-2-COMMUNITY",
-        "SKYWORK-COMMUNITY",
         "GEMMA-TERMS",
         "COMMERCIAL-API",
         "OFL-1.1",
@@ -81,6 +80,12 @@ BANNED_MODEL_PATTERNS: tuple[str, ...] = (
     "tripo3d-free",
     "liveportrait-insightface",
     "invideo",
+    # Phase 12 (U38) newly discovered VSEC-39 non-commercial / restricted weights
+    "flux-2-klein-9b",
+    "flux2-klein-9b",
+    "cogvideox-5b",
+    "skyreels-v2",
+    "qwen-image-2-1",
 )
 
 # Normalized substrings for banned data/media sources.
@@ -103,7 +108,17 @@ BANNED_SOURCE_PATTERNS: tuple[str, ...] = (
     "tripo-free",
     "tripo3d-free",
     "invideo",
+    "freesound-api",
+    "freesound-org-apiv2",
 )
+
+# Content-ID-registered CC-BY audio libraries blocked on >58s Shorts/Reels (U38).
+CONTENT_ID_CCBY_AUDIO_PATTERNS: tuple[str, ...] = (
+    "incompetech",
+    "kevin-macleod",
+)
+
+SHORTS_CONTENT_ID_THRESHOLD_S = 58.0
 
 BANNED_LICENSE_SUBSTRINGS: tuple[str, ...] = (
     "cc-by-nc",
@@ -226,5 +241,20 @@ def validate_story_spec_compliance(spec: StorySpec) -> list[str]:
             raise BannedLicenseError(
                 f"VSEC-39 blocked audio {asset.asset_id!r} on >60s Short {spec.episode_id!r}"
             )
+        if (
+            asset.is_audio
+            and not is_long_form
+            and spec.total_duration_s > SHORTS_CONTENT_ID_THRESHOLD_S
+        ):
+            haystack = _norm(
+                f"{asset.source_name} {asset.source_url or ''} {asset.attribution_text or ''}"
+            )
+            for pattern in CONTENT_ID_CCBY_AUDIO_PATTERNS:
+                if pattern in haystack:
+                    raise BannedLicenseError(
+                        f"VSEC-39/U38 blocked Content-ID-registered CC-BY audio "
+                        f"{asset.asset_id!r} (matched {pattern!r}) on >58s Short "
+                        f"{spec.episode_id!r}; use ACE-Step 1.5 (MIT) or FreePD (CC0)"
+                    )
 
     return attributions

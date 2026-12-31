@@ -22,7 +22,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from vi_automation.api.ollama_hooks import (
-    OLLAMA_HOOK_MODEL,
     OllamaTransport,
     build_deterministic_hook_candidates,
     count_allow_cloud_ai_domains,
@@ -68,13 +67,15 @@ _EPISODE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,127}$")
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _SINGLE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
-# Strict U20 media variant allowlist -> (candidate relative filenames, media_type)
+# Strict U20 / U37 media variant allowlist -> (candidate relative filenames, media_type)
 _MEDIA_VARIANT_FILES: dict[str, tuple[tuple[str, ...], str]] = {
     "short_9x16_proxy": (("short_9x16_proxy.mp4", "short_9x16.mp4", "short.mp4"), "video/mp4"),
     "long_16x9_proxy": (("long_16x9_proxy.mp4", "long_16x9.mp4", "long.mp4"), "video/mp4"),
     "short_9x16_master": (("short_9x16_master.mp4", "master_9x16.mp4"), "video/mp4"),
     "review_beats": (("review-beats.jpg", "review_beats.jpg", "review-beats.png"), "image/jpeg"),
     "review_phone": (("review-phone.jpg", "review_phone.jpg", "review-phone.png"), "image/jpeg"),
+    "preview_voice": (("narration.wav", "preview_voice.wav"), "audio/wav"),
+    "storyboard_grid": (("storyboard-preview.jpg", "review-beats.jpg"), "image/jpeg"),
 }
 
 
@@ -418,8 +419,18 @@ class PreviewHooksRequest(BaseModel):
     source_kind: Literal["cluster", "techradar_vault", "lore_bible", "custom_prompt"] = "cluster"
     concept_title: str = Field(min_length=3, max_length=512)
     notes: str = Field(default="", max_length=4000)
-    target_format: Literal["short_9x16", "long_16x9"] = "short_9x16"
+    target_format: Literal["short_9x16", "long_16x9", "mini_film_16x9"] = "short_9x16"
+    studio_style: str | None = Field(default=None, max_length=64)
+    production_mode: Literal["preview_first", "full_autopilot"] | None = None
     recipe: dict[str, Any] = Field(default_factory=dict)
+
+
+class ApproveCinemaRequest(BaseModel):
+    """Mode A owner approval payload transitioning storyboard preview to full cinema render."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    owner_overrides: dict[str, Any] = Field(default_factory=dict)
 
 
 class GenerateJobRequest(BaseModel):
@@ -534,8 +545,36 @@ def _is_gpu_blackout_active(api_state: ApiState) -> bool:
     return is_in_blackout_window()
 
 
-def _serialize_job_row(row: GenerationJob) -> dict[str, Any]:
-    return {
+def _compute_preview_ready(review_out_dir: Path | None, episode_id: str | None) -> bool:
+    if review_out_dir is None or not episode_id:
+        return False
+    avail = _inspect_media_availability(review_out_dir, episode_id)
+    return bool(avail.get("preview_voice") or avail.get("storyboard_grid"))
+
+
+def _enrich_job_payload(
+    job_doc: dict[str, Any], *, review_out_dir: Path | None = None
+) -> dict[str, Any]:
+    recipe = job_doc.get("recipe") if isinstance(job_doc.get("recipe"), dict) else {}
+    studio_style = str(recipe.get("studio_style") or "auto_mix")
+    production_mode = str(recipe.get("production_mode") or "full_autopilot")
+    viral_report = recipe.get("viral_critic_report")
+    viral_score = recipe.get("viral_critic_score")
+    if viral_score is None and isinstance(viral_report, dict):
+        viral_score = viral_report.get("total_score")
+    episode_id = job_doc.get("episode_id")
+    preview_ready = _compute_preview_ready(review_out_dir, str(episode_id) if episode_id else None)
+    enriched = dict(job_doc)
+    enriched["studio_style"] = studio_style
+    enriched["production_mode"] = production_mode
+    enriched["viral_critic_score"] = viral_score
+    enriched["viral_critic_report"] = viral_report if isinstance(viral_report, dict) else None
+    enriched["preview_ready"] = preview_ready
+    return enriched
+
+
+def _serialize_job_row(row: GenerationJob, *, review_out_dir: Path | None = None) -> dict[str, Any]:
+    base: dict[str, Any] = {
         "job_id": row.job_id,
         "episode_id": row.episode_id,
         "channel_profile_id": row.channel_profile_id,
@@ -554,6 +593,7 @@ def _serialize_job_row(row: GenerationJob) -> dict[str, Any]:
         "started_at": row.started_at.isoformat() if row.started_at else None,
         "completed_at": row.completed_at.isoformat() if row.completed_at else None,
     }
+    return _enrich_job_payload(base, review_out_dir=review_out_dir)
 
 
 def _extract_visual_grammars(spec: dict[str, Any]) -> list[str]:
@@ -626,12 +666,20 @@ def _serialize_db_episode(
     else:
         license_ledger = []
 
+    viral_report = spec.get("viral_critic_report")
+    viral_score = spec.get("viral_critic_score")
+    if viral_score is None and isinstance(viral_report, dict):
+        viral_score = viral_report.get("total_score")
+    studio_style = str(spec.get("studio_style") or "auto_mix")
+
     return {
         "episode_id": row.episode_id,
         "title": row.title,
         "channel_profile_id": row.channel_profile_id,
         "stage": row.status,
         "status": row.status,
+        "studio_style": studio_style,
+        "viral_critic_score": viral_score,
         "artifact_sha256": artifact_sha,
         "formats": formats,
         "visual_grammars": _extract_visual_grammars(spec),
@@ -833,7 +881,10 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 recent_job_rows = session.scalars(
                     select(GenerationJob).order_by(GenerationJob.created_at.desc()).limit(10)
                 ).all()
-                recent_jobs = [_serialize_job_row(r) for r in recent_job_rows]
+                recent_jobs = [
+                    _serialize_job_row(r, review_out_dir=api_state.review_out_dir)
+                    for r in recent_job_rows
+                ]
                 active_jobs_count = int(
                     session.scalar(
                         select(func.count(GenerationJob.id)).where(
@@ -847,11 +898,14 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 _serialize_memory_episode(ep, review_out_dir=api_state.review_out_dir)
                 for ep in api_state.episodes.values()
             ]
-            recent_jobs = sorted(
-                api_state.jobs.values(),
-                key=lambda item: str(item.get("created_at", "")),
-                reverse=True,
-            )[:10]
+            recent_jobs = [
+                _enrich_job_payload(job, review_out_dir=api_state.review_out_dir)
+                for job in sorted(
+                    api_state.jobs.values(),
+                    key=lambda item: str(item.get("created_at", "")),
+                    reverse=True,
+                )[:10]
+            ]
             active_jobs_count = sum(
                 1 for job in api_state.jobs.values() if job.get("status") in _ACTIVE_JOB_STATUSES
             )
@@ -1127,6 +1181,12 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
         job_id = f"job_{secrets.token_hex(8)}"
         owner = (x_verified_owner or "owner").strip().lower()
         effective_format = str(payload.recipe.get("target_format") or payload.target_format)
+        effective_style = str(
+            payload.recipe.get("studio_style") or payload.studio_style or "auto_mix"
+        )
+        effective_mode = str(
+            payload.recipe.get("production_mode") or payload.production_mode or "full_autopilot"
+        )
         notes = payload.notes.strip()
 
         can_try_ollama = (
@@ -1140,7 +1200,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 notes=notes,
                 target_format=effective_format,
                 channel_profile_id=payload.channel_profile_id,
-                model=OLLAMA_HOOK_MODEL,
+                studio_style=effective_style,
                 client=api_state.ollama_client,
             )
         else:
@@ -1157,6 +1217,8 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
             **payload.recipe,
             "mode": "preview_hooks",
             "target_format": effective_format,
+            "studio_style": effective_style,
+            "production_mode": effective_mode,
             "hook_source": hook_source,
         }
 
@@ -1180,30 +1242,33 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 )
                 session.add(row)
                 session.commit()
-                result = _serialize_job_row(row)
+                result = _serialize_job_row(row, review_out_dir=api_state.review_out_dir)
                 result["hook_source"] = hook_source
                 return result
 
-        job_doc: dict[str, Any] = {
-            "job_id": job_id,
-            "episode_id": None,
-            "channel_profile_id": payload.channel_profile_id,
-            "source_kind": payload.source_kind,
-            "concept_title": payload.concept_title,
-            "concept_payload": concept_payload,
-            "recipe": recipe_payload,
-            "status": "awaiting_hook_pick",
-            "current_stage": "hook_tournament",
-            "hook_candidates": candidates,
-            "hook_source": hook_source,
-            "selected_hook_idx": None,
-            "owner_overrides": {},
-            "error_detail": None,
-            "created_by": owner,
-            "created_at": now.isoformat(),
-            "started_at": None,
-            "completed_at": None,
-        }
+        job_doc: dict[str, Any] = _enrich_job_payload(
+            {
+                "job_id": job_id,
+                "episode_id": None,
+                "channel_profile_id": payload.channel_profile_id,
+                "source_kind": payload.source_kind,
+                "concept_title": payload.concept_title,
+                "concept_payload": concept_payload,
+                "recipe": recipe_payload,
+                "status": "awaiting_hook_pick",
+                "current_stage": "hook_tournament",
+                "hook_candidates": candidates,
+                "hook_source": hook_source,
+                "selected_hook_idx": None,
+                "owner_overrides": {},
+                "error_detail": None,
+                "created_by": owner,
+                "created_at": now.isoformat(),
+                "started_at": None,
+                "completed_at": None,
+            },
+            review_out_dir=api_state.review_out_dir,
+        )
         api_state.jobs[job_id] = job_doc
         return job_doc
 
@@ -1256,6 +1321,12 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                         }
                     )
 
+        recipe_payload = {
+            "studio_style": "auto_mix",
+            "production_mode": "full_autopilot",
+            **payload.recipe,
+        }
+
         if api_state.session_factory is not None:
             with api_state.session_factory() as session:
                 row = GenerationJob(
@@ -1265,7 +1336,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                     source_kind=payload.source_kind,
                     concept_title=payload.concept_title,
                     concept_payload_json=payload.concept_payload,
-                    recipe_json=payload.recipe,
+                    recipe_json=recipe_payload,
                     status="queued",
                     current_stage="script_compile",
                     hook_candidates_json=candidates,
@@ -1292,28 +1363,31 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                         )
                     )
                 session.commit()
-                return _serialize_job_row(row)
+                return _serialize_job_row(row, review_out_dir=api_state.review_out_dir)
 
         api_state.human_preferences.extend(implicit_prefs)
-        job_doc: dict[str, Any] = {
-            "job_id": job_id,
-            "episode_id": episode_id,
-            "channel_profile_id": payload.channel_profile_id,
-            "source_kind": payload.source_kind,
-            "concept_title": payload.concept_title,
-            "concept_payload": payload.concept_payload,
-            "recipe": payload.recipe,
-            "status": "queued",
-            "current_stage": "script_compile",
-            "hook_candidates": candidates,
-            "selected_hook_idx": payload.selected_hook_idx,
-            "owner_overrides": payload.owner_overrides,
-            "error_detail": None,
-            "created_by": owner,
-            "created_at": now.isoformat(),
-            "started_at": None,
-            "completed_at": None,
-        }
+        job_doc: dict[str, Any] = _enrich_job_payload(
+            {
+                "job_id": job_id,
+                "episode_id": episode_id,
+                "channel_profile_id": payload.channel_profile_id,
+                "source_kind": payload.source_kind,
+                "concept_title": payload.concept_title,
+                "concept_payload": payload.concept_payload,
+                "recipe": recipe_payload,
+                "status": "queued",
+                "current_stage": "script_compile",
+                "hook_candidates": candidates,
+                "selected_hook_idx": payload.selected_hook_idx,
+                "owner_overrides": payload.owner_overrides,
+                "error_detail": None,
+                "created_by": owner,
+                "created_at": now.isoformat(),
+                "started_at": None,
+                "completed_at": None,
+            },
+            review_out_dir=api_state.review_out_dir,
+        )
         api_state.jobs[job_id] = job_doc
         return job_doc
 
@@ -1325,12 +1399,19 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 rows = session.scalars(
                     select(GenerationJob).order_by(GenerationJob.created_at.desc()).limit(50)
                 ).all()
-                return {"jobs": [_serialize_job_row(r) for r in rows]}
-        ordered = sorted(
-            api_state.jobs.values(),
-            key=lambda item: str(item.get("created_at", "")),
-            reverse=True,
-        )
+                return {
+                    "jobs": [
+                        _serialize_job_row(r, review_out_dir=api_state.review_out_dir) for r in rows
+                    ]
+                }
+        ordered = [
+            _enrich_job_payload(job, review_out_dir=api_state.review_out_dir)
+            for job in sorted(
+                api_state.jobs.values(),
+                key=lambda item: str(item.get("created_at", "")),
+                reverse=True,
+            )
+        ]
         return {"jobs": ordered}
 
     @app.get("/v1/jobs/{job_id}", dependencies=[Depends(require_bff_token)])
@@ -1344,7 +1425,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                         status_code=status.HTTP_404_NOT_FOUND,
                         detail=f"GenerationJob not found: {job_id}",
                     )
-                return _serialize_job_row(row)
+                return _serialize_job_row(row, review_out_dir=api_state.review_out_dir)
 
         job_doc = api_state.jobs.get(job_id)
         if job_doc is None:
@@ -1352,7 +1433,76 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"GenerationJob not found: {job_id}",
             )
-        return job_doc
+        return _enrich_job_payload(job_doc, review_out_dir=api_state.review_out_dir)
+
+    @app.post("/v1/jobs/{job_id}/approve-cinema", dependencies=[Depends(require_bff_token)])
+    @app.post("/api/v1/jobs/{job_id}/approve-cinema", dependencies=[Depends(require_bff_token)])
+    async def approve_cinema_render(
+        job_id: str,
+        payload: ApproveCinemaRequest | None = None,
+    ) -> dict[str, object]:
+        """Approve a Mode A storyboard+voice preview to resume full 3D/60fps cinema render (U37)."""
+        overrides = payload.owner_overrides if payload is not None else {}
+        allowed_states = {"awaiting_cinema_approval", "failed"}
+
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                row = session.scalar(select(GenerationJob).where(GenerationJob.job_id == job_id))
+                if row is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail=f"GenerationJob not found: {job_id}",
+                    )
+                if row.status not in allowed_states:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=(
+                            f"Job {job_id} is in status {row.status!r}, expected "
+                            "'awaiting_cinema_approval' or 'failed'."
+                        ),
+                    )
+                updated_recipe = dict(row.recipe_json or {})
+                updated_recipe["cinema_approved"] = True
+                if isinstance(overrides.get("studio_style"), str) and overrides["studio_style"]:
+                    updated_recipe["studio_style"] = overrides["studio_style"]
+                updated_overrides = dict(row.owner_overrides_json or {})
+                updated_overrides.update(overrides)
+                row.recipe_json = updated_recipe
+                row.owner_overrides_json = updated_overrides
+                row.status = "queued"
+                row.current_stage = "render_cinema"
+                row.error_detail = None
+                session.commit()
+                return _serialize_job_row(row, review_out_dir=api_state.review_out_dir)
+
+        job_doc = api_state.jobs.get(job_id)
+        if job_doc is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"GenerationJob not found: {job_id}",
+            )
+        if job_doc.get("status") not in allowed_states:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Job {job_id} is in status {job_doc.get('status')!r}, expected "
+                    "'awaiting_cinema_approval' or 'failed'."
+                ),
+            )
+        updated_recipe = dict(job_doc.get("recipe") or {})
+        updated_recipe["cinema_approved"] = True
+        if isinstance(overrides.get("studio_style"), str) and overrides["studio_style"]:
+            updated_recipe["studio_style"] = overrides["studio_style"]
+        updated_overrides = dict(job_doc.get("owner_overrides") or {})
+        updated_overrides.update(overrides)
+        job_doc["recipe"] = updated_recipe
+        job_doc["owner_overrides"] = updated_overrides
+        job_doc["status"] = "queued"
+        job_doc["current_stage"] = "render_cinema"
+        job_doc["error_detail"] = None
+        enriched = _enrich_job_payload(job_doc, review_out_dir=api_state.review_out_dir)
+        api_state.jobs[job_id] = enriched
+        return enriched
 
     # --- Phase 10A Authenticated RFC 9110 Single-Range 206 Media Streaming (U20) ---
 

@@ -74,10 +74,16 @@ ENV HF_HUB_OFFLINE=1 \
 CMD ["python", "-m", "vi_automation.intake.worker"]
 
 FROM runtime AS worker
+# FFmpeg required for U36 foley_mixer.py multi-bus CC0 Foley, score ducking, and -14 LUFS mastering.
+USER 0
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+USER 1000:1000
 COPY --from=core-build --chown=1000:1000 /app /app
 ENV HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1
-USER 1000:1000
 CMD ["python", "-m", "vi_automation.worker.main"]
 
 FROM runtime AS bot

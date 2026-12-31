@@ -184,9 +184,32 @@ export interface ConceptCard {
   tags: string[];
 }
 
+export type StudioStyleId =
+  | "auto_mix"
+  | "zack_3d"
+  | "fern_mystery"
+  | "kurzgesagt_visual"
+  | "cinematic_thriller";
+
+export type ProductionMode = "preview_first" | "full_autopilot";
+
+export interface ViralCriticBreakdown {
+  totalScore: number;
+  passed: boolean;
+  hookShock: number;
+  causalTension: number;
+  visualDensity: number;
+  audioSfxCraft: number;
+  payoffLoop: number;
+  hasSlideshowViolation?: boolean;
+  summary?: string;
+}
+
 export interface GenerationRecipe {
   channelProfileId: ChannelProfileId;
-  targetFormat: "short_9x16" | "long_16x9" | "long_plus_3_shorts";
+  targetFormat: "short_9x16" | "mini_film_16x9" | "long_16x9" | "long_plus_3_shorts";
+  studioStyle: StudioStyleId;
+  productionMode: ProductionMode;
   styleKit: "cobalt-studio" | "warm-archival" | "amber-cinema" | "neutral-studio";
   voiceCast: "multi_speaker_cast" | "blended_solo_narrator";
   tierMode: "free_local" | "pro_monetized";
@@ -219,6 +242,7 @@ export interface GenerationJobSummary {
   status:
     | "queued"
     | "awaiting_hook_pick"
+    | "awaiting_cinema_approval"
     | "running"
     | "review_ready"
     | "failed"
@@ -226,6 +250,11 @@ export interface GenerationJobSummary {
   currentStage: string;
   selectedHookIdx: number | null;
   createdAtIso: string;
+  studioStyle?: StudioStyleId;
+  productionMode?: ProductionMode;
+  viralCriticScore?: number | null;
+  viralCriticReport?: ViralCriticBreakdown | null;
+  previewReady?: boolean;
 }
 
 export interface ReviewFeedbackPayload {

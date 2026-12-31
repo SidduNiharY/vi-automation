@@ -87,10 +87,7 @@ vi-automation/
 ├── 01_Idea_Monetization_and_Story_Pipeline.md   # Product spec, StorySpec, monetization guardrails
 ├── 02_Architecture_Security_and_Networking.md   # Services, Z0–Z6 zones, Squid, TUF coexistence, VSEC-01..40
 ├── 03_Media_Tier_Matrix_and_Plugins.md          # Tier 1/Tier 2 adapters, VSEC-39 license allow/deny lists
-├── 04_Upgrades_ZeroCost_and_Tier2.md            # U1–U10 $0 upgrades, Higgsfield Tier 2, G1–G6 resilience
-├── 05_Upgrades_Local_SLM_Studio_Quality.md      # U11–U17 TUF-first local SLM quality, multi-voice, 60fps & VRAM plan
-├── 06_Upgrades_Concept_Studio_Harness_and_Self_Improving_RL.md  # U18–U24 Harness, Concept Studio UI, Storage & 3-Layer RL
-├── 07_Upgrades_Creator_UI_Live_Jarvis_Fixes_and_Model_Provisioning.md  # U25–U31 Plain-English Light/Dark UI, Live jarvis Wiring, Model Pull & Playwright E2E
+├── 04_Upgrades_Cinema_Studio_30Min_Viral_Storytelling.md  # Active Phase 12 (U32–U38): Blender 3D, Chatterbox/Kokoro, 9B Writers' Room, Viral Critic & Foley
 ├── AGENTS.md                                    # Coding-agent invariants & MCP/skills allowlists
 ├── compose.yaml · compose.dev.yaml              # 19 hardened `name: vi` services (`10.250.20.0/24`)
 ├── config/profiles/                             # 3 Global English starter channel profiles
@@ -172,6 +169,6 @@ uv run --no-sync python scripts/run_local_slm_short.py \
 - **[`01_Idea_Monetization_and_Story_Pipeline.md`](01_Idea_Monetization_and_Story_Pipeline.md)** — Product strategy, canonical `StorySpec`, and 6 monetization guardrails.
 - **[`02_Architecture_Security_and_Networking.md`](02_Architecture_Security_and_Networking.md)** — Full zero-trust architecture, Squid per-client ACLs, `TechRadarBrain` coexistence contract, and `VSEC-01`–`VSEC-40`.
 - **[`03_Media_Tier_Matrix_and_Plugins.md`](03_Media_Tier_Matrix_and_Plugins.md)** — Dual-tier adapter matrix, commercial license allow/deny lists, and mastering spec.
-- **[`04_Upgrades_ZeroCost_and_Tier2.md`](04_Upgrades_ZeroCost_and_Tier2.md)** — Zero-cost studio upgrades (`U1`–`U10`), Tier 2 cloud pack (incl. Higgsfield), and operational guardrails (`G1`–`G6`).
-- **[`docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md`](docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md)** — Master 8-phase implementation blueprint and decisions ledger (`VD1`–`VD26`).
+- **[`04_Upgrades_Cinema_Studio_30Min_Viral_Storytelling.md`](04_Upgrades_Cinema_Studio_30Min_Viral_Storytelling.md)** — Active Phase 12 Cinema Studio upgrade plan (`U32`–`U38`: Blender 4.2 3D, expressive Chatterbox/Qwen3-TTS/Kokoro voices, `qwen3.5:9b` + `gemma4:e4b` Writers' Room & Viral Critic, 2.5D Depth-Mesh, ACE-Step 1.5 + CC0 Foley).
+- **[`docs/research/05-viral-youtube-storytelling-and-30min-studio-video-models.md`](docs/research/05-viral-youtube-storytelling-and-30min-studio-video-models.md)** — Primary-source research reverse-engineering Zack D. Films, Fern, Kurzgesagt, and LEMMiNO plus 30-minute local model benchmarks.
 - **[`docs/research/`](docs/research/)** — 4 primary-source research reports backing every API, policy, hardware, and license choice.

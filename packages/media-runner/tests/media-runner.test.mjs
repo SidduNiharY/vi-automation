@@ -39,6 +39,10 @@ import {
   runOilMotionProductionGate,
 } from "../src/oil-motion-qa.mjs";
 import {
+  STUDIO_STYLES,
+  buildCinemaBeatSceneHtml,
+} from "../src/cinema-scene-builder.mjs";
+import {
   buildBeatClipArgs,
   buildClipsCompositeArgs,
   buildMasterCompositeArgs,
@@ -346,46 +350,71 @@ test("verifies oil-motion-qa seamless loop seam and alpha-matte edge checks", ()
   assert.ok(gateFail.recommendations.length >= 2);
 });
 
-test("render-worker builds offline safe-zone beat HTML and 60fps CFR FFmpeg composite args", () => {
-  const html = buildOfflineBeatSceneHtml({
+test("render-worker builds zero-slideshow cinema HTML and bounded-thread 60fps FFmpeg args (U35)", () => {
+  // All 4 YouTube studio styles + auto_mix render full-bleed illustrated art with zero CDN URLs
+  for (const style of STUDIO_STYLES) {
+    const html = buildCinemaBeatSceneHtml({
+      beat: {
+        beat_id: "beat-01",
+        act: "hook",
+        speaker_id: "narrator",
+        narration: "Zero external fonts or CDN scripts allowed.",
+        on_screen_caption: "ZERO SLIDESHOW CINEMA",
+        accent_color: "#38bdf8",
+        scene_3d: { primary_prop: "cutaway_chamber" },
+      },
+      job: {
+        episode_id: "ep-20261231-12345678",
+        title: "Offline Cinema Renderer Test",
+        studio_style: style,
+        width: 1080,
+        height: 1920,
+      },
+      beatIndex: 0,
+      totalBeats: 12,
+    });
+    assert.doesNotMatch(html, /https?:\/\//i);
+    assert.match(html, /Liberation Sans/);
+    assert.match(html, /data-safe-zone="shorts"/);
+    assert.match(html, /<svg class="scene-art"/);
+    assert.doesNotMatch(html, /vi-ui-card/);
+  }
+
+  // Real Blender 3D render uses full-bleed image plate + clean subtitle only (zero card chrome)
+  const blenderHtml = buildOfflineBeatSceneHtml({
     beat: {
-      beat_id: "b01",
-      act: "hook",
-      speaker_id: "challenger",
-      narration: "Zero external fonts or CDN scripts allowed.",
-      on_screen_title: "LOCAL STUDIO",
-      visual_cue: "Notification highlight",
-      frame_style: "frame-macos-notification",
-      accent_color: "#38bdf8",
+      beat_id: "beat-02",
+      narration: "Inside the chamber, pressure spikes instantly.",
+      on_screen_caption: "PRESSURE SPIKES INSTANTLY",
     },
     job: {
       episode_id: "ep-20261231-12345678",
-      title: "Offline Renderer Test",
-      channel_profile_id: "tech_ai_explainers",
+      studio_style: "zack_3d",
       width: 1080,
       height: 1920,
     },
-    beatIndex: 0,
-    totalBeats: 6,
+    beatIndex: 1,
+    totalBeats: 12,
+    blenderImageDataUri: "data:image/png;base64,iVBORw0KGgo=",
   });
-  assert.doesNotMatch(html, /https?:\/\//i);
-  assert.match(html, /Liberation Sans/);
-  assert.match(html, /CHALLENGER/);
-  assert.match(html, /data-safe-zone="shorts"/);
+  assert.match(blenderHtml, /data-has-blender="true"/);
+  assert.match(blenderHtml, /<img class="cinema-plate" src="data:image\/png;base64,/);
+  assert.doesNotMatch(blenderHtml, /<svg class="scene-art"/);
 
   const masterCmd = buildMasterCompositeArgs({
     beatPngs: ["/tmp/b0.png", "/tmp/b1.png"],
-    beatDurations: [3.0, 3.2],
-    narrationWavPath: "/tmp/narration.wav",
+    beatDurations: [2.8, 3.0],
+    narrationWavPath: "/tmp/mixed_master.wav",
     masterMp4Path: "/tmp/short_9x16_master.mp4",
     width: 1080,
     height: 1920,
     fps: 60,
+    audioAlreadyMastered: true,
   });
   assert.ok(masterCmd.args.includes("-threads") && masterCmd.args[masterCmd.args.indexOf("-threads") + 1] === "2");
   assert.ok(masterCmd.args.includes("-filter_threads") && masterCmd.args[masterCmd.args.indexOf("-filter_threads") + 1] === "1");
   assert.ok(masterCmd.args.includes("-filter_complex_threads") && masterCmd.args[masterCmd.args.indexOf("-filter_complex_threads") + 1] === "1");
-  // NEVER combine -loop 1 with zoompan=d= (would multiply looped frames by d)
+  // NEVER combine -loop 1 with zoompan=d= and NEVER emit 110 Hz sine hum!
   assert.equal(masterCmd.args.includes("-loop"), false);
   assert.ok(masterCmd.args.includes("-r") && masterCmd.args.includes("60"));
   assert.ok(masterCmd.args.includes("cfr"));
@@ -393,15 +422,14 @@ test("render-worker builds offline safe-zone beat HTML and 60fps CFR FFmpeg comp
   assert.ok(masterCmd.args.includes("-map_metadata"));
   const filterIdx = masterCmd.args.indexOf("-filter_complex");
   assert.match(masterCmd.args[filterIdx + 1], /zoompan=/);
-  assert.match(masterCmd.args[filterIdx + 1], /xfade=/);
-  assert.match(masterCmd.args[filterIdx + 1], /sidechaincompress=/);
-  assert.match(masterCmd.args[filterIdx + 1], /loudnorm=I=-14/);
+  assert.match(masterCmd.args[filterIdx + 1], /xfade=.*duration=0\.18/);
+  assert.doesNotMatch(masterCmd.args[filterIdx + 1], /sine=frequency=110/);
 
   // Sequential bounded-thread beat clip + xfade composite pipeline
   const clipCmd = buildBeatClipArgs({
     beatPngPath: "/tmp/b0.png",
     outputClipPath: "/tmp/clip_0.mp4",
-    durationSec: 3.28,
+    durationSec: 2.98,
     beatIndex: 0,
     width: 1080,
     height: 1920,
@@ -410,14 +438,16 @@ test("render-worker builds offline safe-zone beat HTML and 60fps CFR FFmpeg comp
   assert.equal(clipCmd.args.includes("-loop"), false);
   assert.equal(clipCmd.args[clipCmd.args.indexOf("-threads") + 1], "2");
   assert.equal(clipCmd.args[clipCmd.args.indexOf("-filter_threads") + 1], "1");
-  assert.match(clipCmd.args[clipCmd.args.indexOf("-vf") + 1], /zoompan=.*d=197/);
+  assert.match(clipCmd.args[clipCmd.args.indexOf("-vf") + 1], /zoompan=.*d=179/);
+  assert.match(clipCmd.args[clipCmd.args.indexOf("-vf") + 1], /vignette=/);
 
   const clipsCompositeCmd = buildClipsCompositeArgs({
     clipPaths: ["/tmp/clip_0.mp4", "/tmp/clip_1.mp4"],
-    clipDurations: [3.28, 3.2],
-    narrationWavPath: "/tmp/narration.wav",
+    clipDurations: [2.98, 2.8],
+    narrationWavPath: "/tmp/mixed_master.wav",
     masterMp4Path: "/tmp/short_9x16_master.mp4",
     fps: 60,
+    audioAlreadyMastered: true,
   });
   assert.equal(clipsCompositeCmd.args[clipsCompositeCmd.args.indexOf("-threads") + 1], "2");
   assert.equal(
@@ -425,9 +455,8 @@ test("render-worker builds offline safe-zone beat HTML and 60fps CFR FFmpeg comp
     "1",
   );
   const compFilter = clipsCompositeCmd.args[clipsCompositeCmd.args.indexOf("-filter_complex") + 1];
-  assert.match(compFilter, /xfade=transition=fade:duration=0\.28:offset=3\.000/);
-  assert.match(compFilter, /sidechaincompress=/);
-  assert.match(compFilter, /loudnorm=I=-14/);
+  assert.match(compFilter, /xfade=transition=fade:duration=0\.18:offset=2\.800/);
+  assert.doesNotMatch(compFilter, /sine=frequency=110/);
 
   const proxyCmd = buildReviewProxyArgs({
     masterMp4Path: "/tmp/short_9x16_master.mp4",

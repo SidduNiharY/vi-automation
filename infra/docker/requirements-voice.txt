@@ -1,0 +1,6 @@
+# Phase 12A (U32) pinned Python 3.12 voice synthesis dependencies for vi-voice.
+# All packages pre-approved in infra/policy/approved_deps.yaml (VSEC-30) and VSEC-39 safe.
+kokoro-onnx==0.4.9
+onnxruntime==1.21.1
+soundfile==0.13.1
+numpy==2.2.4

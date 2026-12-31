@@ -1,10 +1,28 @@
-import type { GenerationJobSummary } from "@/lib/bff/studio-data";
+import type { GenerationJobSummary, StudioStyleId } from "@/lib/bff/studio-data";
 
 export interface JobProgressDescriptor {
   headline: string;
   widthClass: string;
   percent: number;
   isActive: boolean;
+}
+
+export const STUDIO_STYLE_LABELS: Record<StudioStyleId, string> = {
+  auto_mix: "Auto-Mix Studio",
+  zack_3d: "Zack D. 3D",
+  fern_mystery: "Moody Mystery",
+  kurzgesagt_visual: "Kurzgesagt Visuals",
+  cinematic_thriller: "Animated Short Film",
+};
+
+export function formatStudioStyleLabel(style?: string | null): string | null {
+  if (!style) return null;
+  if (style in STUDIO_STYLE_LABELS) {
+    return STUDIO_STYLE_LABELS[style as StudioStyleId];
+  }
+  return style
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 export function describeJobProgress(
@@ -18,6 +36,14 @@ export function describeJobProgress(
       isActive: false,
     };
   }
+  if (job.status === "awaiting_cinema_approval") {
+    return {
+      headline: "Preview Ready — Check & Approve",
+      widthClass: "w-[45%]",
+      percent: 45,
+      isActive: false,
+    };
+  }
   if (job.status === "failed") {
     return {
       headline: "Video creation paused — needs attention",
@@ -28,9 +54,12 @@ export function describeJobProgress(
   }
   if (job.status === "queued") {
     return {
-      headline: "Starting on jarvis...",
-      widthClass: "w-[8%]",
-      percent: 8,
+      headline:
+        job.currentStage === "render_cinema"
+          ? "Starting full 3D cinema render on jarvis..."
+          : "Starting on jarvis...",
+      widthClass: job.currentStage === "render_cinema" ? "w-[48%]" : "w-[8%]",
+      percent: job.currentStage === "render_cinema" ? 48 : 8,
       isActive: true,
     };
   }
@@ -38,42 +67,51 @@ export function describeJobProgress(
   switch (job.currentStage) {
     case "script_compile":
       return {
-        headline: "Step 1 of 6: Writing your script...",
+        headline: "Step 1 of 6: Writing your script & Viral Critic check...",
         widthClass: "w-[20%]",
         percent: 20,
         isActive: true,
       };
     case "voice_align":
       return {
-        headline: "Step 2 of 6: Recording voices...",
+        headline: "Step 2 of 6: Recording studio voices...",
         widthClass: "w-[36%]",
         percent: 36,
         isActive: true,
       };
-    case "art_depth":
+    case "storyboard_preview":
       return {
-        headline: "Step 3 of 6: Creating visuals...",
+        headline: "Preview Ready — Check & Approve",
+        widthClass: "w-[45%]",
+        percent: 45,
+        isActive: false,
+      };
+    case "art_depth":
+    case "blender_3d":
+    case "render_cinema":
+      return {
+        headline: "Step 3 of 6: Rendering 3D & illustrated scenes...",
         widthClass: "w-[52%]",
         percent: 52,
         isActive: true,
       };
     case "music":
       return {
-        headline: "Step 4 of 6: Adding music...",
+        headline: "Step 4 of 6: Mixing music & action sound effects...",
         widthClass: "w-[68%]",
         percent: 68,
         isActive: true,
       };
     case "render_60fps":
       return {
-        headline: "Step 5 of 6: Rendering 60fps video (~60–90s)...",
+        headline: "Step 5 of 6: Rendering 60fps cinema video...",
         widthClass: "w-[84%]",
         percent: 84,
         isActive: true,
       };
     case "qa_vlm":
       return {
-        headline: "Step 6 of 6: Final quality check...",
+        headline: "Step 6 of 6: Final visual quality check...",
         widthClass: "w-[95%]",
         percent: 95,
         isActive: true,

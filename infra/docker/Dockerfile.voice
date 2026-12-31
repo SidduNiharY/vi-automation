@@ -1,8 +1,10 @@
-# Multi-stage hardened offline voice & local-gen runtime (VSEC-07, VSEC-08, VSEC-19).
+# Multi-stage hardened offline voice & local-gen runtime (VSEC-07, VSEC-08, VSEC-19, U32).
+# Uses Python 3.12 so prebuilt wheels for kokoro-onnx, onnxruntime, soundfile, and numpy
+# install cleanly without falling back to espeak-ng. Keeps espeak-ng as emergency fallback.
 # Enforces HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, safetensors/ONNX/GGUF only,
 # strips uv/pip in runtime, and redirects CUDA JIT cache into /tmp for read_only: true.
 
-FROM python:3.14.9-slim@sha256:35caba83af2fe6da9a5d922f9b0156f21d1246a48278c58a08bd253303ba42e8 AS runtime
+FROM python:3.12.10-slim@sha256:fd95fa221297a88e1cf49c55ec1828edd7c5a428187e67b5d1805692d11588db AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ffmpeg \
@@ -34,13 +36,16 @@ ENV UV_CACHE_DIR=/tmp/uv-cache \
     UV_HTTP_TIMEOUT=600
 COPY --chown=1000:1000 pyproject.toml uv.lock README.md ./
 COPY --chown=1000:1000 src/ ./src/
-RUN --mount=type=cache,target=/tmp/uv-cache,uid=1000,gid=1000 uv sync --frozen --no-dev
+COPY --chown=1000:1000 infra/docker/requirements-voice.txt ./requirements-voice.txt
+RUN --mount=type=cache,target=/tmp/uv-cache,uid=1000,gid=1000 \
+    uv sync --frozen --no-dev \
+    && uv pip install --python /app/.venv/bin/python -r ./requirements-voice.txt
 
 FROM runtime AS voice
 COPY --from=build --chown=1000:1000 /app /app
 USER 1000:1000
 HEALTHCHECK --interval=15s --timeout=5s --retries=3 \
-    CMD ["python", "-c", "import sys; sys.exit(0)"]
+    CMD ["python", "-c", "import kokoro_onnx, onnxruntime, soundfile, numpy"]
 CMD ["python", "-m", "vi_automation.media.voice_worker"]
 
 FROM runtime AS comfyui
