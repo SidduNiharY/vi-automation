@@ -2,7 +2,7 @@
 # Runs strictly inside network_mode: none as UID/GID 1000:1000 with read_only: true.
 # Pure CLI subprocess invocation (`blender --background ... --python ...`) — zero GPL linkage.
 
-FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS runtime
+FROM python:3.12.10-slim@sha256:fd95fa221297a88e1cf49c55ec1828edd7c5a428187e67b5d1805692d11588db AS runtime
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         blender \
@@ -15,8 +15,8 @@ RUN apt-get update \
         libxfixes3 \
         libsm6 \
         libxkbcommon0 \
-        python3 \
     && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall --yes --no-input pip \
     && mkdir -p /app/scripts /opt/assets-3d /data/render-bundles /data/render-out \
     && chown -R 1000:1000 /app /opt/assets-3d /data
 
