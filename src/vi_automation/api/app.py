@@ -238,7 +238,7 @@ def _stream_file_slice(path: Path, *, start: int, length: int) -> Iterator[bytes
             yield chunk
 
 
-_ACTIVE_JOB_STATUSES: frozenset[str] = frozenset({"queued", "running", "awaiting_hook_pick"})
+_ACTIVE_JOB_STATUSES: frozenset[str] = frozenset({"queued", "running"})
 
 _ACTION_TO_STAGE: dict[str, str] = {
     "approve_draft": "approved_draft",
@@ -302,14 +302,26 @@ _STARTER_CONCEPTS: tuple[dict[str, Any], ...] = (
 )
 
 
-def _default_status_dir() -> Path:
-    configured = os.environ.get("VI_STATUS_DIR", "").strip()
+def _default_data_subdir(env_key: str, subdir_name: str) -> Path:
+    configured = os.environ.get(env_key, "").strip()
     if configured:
         return Path(configured)
-    docker_status = Path("/data/status")
-    if docker_status.exists():
-        return docker_status
-    return Path("data/status")
+    docker_path = Path("/data") / subdir_name
+    if docker_path.exists():
+        return docker_path
+    return Path("data") / subdir_name
+
+
+def _default_status_dir() -> Path:
+    return _default_data_subdir("VI_STATUS_DIR", "status")
+
+
+def _default_review_out_dir() -> Path:
+    return _default_data_subdir("VI_REVIEW_OUT_DIR", "review-out")
+
+
+def _default_mac_uploads_dir() -> Path:
+    return _default_data_subdir("VI_MAC_UPLOADS_DIR", "mac-uploads")
 
 
 def _inspect_media_availability(review_out_dir: Path, episode_id: str) -> dict[str, bool]:
@@ -757,7 +769,8 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
             "VI_MAC_API_TOKEN", "VI_MAC_API_TOKEN_FILE", "/run/secrets/vi_mac_api_token"
         ),
         allow_cloud_ai=os.environ.get("VI_ALLOW_CLOUD_AI", "false").strip().lower() == "true",
-        review_out_dir=Path(os.environ.get("VI_REVIEW_OUT_DIR", "data/review-out")),
+        mac_uploads_dir=_default_mac_uploads_dir(),
+        review_out_dir=_default_review_out_dir(),
         model_catalog_path=Path(
             os.environ.get("VI_MODEL_CATALOG_PATH", "config/model_catalog.yaml")
         ),

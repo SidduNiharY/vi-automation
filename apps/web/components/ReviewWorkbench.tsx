@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CalendarClock,
@@ -111,7 +111,34 @@ export function ReviewWorkbench({
   const [selectedId, setSelectedId] = useState<string>(
     initialMatch?.episodeId ?? initialCandidates[0]?.episodeId ?? "",
   );
-  const [aspectMode, setAspectMode] = useState<"9:16" | "16:9">("9:16");
+  const [aspectMode, setAspectMode] = useState<"9:16" | "16:9">(() => {
+    const first = initialMatch ?? initialCandidates[0];
+    if (
+      first?.mediaAvailability &&
+      !first.mediaAvailability.short_9x16_proxy &&
+      first.mediaAvailability.long_16x9_proxy
+    ) {
+      return "16:9";
+    }
+    return "9:16";
+  });
+
+  useEffect(() => {
+    if (!initialSelectedEpisodeId) return;
+    const match = candidates.find(
+      (ep) => ep.episodeId === initialSelectedEpisodeId,
+    );
+    if (match) {
+      setSelectedId(match.episodeId);
+      if (
+        match.mediaAvailability &&
+        !match.mediaAvailability.short_9x16_proxy &&
+        match.mediaAvailability.long_16x9_proxy
+      ) {
+        setAspectMode("16:9");
+      }
+    }
+  }, [initialSelectedEpisodeId, candidates]);
   const [showSafeZone, setShowSafeZone] = useState<boolean>(false);
   const [copiedSha, setCopiedSha] = useState<boolean>(false);
   const [armedTicket, setArmedTicket] = useState<ArmedTicketState | null>(null);

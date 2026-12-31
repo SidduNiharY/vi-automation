@@ -1243,14 +1243,21 @@ export function ConceptStudio({
                             ? "studio-pill-safe"
                             : job.status === "failed"
                               ? "studio-pill-danger"
-                              : "studio-pill-accent"
+                              : job.status === "awaiting_hook_pick" ||
+                                  job.status === "cancelled"
+                                ? "studio-pill"
+                                : "studio-pill-accent"
                         }
                       >
                         {job.status === "review_ready"
                           ? "Ready to Watch"
                           : job.status === "failed"
                             ? "Needs Attention"
-                            : "Generating"}
+                            : job.status === "awaiting_hook_pick"
+                              ? "Pick Opening Hook"
+                              : job.status === "cancelled"
+                                ? "Cancelled"
+                                : "Generating"}
                       </span>
                       {job.status === "review_ready" && (
                         <Link

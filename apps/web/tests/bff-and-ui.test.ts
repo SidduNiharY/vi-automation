@@ -717,6 +717,28 @@ describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", 
     expect(populatedReviewHtml).toContain("Security Details");
     expect(populatedReviewHtml).toContain(realEp.artifactSha256);
 
+    // 2b. ReviewWorkbench honors initialSelectedEpisodeId from /review?episode=<id>
+    const secondEp = {
+      ...snapshot.reviewQueue[1]!,
+      mediaAvailability: {
+        short_9x16_proxy: false,
+        long_16x9_proxy: true,
+        short_9x16_master: false,
+        review_beats: false,
+        review_phone: false,
+      },
+    };
+    const targetedReviewHtml = renderToStaticMarkup(
+      createElement(ReviewWorkbench, {
+        initialCandidates: [realEp, secondEp],
+        initialSelectedEpisodeId: secondEp.episodeId,
+      }),
+    );
+    expect(targetedReviewHtml).toContain(secondEp.title);
+    expect(targetedReviewHtml).toContain(
+      `/api/media/${encodeURIComponent(secondEp.episodeId)}/long_16x9_proxy`,
+    );
+
     // 3. Guided 4-Step Create Wizard renders Step 1 cleanly with plain-English headings
     const createHtml = renderToStaticMarkup(
       createElement(

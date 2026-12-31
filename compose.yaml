@@ -562,6 +562,9 @@ services:
       VI_DB_HOST: vi-postgres
       VI_DB_NAME: vi_automation
       VI_DB_USER: vi_app
+      VI_REVIEW_OUT_DIR: /data/review-out
+      VI_STATUS_DIR: /data/status
+      VI_MAC_UPLOADS_DIR: /data/mac-uploads
       VI_OLLAMA_BASE_URL: "${VI_OLLAMA_BASE_URL:-}"
       VI_OWNER_LOGIN: "${VI_OWNER_LOGIN:-owner@local}"
       VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"

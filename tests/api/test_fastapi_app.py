@@ -10,10 +10,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from vi_automation.api import ApiState, create_api_app
+from vi_automation.api.app import _default_mac_uploads_dir, _default_review_out_dir
 from vi_automation.db.models import (
     BeatRetentionCurve,
     ConfirmationTicketRow,
@@ -1061,3 +1063,87 @@ async def test_dynamic_ollama_hook_generation_and_fallback_paths(tmp_path: Path)
         assert res_bo.status_code == 201
         assert res_bo.json()["hook_source"] == "deterministic_fallback"
         assert len(fake_blackout.chat_calls) == 0
+
+
+async def test_default_data_dirs_env_resolution_and_active_jobs_excludes_awaiting_hook_pick(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    custom_review = tmp_path / "custom-review-out"
+    custom_uploads = tmp_path / "custom-mac-uploads"
+    custom_review.mkdir(parents=True, exist_ok=True)
+    custom_uploads.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setenv("VI_REVIEW_OUT_DIR", str(custom_review))
+    monkeypatch.setenv("VI_MAC_UPLOADS_DIR", str(custom_uploads))
+    assert _default_review_out_dir() == custom_review
+    assert _default_mac_uploads_dir() == custom_uploads
+
+    # Verify create_api_app() picks up VI_REVIEW_OUT_DIR and streams media from it
+    ep_dir = custom_review / "ep-env-01"
+    ep_dir.mkdir(parents=True, exist_ok=True)
+    (ep_dir / "short_9x16_proxy.mp4").write_bytes(b"ENV_MEDIA_OK")
+    monkeypatch.setenv("VI_WEB_TOKEN", WEB_TOKEN)
+    monkeypatch.delenv("VI_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    env_app = create_api_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=env_app), base_url="http://vi-api"
+    ) as client:
+        media_res = await client.get(
+            "/v1/media/ep-env-01/short_9x16_proxy",
+            headers={"X-Service-Token": WEB_TOKEN},
+        )
+        assert media_res.status_code == 200
+        assert media_res.content == b"ENV_MEDIA_OK"
+
+    # Verify GET /v1/overview active_jobs_count counts queued + running only (not hook pick)
+    app, state = _make_empty_db_app(tmp_path / "overview-active")
+    assert state.session_factory is not None
+    with state.session_factory() as session:
+        session.add_all(
+            [
+                GenerationJob(
+                    job_id="job-hook-wait",
+                    channel_profile_id="tech_ai_explainers",
+                    source_kind="cluster",
+                    concept_title="Waiting For Hook Selection",
+                    status="awaiting_hook_pick",
+                    current_stage="hook_tournament",
+                ),
+                GenerationJob(
+                    job_id="job-queued-1",
+                    channel_profile_id="tech_ai_explainers",
+                    source_kind="cluster",
+                    concept_title="Queued Video Job",
+                    status="queued",
+                    current_stage="script_compile",
+                ),
+                GenerationJob(
+                    job_id="job-running-1",
+                    channel_profile_id="tech_ai_explainers",
+                    source_kind="cluster",
+                    concept_title="Running Video Job",
+                    status="running",
+                    current_stage="render_60fps",
+                ),
+                GenerationJob(
+                    job_id="job-done-1",
+                    channel_profile_id="tech_ai_explainers",
+                    source_kind="cluster",
+                    concept_title="Completed Video Job",
+                    status="review_ready",
+                    current_stage="qa_vlm",
+                ),
+            ]
+        )
+        session.commit()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://vi-api"
+    ) as client:
+        ov = await client.get("/v1/overview", headers={"X-Service-Token": WEB_TOKEN})
+        assert ov.status_code == 200
+        body = ov.json()
+        assert body["active_jobs_count"] == 2
+        assert len(body["recent_jobs"]) == 4

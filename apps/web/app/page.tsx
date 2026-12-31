@@ -85,6 +85,13 @@ export default async function HomePage() {
 
   const hasContent =
     overview.episodes.length > 0 || overview.recentJobs.length > 0;
+  const recentActiveJobs = overview.recentJobs.filter(
+    (job) => job.status === "queued" || job.status === "running",
+  ).length;
+  const currentlyGeneratingCount =
+    overview.recentJobs.length < 10
+      ? recentActiveJobs
+      : overview.activeJobsCount;
 
   return (
     <StudioShell
@@ -162,8 +169,11 @@ export default async function HomePage() {
             <span className="text-xs font-medium text-studio-muted">
               Currently Generating
             </span>
-            <p className="text-2xl font-semibold text-studio-ink tabular-nums">
-              {overview.activeJobsCount}
+            <p
+              data-testid="home-generating-count"
+              className="text-2xl font-semibold text-studio-ink tabular-nums"
+            >
+              {currentlyGeneratingCount}
             </p>
             <p className="text-xs text-studio-muted">
               Active local script, voice, and video renders
