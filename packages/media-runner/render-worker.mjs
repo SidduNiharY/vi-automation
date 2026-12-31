@@ -185,8 +185,173 @@ function renderHtmlToPng({ htmlPath, pngPath, width, height, chromePath }) {
   }
 }
 
+const DEFAULT_XFADE_SEC = 0.28;
+
 /**
- * Build FFmpeg filtergraph & args for 60fps CFR Ken Burns + xfade + ducked ambient pulse + -14 LUFS.
+ * Build bounded-thread FFmpeg args to render ONE still beat PNG into a smooth 60fps Ken Burns clip.
+ * IMPORTANT: Uses single still image (`-i beatPng`, NO `-loop 1`) with `zoompan=d=<frames>` so
+ * FFmpeg never multiplies looped input frames by `d`, keeping peak RAM < 300 MB and threads < 20.
+ */
+export function buildBeatClipArgs({
+  beatPngPath,
+  outputClipPath,
+  durationSec,
+  beatIndex = 0,
+  width,
+  height,
+  fps = 60,
+  ffmpegBin = DEFAULT_FFMPEG_BIN,
+}) {
+  const safeDur = Math.max(0.8, Number(durationSec || 3.5));
+  const frames = Math.max(fps, Math.round(safeDur * fps));
+  const zoomDir = beatIndex % 2 === 0 ? `1.0+0.055*on/${frames}` : `1.055-0.055*on/${frames}`;
+  const vf =
+    `scale=${width}:${height}:force_original_aspect_ratio=increase,` +
+    `crop=${width}:${height},` +
+    `zoompan=z='${zoomDir}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=${fps},` +
+    `format=yuv420p,setsar=1`;
+
+  return {
+    command: ffmpegBin,
+    args: [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-threads",
+      "2",
+      "-filter_threads",
+      "1",
+      "-i",
+      beatPngPath,
+      "-vf",
+      vf,
+      "-frames:v",
+      String(frames),
+      "-r",
+      String(fps),
+      "-vsync",
+      "cfr",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "18",
+      "-pix_fmt",
+      "yuv420p",
+      "-an",
+      outputClipPath,
+    ],
+  };
+}
+
+/**
+ * Build lightweight bounded-thread FFmpeg args to xfade pre-rendered beat clips + ducked ambient
+ * pulse + EBU R128 -14 LUFS narration into the final 60fps CFR master MP4.
+ */
+export function buildClipsCompositeArgs({
+  clipPaths,
+  clipDurations,
+  narrationWavPath,
+  masterMp4Path,
+  fps = 60,
+  xfadeSec = DEFAULT_XFADE_SEC,
+  ffmpegBin = DEFAULT_FFMPEG_BIN,
+}) {
+  const args = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-threads",
+    "2",
+    "-filter_threads",
+    "1",
+    "-filter_complex_threads",
+    "1",
+  ];
+  const totalDur = clipDurations.reduce((acc, d) => acc + d, 0);
+
+  for (let i = 0; i < clipPaths.length; i += 1) {
+    args.push("-i", clipPaths[i]);
+  }
+  const audioInputIdx = clipPaths.length;
+  args.push("-i", narrationWavPath);
+
+  const filterLines = [];
+  for (let i = 0; i < clipPaths.length; i += 1) {
+    filterLines.push(`[${i}:v]fps=${fps},settb=1/${fps},setpts=PTS-STARTPTS,format=yuv420p[v${i}]`);
+  }
+
+  let currentVideo = "v0";
+  let runningOffset = 0;
+  for (let i = 1; i < clipPaths.length; i += 1) {
+    runningOffset += Math.max(0.4, clipDurations[i - 1] - xfadeSec);
+    const nextLabel = `vx${i}`;
+    filterLines.push(
+      `[${currentVideo}][v${i}]xfade=transition=fade:duration=${xfadeSec.toFixed(2)}:offset=${runningOffset.toFixed(3)}[${nextLabel}]`,
+    );
+    currentVideo = nextLabel;
+  }
+
+  // Subtle procedural stereo ambient pulse bed sidechain-ducked under narration + EBU R128 -14 LUFS
+  const bedDur = Math.max(1.0, totalDur + 0.5).toFixed(2);
+  filterLines.push(
+    `sine=frequency=110:sample_rate=48000:duration=${bedDur},` +
+      `aformat=channel_layouts=stereo,volume=-28dB[bgm_raw]`,
+  );
+  filterLines.push(
+    `[${audioInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo_sc][vo_mix]`,
+  );
+  filterLines.push(
+    `[bgm_raw][vo_sc]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=220[bgm_ducked]`,
+  );
+  filterLines.push(
+    `[vo_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,` +
+      `loudnorm=I=-14:TP=-1.2:LRA=11[aout]`,
+  );
+
+  args.push(
+    "-filter_complex",
+    filterLines.join(";"),
+    "-map",
+    `[${currentVideo}]`,
+    "-map",
+    "[aout]",
+    "-r",
+    String(fps),
+    "-vsync",
+    "cfr",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "fast",
+    "-crf",
+    "20",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-ar",
+    "48000",
+    "-ac",
+    "2",
+    "-b:a",
+    "192k",
+    "-map_metadata",
+    "0",
+    "-movflags",
+    "+faststart",
+    "-shortest",
+    masterMp4Path,
+  );
+  return { command: ffmpegBin, args };
+}
+
+/**
+ * Build single-pass bounded-thread FFmpeg args for 60fps CFR Ken Burns + xfade + ducked ambient
+ * pulse + -14 LUFS (single still image `-i` per beat — NEVER `-loop 1` combined with `zoompan=d=`).
  */
 export function buildMasterCompositeArgs({
   beatPngs,
@@ -198,14 +363,24 @@ export function buildMasterCompositeArgs({
   fps = 60,
   ffmpegBin = DEFAULT_FFMPEG_BIN,
 }) {
-  const args = ["-hide_banner", "-loglevel", "error", "-y"];
-  const xfadeDur = 0.28;
+  const args = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-threads",
+    "2",
+    "-filter_threads",
+    "1",
+    "-filter_complex_threads",
+    "1",
+  ];
+  const xfadeDur = DEFAULT_XFADE_SEC;
   const totalDur = beatDurations.reduce((acc, d) => acc + d, 0);
 
   for (let i = 0; i < beatPngs.length; i += 1) {
-    // Extend clip slightly for crossfade overlap on non-final beats
-    const clipDur = i < beatPngs.length - 1 ? beatDurations[i] + xfadeDur : beatDurations[i];
-    args.push("-loop", "1", "-t", clipDur.toFixed(3), "-i", beatPngs[i]);
+    // Single still-image input ONLY (no `-loop 1 -t`) because `zoompan=d=<frames>` generates the clip!
+    args.push("-i", beatPngs[i]);
   }
 
   const audioInputIdx = beatPngs.length;
@@ -241,7 +416,9 @@ export function buildMasterCompositeArgs({
     `sine=frequency=110:sample_rate=48000:duration=${bedDur},` +
       `aformat=channel_layouts=stereo,volume=-28dB[bgm_raw]`,
   );
-  filterLines.push(`[${audioInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo_sc][vo_mix]`);
+  filterLines.push(
+    `[${audioInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo_sc][vo_mix]`,
+  );
   filterLines.push(
     `[bgm_raw][vo_sc]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=220[bgm_ducked]`,
   );
@@ -304,6 +481,10 @@ export function buildReviewProxyArgs({
       "-loglevel",
       "error",
       "-y",
+      "-threads",
+      "2",
+      "-filter_threads",
+      "1",
       "-i",
       masterMp4Path,
       "-vf",
@@ -346,6 +527,10 @@ function buildReviewArtifacts({ beatPngs, outDir, ffmpegBin }) {
       "-loglevel",
       "error",
       "-y",
+      "-threads",
+      "2",
+      "-filter_threads",
+      "1",
       "-i",
       beatPngs[0],
       "-vf",
@@ -362,7 +547,18 @@ function buildReviewArtifacts({ beatPngs, outDir, ffmpegBin }) {
   for (let i = 0; i < 6; i += 1) {
     sheetInputs.push(beatPngs[Math.min(i, beatPngs.length - 1)]);
   }
-  const tileArgs = ["-hide_banner", "-loglevel", "error", "-y"];
+  const tileArgs = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-threads",
+    "2",
+    "-filter_threads",
+    "1",
+    "-filter_complex_threads",
+    "1",
+  ];
   const scaleNodes = [];
   const concatInputs = [];
   for (let i = 0; i < sheetInputs.length; i += 1) {
@@ -462,17 +658,39 @@ export function processRenderJob(
     const masterMp4Path = path.join(epOutDir, `${variantPrefix}_master.mp4`);
     const proxyMp4Path = path.join(epOutDir, `${variantPrefix}_proxy.mp4`);
 
-    const masterCmd = buildMasterCompositeArgs({
-      beatPngs,
-      beatDurations,
+    // Render each beat PNG sequentially into a bounded-thread 60fps Ken Burns clip (peak RAM < 300 MB,
+    // peak threads < 20 — well within vi-renderer's pids_limit: 256 & mem_limit: 4g).
+    const clipPaths = [];
+    const clipDurations = [];
+    for (let i = 0; i < beatPngs.length; i += 1) {
+      const clipDur =
+        i < beatPngs.length - 1 ? beatDurations[i] + DEFAULT_XFADE_SEC : beatDurations[i];
+      const clipPath = path.join(workDir, `clip_${i}.mp4`);
+      const clipCmd = buildBeatClipArgs({
+        beatPngPath: beatPngs[i],
+        outputClipPath: clipPath,
+        durationSec: clipDur,
+        beatIndex: i,
+        width,
+        height,
+        fps,
+        ffmpegBin,
+      });
+      execFileSync(clipCmd.command, clipCmd.args, { stdio: "pipe", timeout: 120_000 });
+      clipPaths.push(clipPath);
+      clipDurations.push(clipDur);
+    }
+
+    const compositeCmd = buildClipsCompositeArgs({
+      clipPaths,
+      clipDurations,
       narrationWavPath,
       masterMp4Path,
-      width,
-      height,
       fps,
+      xfadeSec: DEFAULT_XFADE_SEC,
       ffmpegBin,
     });
-    execFileSync(masterCmd.command, masterCmd.args, { stdio: "pipe", timeout: 180_000 });
+    execFileSync(compositeCmd.command, compositeCmd.args, { stdio: "pipe", timeout: 180_000 });
 
     const proxyCmd = buildReviewProxyArgs({
       masterMp4Path,

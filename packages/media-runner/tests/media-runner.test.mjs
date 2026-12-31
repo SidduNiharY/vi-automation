@@ -39,6 +39,8 @@ import {
   runOilMotionProductionGate,
 } from "../src/oil-motion-qa.mjs";
 import {
+  buildBeatClipArgs,
+  buildClipsCompositeArgs,
   buildMasterCompositeArgs,
   buildOfflineBeatSceneHtml,
   buildReviewProxyArgs,
@@ -380,6 +382,11 @@ test("render-worker builds offline safe-zone beat HTML and 60fps CFR FFmpeg comp
     height: 1920,
     fps: 60,
   });
+  assert.ok(masterCmd.args.includes("-threads") && masterCmd.args[masterCmd.args.indexOf("-threads") + 1] === "2");
+  assert.ok(masterCmd.args.includes("-filter_threads") && masterCmd.args[masterCmd.args.indexOf("-filter_threads") + 1] === "1");
+  assert.ok(masterCmd.args.includes("-filter_complex_threads") && masterCmd.args[masterCmd.args.indexOf("-filter_complex_threads") + 1] === "1");
+  // NEVER combine -loop 1 with zoompan=d= (would multiply looped frames by d)
+  assert.equal(masterCmd.args.includes("-loop"), false);
   assert.ok(masterCmd.args.includes("-r") && masterCmd.args.includes("60"));
   assert.ok(masterCmd.args.includes("cfr"));
   assert.ok(masterCmd.args.includes("+faststart"));
@@ -390,12 +397,46 @@ test("render-worker builds offline safe-zone beat HTML and 60fps CFR FFmpeg comp
   assert.match(masterCmd.args[filterIdx + 1], /sidechaincompress=/);
   assert.match(masterCmd.args[filterIdx + 1], /loudnorm=I=-14/);
 
+  // Sequential bounded-thread beat clip + xfade composite pipeline
+  const clipCmd = buildBeatClipArgs({
+    beatPngPath: "/tmp/b0.png",
+    outputClipPath: "/tmp/clip_0.mp4",
+    durationSec: 3.28,
+    beatIndex: 0,
+    width: 1080,
+    height: 1920,
+    fps: 60,
+  });
+  assert.equal(clipCmd.args.includes("-loop"), false);
+  assert.equal(clipCmd.args[clipCmd.args.indexOf("-threads") + 1], "2");
+  assert.equal(clipCmd.args[clipCmd.args.indexOf("-filter_threads") + 1], "1");
+  assert.match(clipCmd.args[clipCmd.args.indexOf("-vf") + 1], /zoompan=.*d=197/);
+
+  const clipsCompositeCmd = buildClipsCompositeArgs({
+    clipPaths: ["/tmp/clip_0.mp4", "/tmp/clip_1.mp4"],
+    clipDurations: [3.28, 3.2],
+    narrationWavPath: "/tmp/narration.wav",
+    masterMp4Path: "/tmp/short_9x16_master.mp4",
+    fps: 60,
+  });
+  assert.equal(clipsCompositeCmd.args[clipsCompositeCmd.args.indexOf("-threads") + 1], "2");
+  assert.equal(
+    clipsCompositeCmd.args[clipsCompositeCmd.args.indexOf("-filter_complex_threads") + 1],
+    "1",
+  );
+  const compFilter = clipsCompositeCmd.args[clipsCompositeCmd.args.indexOf("-filter_complex") + 1];
+  assert.match(compFilter, /xfade=transition=fade:duration=0\.28:offset=3\.000/);
+  assert.match(compFilter, /sidechaincompress=/);
+  assert.match(compFilter, /loudnorm=I=-14/);
+
   const proxyCmd = buildReviewProxyArgs({
     masterMp4Path: "/tmp/short_9x16_master.mp4",
     proxyMp4Path: "/tmp/short_9x16_proxy.mp4",
     width: 1080,
     height: 1920,
   });
+  assert.equal(proxyCmd.args[proxyCmd.args.indexOf("-threads") + 1], "2");
+  assert.equal(proxyCmd.args[proxyCmd.args.indexOf("-filter_threads") + 1], "1");
   assert.ok(proxyCmd.args.includes("+faststart"));
   assert.match(proxyCmd.args[proxyCmd.args.indexOf("-vf") + 1], /scale=720:1280/);
 });

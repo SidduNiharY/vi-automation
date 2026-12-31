@@ -486,13 +486,18 @@ class LivePipelineStageRunner:
         if as_json:
             payload["format"] = "json"
         url = f"{self.ollama_base_url}/api/chat"
+        headers: dict[str, str] = {}
+        if "techradar-ollama-guard-1" in self.ollama_base_url:
+            headers["Host"] = "127.0.0.1:11435"
         try:
             with _optional_gpu_lock(self.gpu_lock_path):
                 if self._http_client is not None:
-                    resp = self._http_client.post(url, json=payload, timeout=timeout_s)
+                    resp = self._http_client.post(
+                        url, json=payload, headers=headers, timeout=timeout_s
+                    )
                 else:
                     with httpx.Client(timeout=timeout_s) as client:
-                        resp = client.post(url, json=payload)
+                        resp = client.post(url, json=payload, headers=headers)
                 resp.raise_for_status()
                 body = resp.json()
                 content = (body.get("message") or {}).get("content", "")

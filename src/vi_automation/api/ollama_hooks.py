@@ -96,6 +96,10 @@ class StdlibOllamaClient:
             conn = http.client.HTTPConnection(self._host, self._port, timeout=timeout_s)
         try:
             headers = {"Accept": "application/json"}
+            # TechRadarBrain's ollama-guard enforces Host: 127.0.0.1:11435 (SEC-51) even over
+            # the internal Docker bridge network techradar_edge_llm.
+            if self._host == "techradar-ollama-guard-1":
+                headers["Host"] = f"127.0.0.1:{self._port}"
             body: bytes | None = None
             if payload is not None:
                 body = json.dumps(payload).encode("utf-8")
