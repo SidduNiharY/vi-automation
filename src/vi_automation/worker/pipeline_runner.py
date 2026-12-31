@@ -392,17 +392,17 @@ class LivePipelineStageRunner:
         self.voice_timeout_s = float(
             voice_timeout_s
             if voice_timeout_s is not None
-            else os.environ.get("VI_VOICE_TIMEOUT_SEC", "120")
+            else os.environ.get("VI_VOICE_TIMEOUT_SEC", "900")
         )
         self.blender_timeout_s = float(
             blender_timeout_s
             if blender_timeout_s is not None
-            else os.environ.get("VI_BLENDER_TIMEOUT_SEC", "120")
+            else os.environ.get("VI_BLENDER_TIMEOUT_SEC", "1800")
         )
         self.render_timeout_s = float(
             render_timeout_s
             if render_timeout_s is not None
-            else os.environ.get("VI_RENDER_TIMEOUT_SEC", "240")
+            else os.environ.get("VI_RENDER_TIMEOUT_SEC", "1800")
         )
         self.poll_interval_s = max(0.05, float(poll_interval_s))
         self._http_client = http_client
