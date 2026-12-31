@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
@@ -109,6 +110,17 @@ def test_alembic_postgres_offline_sql_emits_hnsw_and_role_grants() -> None:
     buf = io.StringIO()
     cfg = Config(str(ALEMBIC_INI), stdout=buf)
     cfg.set_main_option("sqlalchemy.url", "postgresql+psycopg://vi:pw@localhost:5432/vi")
+
+    # PostgreSQL alembic_version.version_num is VARCHAR(32); guard every revision length.
+    script_dir = ScriptDirectory.from_config(cfg)
+    revisions = list(script_dir.walk_revisions())
+    assert len(revisions) >= 8
+    for rev in revisions:
+        assert len(rev.revision) <= 32, (
+            f"Migration revision {rev.revision!r} ({len(rev.revision)} chars) "
+            "exceeds PostgreSQL alembic_version.version_num VARCHAR(32)"
+        )
+    assert script_dir.get_current_head() == "0008_rl_trajectories_prefs"
 
     command.upgrade(cfg, "head", sql=True)
     sql_output = buf.getvalue()

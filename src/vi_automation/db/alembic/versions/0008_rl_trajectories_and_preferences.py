@@ -15,7 +15,7 @@ from alembic import op
 from vi_automation.db.grants import build_role_grant_ddl
 from vi_automation.db.models import BIGINT_PK
 
-revision: str = "0008_rl_trajectories_and_preferences"
+revision: str = "0008_rl_trajectories_prefs"
 down_revision: str | Sequence[str] | None = "0007_concept_studio_and_assets"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
