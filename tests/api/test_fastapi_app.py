@@ -599,6 +599,8 @@ async def test_live_db_overview_episodes_media_availability_and_starter_concepts
             "short_9x16_master": False,
             "review_beats": True,
             "review_phone": False,
+            "preview_voice": False,
+            "storyboard_grid": True,
         }
 
         ov_res = await client.get("/api/v1/overview", headers=headers)
@@ -1147,3 +1149,191 @@ async def test_default_data_dirs_env_resolution_and_active_jobs_excludes_awaitin
         body = ov.json()
         assert body["active_jobs_count"] == 2
         assert len(body["recent_jobs"]) == 4
+
+
+async def test_phase12_cinema_approval_preview_media_and_qwen9b_hook_selection(
+    tmp_path: Path,
+) -> None:
+    valid_hooks_json = json.dumps(
+        {
+            "hooks": [
+                {
+                    "archetype": "contrarian_stat",
+                    "hook_text": "What happens when a single valve locks at 300 atmospheres?",
+                    "judge_score": 9.5,
+                    "rationale": "Zack D. clinical cause-and-effect opening.",
+                },
+                {
+                    "archetype": "mystery_reveal",
+                    "hook_text": "One hidden weld inside the hull decides who survives.",
+                    "judge_score": 9.0,
+                    "rationale": "Immediate mystery hook.",
+                },
+                {
+                    "archetype": "before_after_benchmark",
+                    "hook_text": "Watch the steel ring deform before and after thermal shock.",
+                    "judge_score": 8.8,
+                    "rationale": "Clear visual contrast.",
+                },
+                {
+                    "archetype": "direct_challenge",
+                    "hook_text": "Stop picturing pressure as weight — picture a blade.",
+                    "judge_score": 8.6,
+                    "rationale": "Punchy cognitive shift.",
+                },
+                {
+                    "archetype": "visual_paradox",
+                    "hook_text": "How can a millimeter hairline crack collapse an entire hull?",
+                    "judge_score": 9.1,
+                    "rationale": "High-contrast scale paradox.",
+                },
+            ]
+        }
+    )
+    fake_ollama = _FakeOllamaTransport(
+        tags_response={"models": [{"name": "qwen3.5:9b"}, {"name": "qwen3.5:4b"}]},
+        chat_response={"message": {"role": "assistant", "content": valid_hooks_json}},
+    )
+    app, state = _make_empty_db_app(
+        tmp_path,
+        ollama_base_url="http://techradar-ollama-guard-1:11435",
+        ollama_client=fake_ollama,
+        blackout_active=False,
+    )
+    headers = {
+        "X-Service-Token": WEB_TOKEN,
+        "X-Verified-Owner": "siddu@tailnet.ts.net",
+    }
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://vi-api"
+    ) as client:
+        # 1. preview-hooks selects qwen3.5:9b over 4b and records studio_style & production_mode
+        hook_res = await client.post(
+            "/v1/jobs/preview-hooks",
+            headers=headers,
+            json={
+                "channel_profile_id": "curious_science_history",
+                "source_kind": "custom_prompt",
+                "concept_title": "Deep Sea Hull Implosion Physics",
+                "recipe": {
+                    "studio_style": "zack_3d",
+                    "production_mode": "preview_first",
+                    "target_format": "short_9x16",
+                },
+            },
+        )
+        assert hook_res.status_code == 201
+        hook_body = hook_res.json()
+        assert hook_body["hook_source"] == "ollama:qwen3.5:9b"
+        assert hook_body["studio_style"] == "zack_3d"
+        assert hook_body["production_mode"] == "preview_first"
+        assert fake_ollama.chat_calls[0]["payload"]["model"] == "qwen3.5:9b"
+        assert "zack_3d" in fake_ollama.chat_calls[0]["payload"]["messages"][1]["content"]
+
+        # 2. generate persists studio_style & production_mode
+        gen_res = await client.post(
+            "/v1/jobs/generate",
+            headers=headers,
+            json={
+                "channel_profile_id": "curious_science_history",
+                "source_kind": "custom_prompt",
+                "concept_title": "Deep Sea Hull Implosion Physics",
+                "recipe": {
+                    "studio_style": "zack_3d",
+                    "production_mode": "preview_first",
+                    "target_format": "short_9x16",
+                },
+                "hook_candidates": hook_body["hook_candidates"],
+                "selected_hook_idx": 0,
+            },
+        )
+        assert gen_res.status_code == 201
+        job_id = gen_res.json()["job_id"]
+        ep_id = gen_res.json()["episode_id"]
+        assert gen_res.json()["studio_style"] == "zack_3d"
+        assert gen_res.json()["production_mode"] == "preview_first"
+        assert gen_res.json()["preview_ready"] is False
+
+        # Approving while still queued (not awaiting_cinema_approval) returns 409
+        bad_approve = await client.post(
+            f"/v1/jobs/{job_id}/approve-cinema",
+            headers=headers,
+            json={"owner_overrides": {}},
+        )
+        assert bad_approve.status_code == 409
+
+    # Simulate worker finishing Mode A storyboard + voice preview & viral critic report
+    assert state.session_factory is not None
+    with state.session_factory() as session:
+        row = session.scalar(select(GenerationJob).where(GenerationJob.job_id == job_id))
+        assert row is not None
+        row.status = "awaiting_cinema_approval"
+        row.current_stage = "storyboard_preview"
+        row.recipe_json = {
+            **row.recipe_json,
+            "viral_critic_score": 91,
+            "viral_critic_report": {"total_score": 91, "passed": True},
+        }
+        session.add(
+            Episode(
+                episode_id=ep_id,
+                channel_profile_id="curious_science_history",
+                title="Deep Sea Hull Implosion Physics",
+                status="awaiting_ticket",
+                narrative_archetype="four_act_explainer",
+                hook_archetype="contrarian_stat",
+                story_spec_json={
+                    "studio_style": "zack_3d",
+                    "viral_critic_score": 91,
+                    "artifact_sha256": SAMPLE_SHA,
+                },
+            )
+        )
+        session.commit()
+
+    ep_dir = state.review_out_dir / ep_id
+    ep_dir.mkdir(parents=True, exist_ok=True)
+    (ep_dir / "narration.wav").write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+    (ep_dir / "storyboard-preview.jpg").write_bytes(b"\xff\xd8\xff\xe0PREVIEW")
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://vi-api"
+    ) as client:
+        # 3. Preview media variants stream cleanly via /v1/media
+        wav_res = await client.get(f"/v1/media/{ep_id}/preview_voice", headers=headers)
+        assert wav_res.status_code == 200
+        assert wav_res.headers["content-type"].startswith("audio/wav")
+
+        grid_res = await client.get(f"/v1/media/{ep_id}/storyboard_grid", headers=headers)
+        assert grid_res.status_code == 200
+        assert grid_res.headers["content-type"].startswith("image/jpeg")
+
+        # 4. GET /v1/jobs/{job_id} exposes viral_critic_score, viral_critic_report, preview_ready
+        get_job = await client.get(f"/v1/jobs/{job_id}", headers=headers)
+        assert get_job.status_code == 200
+        jb = get_job.json()
+        assert jb["status"] == "awaiting_cinema_approval"
+        assert jb["viral_critic_score"] == 91
+        assert jb["viral_critic_report"]["passed"] is True
+        assert jb["preview_ready"] is True
+
+        # 5. GET /v1/episodes includes studio_style & viral_critic_score
+        eps_res = await client.get("/v1/episodes", headers=headers)
+        assert eps_res.status_code == 200
+        ep_item = eps_res.json()["episodes"][0]
+        assert ep_item["studio_style"] == "zack_3d"
+        assert ep_item["viral_critic_score"] == 91
+
+        # 6. POST /api/v1/jobs/{job_id}/approve-cinema queues full render_cinema with overrides
+        approve_res = await client.post(
+            f"/api/v1/jobs/{job_id}/approve-cinema",
+            headers=headers,
+            json={"owner_overrides": {"pacing_note": "Make beat 4 punchier"}},
+        )
+        assert approve_res.status_code == 200
+        approved = approve_res.json()
+        assert approved["status"] == "queued"
+        assert approved["current_stage"] == "render_cinema"
+        assert approved["recipe"]["cinema_approved"] is True
+        assert approved["owner_overrides"]["pacing_note"] == "Make beat 4 punchier"

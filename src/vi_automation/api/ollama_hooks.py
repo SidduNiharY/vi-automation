@@ -14,8 +14,29 @@ from urllib.parse import urlsplit
 import yaml
 
 OLLAMA_HOOK_MODEL = "qwen3.5:4b"
+OLLAMA_HOOK_MODEL_PREFERENCE: tuple[str, ...] = ("qwen3.5:9b", "qwen3.5:4b")
 DEFAULT_OLLAMA_PROBE_TIMEOUT_S = 2.5
 DEFAULT_OLLAMA_HOOKS_TIMEOUT_S = 25.0
+
+_STYLE_HOOK_GUIDANCE: dict[str, str] = {
+    "auto_mix": "High-contrast studio storytelling blending sharp stakes and visual curiosity.",
+    "zack_3d": (
+        "Zack D. Films 3D cause-and-effect style: immediate physical premise ('What happens "
+        "if...'), crisp ominous clarity, zero fluff."
+    ),
+    "fern_mystery": (
+        "Fern / LEMMiNO moody investigative style: anomalous clue or unexplained event that "
+        "opens a compelling mystery loop."
+    ),
+    "kurzgesagt_visual": (
+        "Kurzgesagt animated visual metaphor style: big existential or scale-shifting question "
+        "that sparks wonder."
+    ),
+    "cinematic_thriller": (
+        "Animated short film / thriller style: tense in-media-res opening line full of immediate "
+        "dramatic stakes."
+    ),
+}
 
 HOOK_ARCHETYPES: tuple[str, ...] = (
     "contrarian_stat",
@@ -319,11 +340,15 @@ async def generate_ollama_hooks(
     notes: str = "",
     target_format: str = "short_9x16",
     channel_profile_id: str = "tech_ai_explainers",
-    model: str = OLLAMA_HOOK_MODEL,
+    studio_style: str = "auto_mix",
+    model: str | None = None,
     timeout_s: float = DEFAULT_OLLAMA_HOOKS_TIMEOUT_S,
     client: OllamaTransport | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Generate 5 tailored hooks via local Ollama (`keep_alive: 0`) with deterministic fallback."""
+    """Generate 5 tailored hooks via local Ollama (`keep_alive: 0`) with deterministic fallback.
+
+    Prefers `qwen3.5:9b` when present in `/api/tags`, falling back to `qwen3.5:4b`.
+    """
     fallback = build_deterministic_hook_candidates(
         concept_title,
         notes=notes,
@@ -334,23 +359,42 @@ async def generate_ollama_hooks(
     if transport is None:
         return fallback, "deterministic_fallback"
 
+    selected_model = model
+    if not selected_model:
+        connected, tags = await probe_ollama_tags(
+            base_url,
+            timeout_s=DEFAULT_OLLAMA_PROBE_TIMEOUT_S,
+            client=transport,
+        )
+        selected_model = OLLAMA_HOOK_MODEL
+        if connected and tags:
+            for preferred in OLLAMA_HOOK_MODEL_PREFERENCE:
+                matched = _match_ollama_tag(preferred, tags)
+                if matched is not None:
+                    selected_model = matched
+                    break
+
+    normalized_style = (studio_style or "auto_mix").strip().lower()
+    style_hint = _STYLE_HOOK_GUIDANCE.get(normalized_style, _STYLE_HOOK_GUIDANCE["auto_mix"])
+
     system_prompt = (
         "You are a high-retention video hook director. Return ONLY valid JSON with key "
         '"hooks" containing exactly 5 objects, one for each archetype in this exact list: '
         "contrarian_stat, mystery_reveal, before_after_benchmark, direct_challenge, "
         "visual_paradox. Each object must have keys: archetype, hook_text (<= 22 words, "
-        "spoken natural English, zero hashtags/emojis), judge_score (number 7.0-9.9), "
-        "rationale (one short sentence)."
+        "spoken natural English, zero greetings like 'hey guys', zero hashtags/emojis), "
+        "judge_score (number 7.0-9.9), rationale (one short sentence)."
     )
     user_prompt = (
         f"Channel profile: {channel_profile_id}\n"
+        f"Studio visual style: {normalized_style} — {style_hint}\n"
         f"Target format: {target_format}\n"
         f"Topic title: {concept_title.strip()}\n"
         f"Creator notes: {notes.strip() or 'None'}\n"
-        "Write 5 distinct, high-retention opening hooks tailored strictly to this topic."
+        "Write 5 distinct, high-retention opening hooks tailored strictly to this topic and style."
     )
     payload: dict[str, Any] = {
-        "model": model,
+        "model": selected_model,
         "stream": False,
         "format": "json",
         "think": False,
@@ -379,7 +423,7 @@ async def generate_ollama_hooks(
     validated = validate_and_normalize_hook_candidates(raw_content)
     if validated is None:
         return fallback, "deterministic_fallback"
-    return validated, f"ollama:{model}"
+    return validated, f"ollama:{selected_model}"
 
 
 def _read_catalog_entries(catalog_path: Path) -> list[dict[str, Any]]:
@@ -489,6 +533,7 @@ async def load_models_inventory(
                 "license": str(entry.get("license") or ""),
                 "size_gb": float(entry.get("size_gb", 0.0)),
                 "vram_fit": str(entry.get("vram_fit") or ""),
+                "storage_tier": str(entry.get("storage_tier") or "internal_nvme"),
                 "required": bool(entry.get("required", False)),
                 "installed": installed,
                 "status": model_status,

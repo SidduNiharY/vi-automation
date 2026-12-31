@@ -38,7 +38,11 @@ const JOB_STATUS_LABEL: Record<
   { text: string; tone: "safe" | "accent" | "muted" | "danger" }
 > = {
   queued: { text: "Generating", tone: "accent" },
-  awaiting_hook_pick: { text: "Pick Opening Hook", tone: "accent" },
+  awaiting_hook_pick: { text: "Pick Opening Hook", tone: "muted" },
+  awaiting_cinema_approval: {
+    text: "Preview Ready — Check & Approve",
+    tone: "accent",
+  },
   running: { text: "Generating", tone: "accent" },
   review_ready: { text: "Ready to Review", tone: "safe" },
   failed: { text: "Needs Attention", tone: "danger" },
@@ -48,8 +52,11 @@ const JOB_STATUS_LABEL: Record<
 const STAGE_FRIENDLY: Record<string, string> = {
   script_compile: "Writing Script",
   voice_align: "Recording Voices",
+  storyboard_preview: "Preview Ready",
   art_depth: "Creating Visuals",
-  music: "Adding Music",
+  blender_3d: "Rendering 3D Scenes",
+  render_cinema: "Full Cinema Render",
+  music: "Adding Music & SFX",
   render_60fps: "Rendering 60fps Video",
   qa_vlm: "Quality Check",
   review_ready: "Ready to Watch",

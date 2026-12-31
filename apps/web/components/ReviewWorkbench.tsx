@@ -23,13 +23,17 @@ import {
   XCircle,
 } from "lucide-react";
 import type { LiveEpisode } from "@/lib/bff/server-client";
+import { formatStudioStyleLabel } from "@/lib/bff/job-progress";
 import type {
   PipelineStage,
   ReviewCandidate,
+  StudioStyleId,
   TicketAction,
 } from "@/lib/bff/studio-data";
 
 export type ReviewWorkbenchCandidate = ReviewCandidate & {
+  studioStyle?: StudioStyleId | null;
+  viralCriticScore?: number | null;
   mediaAvailability?: LiveEpisode["mediaAvailability"];
 };
 
@@ -456,6 +460,22 @@ export function ReviewWorkbench({
                 <span className="studio-pill-safe text-[11px]">
                   {STAGE_BADGES[active.stage]}
                 </span>
+                {formatStudioStyleLabel(active.studioStyle) && (
+                  <span
+                    data-testid="review-studio-style-pill"
+                    className="studio-pill-accent text-[11px]"
+                  >
+                    {formatStudioStyleLabel(active.studioStyle)}
+                  </span>
+                )}
+                {typeof active.viralCriticScore === "number" && (
+                  <span
+                    data-testid="review-viral-score-pill"
+                    className="studio-pill-safe text-[11px] tabular-nums"
+                  >
+                    Viral Score {Math.round(active.viralCriticScore)}/100
+                  </span>
+                )}
               </div>
               <p className="text-xs text-studio-muted mt-0.5">
                 {active.profileLabel} · Smooth 60fps preview

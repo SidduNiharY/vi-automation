@@ -342,7 +342,9 @@ services:
       - ./data/approved-exports:/data/approved-exports
       - ./data/review-out:/data/review-out
       - ./data/mac-inbox:/data/mac-inbox:ro
-      - ./data/models:/opt/models:ro
+      - ${VI_MODELS_HOST_DIR:-./data/models}:/opt/models:ro
+      - ${VI_ASSETS_3D_HOST_DIR:-./data/assets-3d}:/opt/assets-3d:ro
+      - ./data/sfx-pack:/opt/sfx-pack:ro
       - ./data/voice-out:/data/voice-out:rw
       - ./data/asset-cache:/data/asset-cache:rw
       - ./data/status:/data/status:rw
@@ -390,7 +392,7 @@ services:
     volumes:
       - ./data/render-bundles:/data/render-bundles
       - ./data/voice-out:/data/voice-out
-      - ./data/models:/opt/models:ro
+      - ${VI_MODELS_HOST_DIR:-./data/models}:/opt/models:ro
       - /run/gpu-arbiter:/run/gpu-arbiter
     environment:
       HOME: /tmp
@@ -432,6 +434,7 @@ services:
     volumes:
       - ./data/render-bundles:/data/render-bundles:ro
       - ./data/render-out:/data/render-out
+      - ./data/sfx-pack:/opt/sfx-pack:ro
     environment:
       HOME: /tmp
       XDG_CONFIG_HOME: /tmp/.config
@@ -551,7 +554,7 @@ services:
       - ./data/mac-uploads:/data/mac-uploads
       - ./data/review-out:/data/review-out:ro
       - ./data/approved-exports:/data/approved-exports:ro
-      - ./data/models:/opt/models:ro
+      - ${VI_MODELS_HOST_DIR:-./data/models}:/opt/models:ro
       - ./data/status:/data/status:ro
     secrets:
       - pg_app_pw
@@ -657,7 +660,8 @@ services:
       - "127.0.0.1:18301:18301"
     volumes:
       - ./data/render-bundles:/data/render-bundles:ro
-      - ./data/render-out:/data/render-out:ro
+      - ./data/render-out:/data/render-out
+      - ./data/sfx-pack:/opt/sfx-pack:ro
     environment:
       HOME: /tmp
       PORT: "18301"
@@ -708,7 +712,7 @@ services:
                 - video
                 - utility
     volumes:
-      - ./data/models:/opt/models:ro
+      - ${VI_MODELS_HOST_DIR:-./data/models}:/opt/models:ro
       - ./data/comfyui-out:/data/comfyui-out
       - /run/gpu-arbiter:/run/gpu-arbiter
     environment:
@@ -767,6 +771,45 @@ services:
       vi-squid:
         condition: service_healthy
 
+  # Headless Blender 3D Studio Engine (U34, VSEC-06, VSEC-07).
+  # Runs strictly with network_mode: none; pure CLI subprocess invocation.
+  vi-blender:
+    <<: *hardened-baseline
+    container_name: vi-blender-1
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.blender
+    init: true
+    network_mode: none
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    cpus: "3.0"
+    pids_limit: 200
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+    volumes:
+      - ${VI_ASSETS_3D_HOST_DIR:-./data/assets-3d}:/opt/assets-3d:ro
+      - ./data/render-bundles:/data/render-bundles:ro
+      - ./data/render-out:/data/render-out
+      - /run/gpu-arbiter:/run/gpu-arbiter
+    environment:
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp/cache
+      HF_HUB_OFFLINE: "1"
+      BLENDER_USER_CONFIG: /tmp/blender-config
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "blender", "--version"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
   # Ephemeral zero-trust model provisioner (U25, VSEC-19, VSEC-39).
   # Only starts explicitly via `--profile model-pull`; sole client allowed on allow_models.txt.
   vi-model-pull:
@@ -793,7 +836,7 @@ services:
       vi_egress_internal:
         ipv4_address: 10.250.20.16
     volumes:
-      - ./data/models:/opt/models
+      - ${VI_MODELS_HOST_DIR:-./data/models}:/opt/models
       - ./data/status:/data/status
       - ./config/model_catalog.yaml:/app/config/model_catalog.yaml:ro
     environment:

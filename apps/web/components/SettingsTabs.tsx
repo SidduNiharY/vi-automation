@@ -310,86 +310,126 @@ export function SettingsTabs({
             </div>
           </div>
 
-          {/* Model Catalog Cards */}
-          <div className="space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-studio-ink">
-                AI Models for Your Laptop (RTX 3060 · 6 GB)
-              </h3>
-              <p className="text-xs text-studio-muted mt-0.5">
-                All models below are commercially safe and sized to fit your
-                hardware cleanly.
-              </p>
-            </div>
+          {/* Model Catalog Cards grouped by Storage Tier */}
+          {(() => {
+            const internalModels = modelsData.models.filter(
+              (m) => m.storageTier !== "external_ssd",
+            );
+            const externalModels = modelsData.models.filter(
+              (m) => m.storageTier === "external_ssd",
+            );
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {modelsData.models.map((model) => {
-                const badge = statusPillForModel(model.status);
-                const pullCmd = pullCommandForModel(model.id, model.backend);
-                const isCopied = copiedId === model.id;
+            const renderModelGrid = (items: typeof modelsData.models) => (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {items.map((model) => {
+                  const badge = statusPillForModel(model.status);
+                  const pullCmd = pullCommandForModel(model.id, model.backend);
+                  const isCopied = copiedId === model.id;
 
-                return (
-                  <div
-                    key={model.id}
-                    data-testid={`model-card-${model.id}`}
-                    className="studio-card p-4 space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-semibold text-studio-ink">
-                          {model.displayName}
-                        </h4>
-                        <p className="text-xs text-studio-muted">{model.role}</p>
+                  return (
+                    <div
+                      key={model.id}
+                      data-testid={`model-card-${model.id}`}
+                      className="studio-card p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="text-sm font-semibold text-studio-ink">
+                            {model.displayName}
+                          </h4>
+                          <p className="text-xs text-studio-muted">
+                            {model.role}
+                          </p>
+                        </div>
+                        <span className={`${badge.className} shrink-0`}>
+                          {badge.label}
+                        </span>
                       </div>
-                      <span className={`${badge.className} shrink-0`}>
-                        {badge.label}
-                      </span>
-                    </div>
 
-                    <div className="flex flex-wrap gap-1.5 text-[11px]">
-                      <span className="studio-pill">{model.vramFit}</span>
-                      <span className="studio-pill">
-                        {model.sizeGb > 0 ? `${model.sizeGb} GB` : "Lightweight"}
-                      </span>
-                      <span className="studio-pill-safe">{model.license}</span>
-                    </div>
-
-                    {model.detail && (
-                      <p className="text-xs text-studio-muted">{model.detail}</p>
-                    )}
-
-                    {!model.installed && (
-                      <div className="studio-subcard p-2.5 flex items-center justify-between gap-2">
-                        <code className="text-[11px] font-mono text-studio-muted truncate">
-                          {pullCmd}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyCommand(model.id, pullCmd)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-studio-border bg-studio-panel px-2.5 py-1 text-[11px] font-medium text-studio-ink hover:bg-studio-hover shrink-0"
-                        >
-                          {isCopied ? (
-                            <>
-                              <Check
-                                className="h-3 w-3 text-studio-safe-text"
-                                aria-hidden="true"
-                              />
-                              <span>Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" aria-hidden="true" />
-                              <span>Copy Pull</span>
-                            </>
-                          )}
-                        </button>
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        <span className="studio-pill">{model.vramFit}</span>
+                        <span className="studio-pill">
+                          {model.sizeGb > 0
+                            ? `${model.sizeGb} GB`
+                            : "Lightweight"}
+                        </span>
+                        <span className="studio-pill-safe">
+                          {model.license}
+                        </span>
                       </div>
-                    )}
+
+                      {model.detail && (
+                        <p className="text-xs text-studio-muted">
+                          {model.detail}
+                        </p>
+                      )}
+
+                      {!model.installed && (
+                        <div className="studio-subcard p-2.5 flex items-center justify-between gap-2">
+                          <code className="text-[11px] font-mono text-studio-muted truncate">
+                            {pullCmd}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCommand(model.id, pullCmd)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-studio-border bg-studio-panel px-2.5 py-1 text-[11px] font-medium text-studio-ink hover:bg-studio-hover shrink-0"
+                          >
+                            {isCopied ? (
+                              <>
+                                <Check
+                                  className="h-3 w-3 text-studio-safe-text"
+                                  aria-hidden="true"
+                                />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" aria-hidden="true" />
+                                <span>Copy Pull</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+
+            return (
+              <div className="space-y-6">
+                <div className="space-y-3" data-testid="models-tier-internal">
+                  <div>
+                    <h3 className="text-sm font-semibold text-studio-ink">
+                      Internal NVMe — Fits on jarvis (RTX 3060 · 6 GB)
+                    </h3>
+                    <p className="text-xs text-studio-muted mt-0.5">
+                      Core commercially safe local models sized to fit directly
+                      on your laptop&apos;s internal drive.
+                    </p>
                   </div>
-                );
-              })}
-            </div>
-          </div>
+                  {renderModelGrid(internalModels)}
+                </div>
+
+                {externalModels.length > 0 && (
+                  <div className="space-y-3" data-testid="models-tier-external">
+                    <div>
+                      <h3 className="text-sm font-semibold text-studio-ink">
+                        External SSD Optional Tier
+                      </h3>
+                      <p className="text-xs text-studio-muted mt-0.5">
+                        Plug in an external SSD and set{" "}
+                        <span className="font-mono">VI_MODELS_HOST_DIR</span> to
+                        unlock expanded voice, music, and local motion models.
+                      </p>
+                    </div>
+                    {renderModelGrid(externalModels)}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <details className="studio-card p-4 group">
             <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-studio-muted hover:text-studio-ink">

@@ -7,22 +7,30 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Box,
   CheckCircle2,
   ChevronDown,
+  Clapperboard,
+  Eye,
+  Film,
   Flame,
   Loader2,
   Mic,
   Monitor,
+  Palette,
   Play,
+  Rocket,
   Smartphone,
   Sparkles,
   Users,
+  Volume2,
   Wand2,
 } from "lucide-react";
 import {
   computeElapsedSinceIso,
   describeJobProgress,
   formatElapsedSeconds,
+  formatStudioStyleLabel,
 } from "@/lib/bff/job-progress";
 import type {
   ChannelProfileId,
@@ -32,6 +40,9 @@ import type {
   GenerationJobSummary,
   GenerationRecipe,
   HookCandidateOption,
+  ProductionMode,
+  StudioStyleId,
+  ViralCriticBreakdown,
 } from "@/lib/bff/studio-data";
 
 interface ConceptStudioProps {
@@ -166,9 +177,124 @@ function buildStarterBeats(topic: string): EditableStoryBeatDraft[] {
   ];
 }
 
+const STUDIO_STYLE_CARDS: {
+  id: StudioStyleId;
+  title: string;
+  desc: string;
+  icon: typeof Sparkles;
+}[] = [
+  {
+    id: "auto_mix",
+    title: "Auto-Mix Studio",
+    desc: "Blends 3D animation, illustrated depth & motion per shot",
+    icon: Sparkles,
+  },
+  {
+    id: "zack_3d",
+    title: "3D Explainer (Zack D. Style)",
+    desc: "Fast 2s cuts, studio 3D cutaways & punchy sound effects",
+    icon: Box,
+  },
+  {
+    id: "fern_mystery",
+    title: "Moody Mystery (Fern / LEMMiNO)",
+    desc: "Atmospheric 3D dioramas & suspenseful storytelling",
+    icon: Eye,
+  },
+  {
+    id: "kurzgesagt_visual",
+    title: "Animated Visuals (Kurzgesagt)",
+    desc: "Colorful animated visual metaphors & energetic pacing",
+    icon: Palette,
+  },
+  {
+    id: "cinematic_thriller",
+    title: "Animated Short Film",
+    desc: "Dramatic illustrated 3D parallax & multi-character acting",
+    icon: Film,
+  },
+];
+
+const CRITIC_WIDTH_CLASS: Record<number, string> = {
+  0: "w-0",
+  10: "w-[10%]",
+  20: "w-[20%]",
+  30: "w-[30%]",
+  40: "w-[40%]",
+  50: "w-[50%]",
+  60: "w-[60%]",
+  70: "w-[70%]",
+  80: "w-[80%]",
+  90: "w-[90%]",
+  100: "w-full",
+};
+
+function criticBarWidth(score: number, maxScore: number): string {
+  if (maxScore <= 0 || score <= 0) return "w-0";
+  const pct = Math.min(100, Math.max(10, Math.round((score / maxScore) * 10) * 10));
+  return CRITIC_WIDTH_CLASS[pct] ?? "w-[50%]";
+}
+
+function parseCriticReportFromApi(raw: unknown): ViralCriticBreakdown | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const totalScore =
+    typeof rec.total_score === "number"
+      ? rec.total_score
+      : typeof rec.totalScore === "number"
+        ? rec.totalScore
+        : -1;
+  if (totalScore < 0) return null;
+  return {
+    totalScore,
+    passed:
+      typeof rec.passed === "boolean" ? rec.passed : totalScore >= 82,
+    hookShock:
+      typeof rec.hook_shock === "number"
+        ? rec.hook_shock
+        : typeof rec.hookShock === "number"
+          ? rec.hookShock
+          : 0,
+    causalTension:
+      typeof rec.causal_tension === "number"
+        ? rec.causal_tension
+        : typeof rec.causalTension === "number"
+          ? rec.causalTension
+          : 0,
+    visualDensity:
+      typeof rec.visual_density === "number"
+        ? rec.visual_density
+        : typeof rec.visualDensity === "number"
+          ? rec.visualDensity
+          : 0,
+    audioSfxCraft:
+      typeof rec.audio_sfx_craft === "number"
+        ? rec.audio_sfx_craft
+        : typeof rec.audioSfxCraft === "number"
+          ? rec.audioSfxCraft
+          : 0,
+    payoffLoop:
+      typeof rec.payoff_loop === "number"
+        ? rec.payoff_loop
+        : typeof rec.payoffLoop === "number"
+          ? rec.payoffLoop
+          : 0,
+    hasSlideshowViolation: Boolean(
+      rec.has_slideshow_violation ?? rec.hasSlideshowViolation ?? false,
+    ),
+    summary: typeof rec.summary === "string" ? rec.summary : "",
+  };
+}
+
 function stageIndexOf(stageId: string, status: GenerationJobSummary["status"]): number {
   if (status === "review_ready" || stageId === "review_ready") {
     return PROGRESS_STAGES.length;
+  }
+  if (status === "awaiting_cinema_approval" || stageId === "storyboard_preview") {
+    return 2;
+  }
+  if (stageId === "blender_3d" || stageId === "render_cinema") {
+    return 2;
   }
   const idx = PROGRESS_STAGES.findIndex((s) => s.id === stageId);
   return idx >= 0 ? idx : 0;
@@ -202,6 +328,8 @@ export function ConceptStudio({
     channelProfileId:
       initialConcepts[0]?.channelProfileId ?? "tech_ai_explainers",
     targetFormat: "short_9x16",
+    studioStyle: "auto_mix",
+    productionMode: "preview_first",
     styleKit: "cobalt-studio",
     voiceCast: "multi_speaker_cast",
     tierMode: "free_local",
@@ -222,7 +350,10 @@ export function ConceptStudio({
   const [activeJob, setActiveJob] = useState<GenerationJobSummary | null>(
     () =>
       initialJobs.find(
-        (j) => j.status === "queued" || j.status === "running",
+        (j) =>
+          j.status === "queued" ||
+          j.status === "running" ||
+          j.status === "awaiting_cinema_approval",
       ) ?? null,
   );
   const [recentJobs, setRecentJobs] =
@@ -234,6 +365,8 @@ export function ConceptStudio({
 
   const isGenerating =
     activeJob?.status === "queued" || activeJob?.status === "running";
+  const isAwaitingCinemaApproval =
+    activeJob?.status === "awaiting_cinema_approval";
   const activeJobId = activeJob?.jobId ?? null;
   const activeJobStatus = activeJob?.status ?? null;
 
@@ -266,10 +399,21 @@ export function ConceptStudio({
           episode_id?: string | null;
           status?: GenerationJobSummary["status"];
           current_stage?: string;
+          studio_style?: StudioStyleId;
+          production_mode?: ProductionMode;
+          viral_critic_score?: number | null;
+          viral_critic_report?: unknown;
+          preview_ready?: boolean;
           error_detail?: string | null;
           error_message?: string | null;
         };
         if (cancelled) return;
+
+        const parsedReport = parseCriticReportFromApi(data.viral_critic_report);
+        const parsedScore =
+          typeof data.viral_critic_score === "number"
+            ? data.viral_critic_score
+            : parsedReport?.totalScore ?? undefined;
 
         setActiveJob((prev) => {
           if (!prev || prev.jobId !== activeJobId) return prev;
@@ -278,6 +422,14 @@ export function ConceptStudio({
             episodeId: data.episode_id ?? prev.episodeId,
             status: data.status ?? prev.status,
             currentStage: data.current_stage ?? prev.currentStage,
+            studioStyle: data.studio_style ?? prev.studioStyle,
+            productionMode: data.production_mode ?? prev.productionMode,
+            viralCriticScore: parsedScore ?? prev.viralCriticScore,
+            viralCriticReport: parsedReport ?? prev.viralCriticReport,
+            previewReady:
+              typeof data.preview_ready === "boolean"
+                ? data.preview_ready
+                : prev.previewReady,
           };
         });
         setRecentJobs((prev) =>
@@ -288,6 +440,14 @@ export function ConceptStudio({
                   episodeId: data.episode_id ?? row.episodeId,
                   status: data.status ?? row.status,
                   currentStage: data.current_stage ?? row.currentStage,
+                  studioStyle: data.studio_style ?? row.studioStyle,
+                  productionMode: data.production_mode ?? row.productionMode,
+                  viralCriticScore: parsedScore ?? row.viralCriticScore,
+                  viralCriticReport: parsedReport ?? row.viralCriticReport,
+                  previewReady:
+                    typeof data.preview_ready === "boolean"
+                      ? data.preview_ready
+                      : row.previewReady,
                 }
               : row,
           ),
@@ -367,6 +527,19 @@ export function ConceptStudio({
     }
   }
 
+  function buildApiRecipePayload() {
+    return {
+      ...recipe,
+      studio_style: recipe.studioStyle,
+      production_mode: recipe.productionMode,
+      target_format: recipe.targetFormat,
+      style_kit: recipe.styleKit,
+      voice_cast: recipe.voiceCast,
+      tier_mode: recipe.tierMode,
+      seamless_loop: recipe.seamlessLoop,
+    };
+  }
+
   async function handleGenerateHooks() {
     setIsBusy(true);
     setErrorNotice(null);
@@ -381,7 +554,9 @@ export function ConceptStudio({
           concept_title: effectiveTitle,
           notes: topicNotes.trim(),
           target_format: recipe.targetFormat,
-          recipe,
+          studio_style: recipe.studioStyle,
+          production_mode: recipe.productionMode,
+          recipe: buildApiRecipePayload(),
         }),
       });
       const data = (await res.json()) as {
@@ -463,7 +638,7 @@ export function ConceptStudio({
             notes: topicNotes.trim(),
             source_urls: urls,
           },
-          recipe,
+          recipe: buildApiRecipePayload(),
           hook_candidates: hookCandidates.map((h) => ({
             index: h.index,
             archetype: h.archetype,
@@ -484,6 +659,11 @@ export function ConceptStudio({
         status?: GenerationJobSummary["status"];
         current_stage?: string;
         created_at?: string;
+        studio_style?: StudioStyleId;
+        production_mode?: ProductionMode;
+        viral_critic_score?: number | null;
+        viral_critic_report?: unknown;
+        preview_ready?: boolean;
         detail?: string;
       };
       if (!res.ok || !data.job_id) {
@@ -503,14 +683,87 @@ export function ConceptStudio({
         currentStage: data.current_stage ?? "script_compile",
         selectedHookIdx,
         createdAtIso: data.created_at ?? new Date().toISOString(),
+        studioStyle: data.studio_style ?? recipe.studioStyle,
+        productionMode: data.production_mode ?? recipe.productionMode,
+        viralCriticScore: data.viral_critic_score ?? null,
+        viralCriticReport: parseCriticReportFromApi(data.viral_critic_report),
+        previewReady: Boolean(data.preview_ready),
       };
       setActiveJob(createdJob);
       setRecentJobs((prev) => [createdJob, ...prev]);
       setStatusNotice(
-        "Your video is now being created! Stay on this page to watch live progress.",
+        recipe.productionMode === "preview_first"
+          ? "Creating your ~2-minute Storyboard & Voice Preview now! Stay here to listen and approve."
+          : "Full Autopilot Cinema render started! Stay here to watch live progress.",
       );
     } catch {
       setErrorNotice("Could not reach the studio backend to start your video.");
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  async function handleApproveCinemaRender() {
+    if (!activeJob) return;
+    setIsBusy(true);
+    setErrorNotice(null);
+    setStatusNotice(null);
+    try {
+      const res = await fetch(
+        `/api/v1/jobs/${encodeURIComponent(activeJob.jobId)}/approve-cinema`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            owner_overrides: {
+              beats,
+              studio_style: activeJob.studioStyle ?? recipe.studioStyle,
+            },
+          }),
+        },
+      );
+      const data = (await res.json()) as {
+        status?: GenerationJobSummary["status"];
+        current_stage?: string;
+        episode_id?: string | null;
+        detail?: string;
+      };
+      if (!res.ok) {
+        setErrorNotice(
+          data.detail ??
+            `Could not approve full cinema render (HTTP ${res.status}).`,
+        );
+        return;
+      }
+      const nextStatus = data.status ?? "queued";
+      const nextStage = data.current_stage ?? "render_cinema";
+      setActiveJob((prev) =>
+        prev
+          ? {
+              ...prev,
+              episodeId: data.episode_id ?? prev.episodeId,
+              status: nextStatus,
+              currentStage: nextStage,
+            }
+          : prev,
+      );
+      setRecentJobs((prev) =>
+        prev.map((row) =>
+          row.jobId === activeJob.jobId
+            ? {
+                ...row,
+                episodeId: data.episode_id ?? row.episodeId,
+                status: nextStatus,
+                currentStage: nextStage,
+              }
+            : row,
+        ),
+      );
+      setStatusNotice(
+        "Approved! Full 3D & 60fps cinema rendering has started on jarvis.",
+      );
+    } catch {
+      setErrorNotice("Could not reach the studio backend to start full render.");
     } finally {
       setIsBusy(false);
     }
@@ -526,57 +779,73 @@ export function ConceptStudio({
 
   return (
     <div className="space-y-6" data-testid="concept-studio-workbench">
-      {/* Compact Live Generating Banner visible on Steps 1-3 */}
-      {activeJob && isGenerating && step !== 4 && activeProgress && (
-        <div
-          data-testid="create-top-generating-banner"
-          aria-live="polite"
-          className="studio-card border-studio-accent/45 p-4 space-y-2.5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Loader2
-                className="h-4 w-4 text-studio-accent-text animate-spin shrink-0"
-                aria-hidden="true"
-              />
-              <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-semibold text-studio-ink">
-                  {activeProgress.headline}
-                </p>
-                <p className="text-xs text-studio-muted truncate">
-                  {activeJob.conceptTitle}
-                </p>
+      {/* Compact Live Generating or Preview-Ready Banner visible on Steps 1-3 */}
+      {activeJob &&
+        (isGenerating || isAwaitingCinemaApproval) &&
+        step !== 4 &&
+        activeProgress && (
+          <div
+            data-testid="create-top-generating-banner"
+            aria-live="polite"
+            className="studio-card border-studio-accent/45 p-4 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {isGenerating ? (
+                  <Loader2
+                    className="h-4 w-4 text-studio-accent-text animate-spin shrink-0"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Clapperboard
+                    className="h-4 w-4 text-studio-safe-text shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-semibold text-studio-ink">
+                    {activeProgress.headline}
+                  </p>
+                  <p className="text-xs text-studio-muted truncate">
+                    {activeJob.conceptTitle}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {isGenerating && (
+                  <span className="studio-pill tabular-nums">
+                    Elapsed: {formatElapsedSeconds(activeElapsedSec)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-testid="btn-jump-to-progress"
+                  onClick={() => setStep(4)}
+                  className="studio-btn-secondary py-1.5 px-3 text-xs"
+                >
+                  <span>
+                    {isAwaitingCinemaApproval
+                      ? "Review Preview"
+                      : "View Progress"}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="studio-pill tabular-nums">
-                Elapsed: {formatElapsedSeconds(activeElapsedSec)}
-              </span>
-              <button
-                type="button"
-                data-testid="btn-jump-to-progress"
-                onClick={() => setStep(4)}
-                className="studio-btn-secondary py-1.5 px-3 text-xs"
-              >
-                <span>View Progress</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+            <div
+              role="progressbar"
+              aria-label="Active video generation progress"
+              aria-valuenow={activeProgress.percent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-1.5 w-full rounded-full bg-studio-border overflow-hidden"
+            >
+              <div
+                className={`h-full rounded-full bg-studio-accent transition-all duration-500 ${activeProgress.widthClass}`}
+              />
             </div>
           </div>
-          <div
-            role="progressbar"
-            aria-label="Active video generation progress"
-            aria-valuenow={activeProgress.percent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="h-1.5 w-full rounded-full bg-studio-border overflow-hidden"
-          >
-            <div
-              className={`h-full rounded-full bg-studio-accent transition-all duration-500 ${activeProgress.widthClass}`}
-            />
-          </div>
-        </div>
-      )}
+        )}
 
       {/* 4-Step Progress Bar */}
       <nav
@@ -810,35 +1079,83 @@ export function ConceptStudio({
             </p>
           </div>
 
-          {/* Video Format Cards */}
+          {/* Studio Style Selector */}
           <div className="space-y-2.5">
             <div>
               <h3 className="text-sm font-semibold text-studio-ink">
-                Video Format
+                Studio Style
               </h3>
               <p className="text-xs text-studio-muted">
-                Choose the screen shape for where you plan to post
+                Pick the visual storytelling style — zero static slide templates
               </p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {STUDIO_STYLE_CARDS.map((styleOpt) => {
+                const Icon = styleOpt.icon;
+                const active = recipe.studioStyle === styleOpt.id;
+                return (
+                  <button
+                    key={styleOpt.id}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`studio-style-${styleOpt.id}`}
+                    onClick={() =>
+                      setRecipe((prev) => ({
+                        ...prev,
+                        studioStyle: styleOpt.id,
+                      }))
+                    }
+                    className={
+                      active
+                        ? "text-left rounded-2xl border-2 border-studio-accent bg-studio-accent/10 p-4 space-y-2 transition-all"
+                        : "text-left rounded-2xl border border-studio-border bg-studio-elevated p-4 hover:bg-studio-hover space-y-2 transition-all"
+                    }
+                  >
+                    <div className="flex items-center justify-between">
+                      <Icon
+                        className="h-5 w-5 text-studio-accent-text"
+                        aria-hidden="true"
+                      />
+                      {active && (
+                        <CheckCircle2
+                          className="h-4 w-4 text-studio-accent-text"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <p className="text-sm font-semibold text-studio-ink">
+                      {styleOpt.title}
+                    </p>
+                    <p className="text-xs text-studio-muted">{styleOpt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Video Length Cards */}
+          <div className="space-y-2.5">
+            <div>
+              <h3 className="text-sm font-semibold text-studio-ink">
+                Video Length
+              </h3>
+              <p className="text-xs text-studio-muted">
+                Choose the screen shape and runtime for your video
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
                 {
                   id: "short_9x16" as const,
-                  title: "Short / Reel (9:16)",
-                  desc: "Vertical 45–60s video for YouTube Shorts and Instagram Reels",
+                  title: "Short / Reel · 35–58s",
+                  desc: "12–16 rapid visual shots (9:16 vertical for Shorts & Reels)",
                   icon: Smartphone,
                 },
                 {
-                  id: "long_16x9" as const,
-                  title: "Full Video (16:9)",
-                  desc: "Widescreen 6–10 minute deep-dive for YouTube",
+                  id: "mini_film_16x9" as const,
+                  title: "Mini-Film · 2–5 min",
+                  desc: "16:9 horizontal cinema documentary with full chapter pacing",
                   icon: Monitor,
-                },
-                {
-                  id: "long_plus_3_shorts" as const,
-                  title: "Full Video + 3 Shorts",
-                  desc: "One widescreen episode plus 3 vertical highlight clips",
-                  icon: Sparkles,
                 },
               ].map((opt) => {
                 const Icon = opt.icon;
@@ -874,6 +1191,70 @@ export function ConceptStudio({
                       {opt.title}
                     </p>
                     <p className="text-xs text-studio-muted">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Creation Mode */}
+          <div className="space-y-2.5">
+            <div>
+              <h3 className="text-sm font-semibold text-studio-ink">
+                Creation Mode
+              </h3>
+              <p className="text-xs text-studio-muted">
+                Preview the storyboard and voice first, or let jarvis render
+                end-to-end automatically
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                {
+                  id: "preview_first" as const,
+                  title: "Preview First (~2 min)",
+                  desc: "Check storyboard frames, hear the real voice & Viral Score before full render",
+                  icon: Clapperboard,
+                },
+                {
+                  id: "full_autopilot" as const,
+                  title: "Full Autopilot Cinema",
+                  desc: "Runs unattended until your finished 60fps cinema video is ready",
+                  icon: Rocket,
+                },
+              ].map((modeOpt) => {
+                const Icon = modeOpt.icon;
+                const active = recipe.productionMode === modeOpt.id;
+                return (
+                  <button
+                    key={modeOpt.id}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`production-mode-${modeOpt.id}`}
+                    onClick={() =>
+                      setRecipe((prev) => ({
+                        ...prev,
+                        productionMode: modeOpt.id,
+                      }))
+                    }
+                    className={
+                      active
+                        ? "text-left rounded-2xl border-2 border-studio-accent bg-studio-accent/10 p-4 flex items-start gap-3"
+                        : "text-left rounded-2xl border border-studio-border bg-studio-elevated p-4 hover:bg-studio-hover flex items-start gap-3"
+                    }
+                  >
+                    <Icon
+                      className="h-5 w-5 text-studio-accent-text shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-studio-ink">
+                        {modeOpt.title}
+                      </p>
+                      <p className="text-xs text-studio-muted">
+                        {modeOpt.desc}
+                      </p>
+                    </div>
                   </button>
                 );
               })}
@@ -1161,7 +1542,7 @@ export function ConceptStudio({
           </div>
 
           {/* Clean Choice Summary */}
-          <div className="studio-subcard p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="studio-subcard p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
             <div>
               <span className="text-studio-muted block">Topic</span>
               <span className="font-semibold text-studio-ink">
@@ -1169,17 +1550,22 @@ export function ConceptStudio({
               </span>
             </div>
             <div>
-              <span className="text-studio-muted block">Format &amp; Voice</span>
+              <span className="text-studio-muted block">Studio Style</span>
               <span className="font-semibold text-studio-ink">
-                {recipe.targetFormat === "short_9x16"
-                  ? "Short / Reel (9:16)"
-                  : recipe.targetFormat === "long_16x9"
-                    ? "Full Video (16:9)"
-                    : "Full Video + 3 Shorts"}{" "}
+                {formatStudioStyleLabel(recipe.studioStyle) ?? "Auto-Mix Studio"}
+              </span>
+            </div>
+            <div>
+              <span className="text-studio-muted block">Length &amp; Mode</span>
+              <span className="font-semibold text-studio-ink">
+                {recipe.targetFormat === "mini_film_16x9" ||
+                recipe.targetFormat === "long_16x9"
+                  ? "Mini-Film (16:9)"
+                  : "Short / Reel (9:16)"}{" "}
                 ·{" "}
-                {recipe.voiceCast === "multi_speaker_cast"
-                  ? "Multi-Speaker Cast"
-                  : "Solo Narrator"}
+                {recipe.productionMode === "preview_first"
+                  ? "Preview First"
+                  : "Full Autopilot"}
               </span>
             </div>
             <div>
@@ -1252,6 +1638,10 @@ export function ConceptStudio({
                   ) : activeJob.status === "review_ready" ? (
                     <div className="h-9 w-9 rounded-xl bg-studio-safe-bg/15 border border-studio-safe-border/35 flex items-center justify-center text-studio-safe-text shrink-0">
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                  ) : isAwaitingCinemaApproval ? (
+                    <div className="h-9 w-9 rounded-xl bg-studio-accent/15 border border-studio-accent/35 flex items-center justify-center text-studio-accent-text shrink-0">
+                      <Clapperboard className="h-4 w-4" aria-hidden="true" />
                     </div>
                   ) : (
                     <div className="h-9 w-9 rounded-xl bg-studio-danger-bg/15 border border-studio-danger-border/35 flex items-center justify-center text-studio-danger-text shrink-0">
@@ -1356,6 +1746,160 @@ export function ConceptStudio({
                   );
                 })}
               </ol>
+
+              {/* Storyboard + Studio Voice Preview & Viral Critic Card (Mode A Gate) */}
+              {isAwaitingCinemaApproval && (
+                <div
+                  data-testid="cinema-preview-approval-card"
+                  className="rounded-2xl border-2 border-studio-accent/50 bg-studio-panel p-5 space-y-5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <h4 className="text-base font-semibold text-studio-ink">
+                        Storyboard &amp; Voice Preview Ready
+                      </h4>
+                      <p className="text-xs text-studio-muted">
+                        Check the quality score, inspect the keyframes, and
+                        listen to the real studio voice before starting the full
+                        3D cinema render.
+                      </p>
+                    </div>
+                    {typeof (
+                      activeJob.viralCriticScore ??
+                      activeJob.viralCriticReport?.totalScore
+                    ) === "number" && (
+                      <span
+                        data-testid="viral-quality-score-badge"
+                        className="studio-pill-safe text-xs font-semibold py-1 px-3 shrink-0"
+                      >
+                        {Math.round(
+                          activeJob.viralCriticScore ??
+                            activeJob.viralCriticReport?.totalScore ??
+                            85,
+                        )}
+                        /100 · Studio Grade
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Viral Critic 5-Dimension Plain-English Breakdown */}
+                  {activeJob.viralCriticReport && (
+                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs">
+                      {[
+                        {
+                          label: "Opening Hook",
+                          score: activeJob.viralCriticReport.hookShock,
+                          max: 25,
+                        },
+                        {
+                          label: "Story Tension",
+                          score: activeJob.viralCriticReport.causalTension,
+                          max: 25,
+                        },
+                        {
+                          label: "Visual Motion",
+                          score: activeJob.viralCriticReport.visualDensity,
+                          max: 25,
+                        },
+                        {
+                          label: "Sound & SFX",
+                          score: activeJob.viralCriticReport.audioSfxCraft,
+                          max: 15,
+                        },
+                        {
+                          label: "Twist Ending",
+                          score: activeJob.viralCriticReport.payoffLoop,
+                          max: 10,
+                        },
+                      ].map((dim) => (
+                        <div
+                          key={dim.label}
+                          className="studio-subcard p-3 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-studio-muted">
+                              {dim.label}
+                            </span>
+                            <span className="font-semibold text-studio-ink tabular-nums">
+                              {dim.score}/{dim.max}
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-studio-border overflow-hidden">
+                            <div
+                              className={`h-full rounded-full bg-studio-safe-text ${criticBarWidth(
+                                dim.score,
+                                dim.max,
+                              )}`}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Preview Voice Audio Player + Storyboard Keyframes */}
+                  {activeJob.episodeId && activeJob.previewReady && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                      <div className="lg:col-span-5 studio-subcard p-4 space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-studio-ink">
+                          <Volume2
+                            className="h-4 w-4 text-studio-accent-text"
+                            aria-hidden="true"
+                          />
+                          <span>Studio Voice Preview</span>
+                        </div>
+                        <p className="text-xs text-studio-muted">
+                          Listen to the real local voice narration before
+                          committing 3D render time.
+                        </p>
+                        <audio
+                          controls
+                          preload="metadata"
+                          data-testid="preview-voice-audio"
+                          src={`/api/media/${encodeURIComponent(activeJob.episodeId)}/preview_voice`}
+                          className="w-full"
+                        />
+                      </div>
+
+                      <div className="lg:col-span-7 studio-subcard p-4 space-y-2">
+                        <span className="text-xs font-semibold text-studio-ink block">
+                          Storyboard Keyframes
+                        </span>
+                        <img
+                          data-testid="storyboard-grid-image"
+                          src={`/api/media/${encodeURIComponent(activeJob.episodeId)}/storyboard_grid`}
+                          alt={`Storyboard preview frames for ${activeJob.conceptTitle}`}
+                          className="w-full rounded-xl border border-studio-border bg-black"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <span className="text-xs text-studio-muted">
+                      Approving unlocks full Blender 3D animation, sound mixing,
+                      and 60fps cinema rendering on jarvis.
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      data-testid="btn-approve-cinema"
+                      onClick={handleApproveCinemaRender}
+                      className="studio-btn-primary px-5 py-2.5 text-xs"
+                    >
+                      {isBusy ? (
+                        <Loader2
+                          className="h-4 w-4 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Clapperboard className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span>Approve &amp; Render Full Cinema Video</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1381,21 +1925,25 @@ export function ConceptStudio({
                             ? "studio-pill-safe"
                             : job.status === "failed"
                               ? "studio-pill-danger"
-                              : job.status === "awaiting_hook_pick" ||
-                                  job.status === "cancelled"
-                                ? "studio-pill"
-                                : "studio-pill-accent"
+                              : job.status === "awaiting_cinema_approval"
+                                ? "studio-pill-accent"
+                                : job.status === "awaiting_hook_pick" ||
+                                    job.status === "cancelled"
+                                  ? "studio-pill"
+                                  : "studio-pill-accent"
                         }
                       >
                         {job.status === "review_ready"
                           ? "Ready to Watch"
                           : job.status === "failed"
                             ? "Needs Attention"
-                            : job.status === "awaiting_hook_pick"
-                              ? "Pick Opening Hook"
-                              : job.status === "cancelled"
-                                ? "Cancelled"
-                                : "Generating"}
+                            : job.status === "awaiting_cinema_approval"
+                              ? "Preview Ready — Check & Approve"
+                              : job.status === "awaiting_hook_pick"
+                                ? "Pick Opening Hook"
+                                : job.status === "cancelled"
+                                  ? "Cancelled"
+                                  : "Generating"}
                       </span>
                       {job.status === "review_ready" && (
                         <Link

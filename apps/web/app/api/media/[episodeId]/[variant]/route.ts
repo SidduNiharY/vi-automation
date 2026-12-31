@@ -16,6 +16,8 @@ const ALLOWED_MEDIA_VARIANTS = new Set<string>([
   "short_9x16_master",
   "review_beats",
   "review_phone",
+  "preview_voice",
+  "storyboard_grid",
 ]);
 
 interface MediaRouteContext {

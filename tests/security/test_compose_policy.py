@@ -16,7 +16,7 @@ SQUID_CONF = REPO_ROOT / "infra" / "squid" / "squid.conf"
 SQUID_DIR = REPO_ROOT / "infra" / "squid"
 
 TECHRADAR_PORTS = {3000, 3001, 7860, 8384, 11434, 11435, 55432}
-REQUIRED_NO_NETWORK_SERVICES = {"vi-clamav", "vi-intake-parser", "vi-renderer"}
+REQUIRED_NO_NETWORK_SERVICES = {"vi-clamav", "vi-intake-parser", "vi-renderer", "vi-blender"}
 SHA256_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
 PUBLISHED_PORT_RE = re.compile(r"^127\.0\.0\.1:(\d+):(\d+)(?:/(?:tcp|udp))?$")
 
@@ -262,10 +262,16 @@ def test_model_pull_profile_and_jarvis_ollama_override() -> None:
         assert needed in allow_models
 
     jarvis_override = _load_yaml(REPO_ROOT / "compose.jarvis.yaml")
-    assert set(jarvis_override["services"].keys()) == {"vi-worker", "vi-api"}
+    assert set(jarvis_override["services"].keys()) == {"vi-worker", "vi-api", "vi-blender"}
     assert jarvis_override["networks"]["techradar_edge_llm"]["external"] is True
     for svc_name in ("vi-worker", "vi-api"):
         assert (
             jarvis_override["services"][svc_name]["environment"]["VI_OLLAMA_BASE_URL"]
             == "http://techradar-ollama-guard-1:11435"
         )
+    blender = compose["services"]["vi-blender"]
+    assert blender["network_mode"] == "none"
+    assert blender["read_only"] is True
+    assert str(blender["user"]) == "1000:1000"
+    assert "ALL" in blender["cap_drop"]
+    assert blender["healthcheck"]["test"] == ["CMD", "blender", "--version"]

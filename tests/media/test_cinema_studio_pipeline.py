@@ -1,0 +1,517 @@
+"""Phase 12 Cinema Studio tests: U32 Kokoro voice, U34 Blender, U36 Foley/Score, U37 Dual-Mode."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import threading
+import time
+import wave
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from vi_automation.db.models import Base, Episode, GenerationJob
+from vi_automation.media.foley_mixer import (
+    FoleyMixBeatEvent,
+    build_cinema_audio_mix_command,
+    mix_cinema_audio,
+)
+from vi_automation.media.voice_worker import (
+    process_voice_request,
+    resolve_inter_beat_pause_sec,
+    resolve_kokoro_voice,
+)
+from vi_automation.media.voice_worker import scan_once as voice_scan_once
+from vi_automation.worker.main import (
+    RESUME_CINEMA_STAGES,
+    claim_next_generation_job,
+    process_generation_job,
+)
+from vi_automation.worker.pipeline_runner import LivePipelineStageRunner
+
+# Make scripts/ importable for testing blender_scene_compiler & blender_worker cleanly
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[2] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+import blender_scene_compiler  # noqa: E402
+import blender_worker  # noqa: E402
+
+
+def _make_session() -> Session:
+    engine = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    return factory()
+
+
+def _write_test_wav(path: Path, duration_sec: float = 0.4, sample_rate: int = 48000) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frames = max(1, round(duration_sec * sample_rate))
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x10\x00\x10\x00" * frames)
+    return path
+
+
+def _make_fake_sfx_pack(pack_dir: Path) -> Path:
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    files_meta = []
+    for name in (
+        "score_zack_pulse",
+        "score_fern_mystery",
+        "score_kurzgesagt_wonder",
+        "score_thriller_tension",
+        "hook_riser",
+        "whoosh_fast",
+        "impact_sub",
+        "heartbeat_thud",
+        "ui_pop",
+        "tension_tick",
+        "reveal_chime",
+        "bass_drop",
+    ):
+        dur = 2.0 if name.startswith("score_") else 0.25
+        wav_path = _write_test_wav(pack_dir / f"{name}.wav", duration_sec=dur)
+        files_meta.append(
+            {
+                "id": name,
+                "file": wav_path.name,
+                "license": "CC0-1.0",
+                "duration_sec": dur,
+            }
+        )
+    (pack_dir / "manifest.json").write_text(
+        json.dumps({"license": "CC0-1.0", "files": files_meta}, indent=2),
+        encoding="utf-8",
+    )
+    return pack_dir
+
+
+class _FakeKokoroStudio:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, float, str]] = []
+
+    def create(self, text: str, *, voice: str, speed: float, lang: str) -> tuple[list[float], int]:
+        self.calls.append((voice, speed, lang))
+        return [0.04 if i % 2 == 0 else -0.04 for i in range(4800)], 24000
+
+
+def test_u32_kokoro_style_voice_routing_and_dramatic_pauses(tmp_path: Path) -> None:
+    assert resolve_kokoro_voice(speaker_id="narrator", studio_style="zack_3d")[0] == "am_michael"
+    assert (
+        resolve_kokoro_voice(speaker_id="narrator", studio_style="fern_mystery")[0] == "bm_george"
+    )
+    assert (
+        resolve_kokoro_voice(speaker_id="narrator", studio_style="kurzgesagt_visual")[0]
+        == "af_bella"
+    )
+    assert (
+        resolve_kokoro_voice(speaker_id="narrator", studio_style="cinematic_thriller")[0]
+        == "am_adam"
+    )
+    assert resolve_kokoro_voice(speaker_id="challenger", studio_style="zack_3d")[0] == "af_heart"
+    assert resolve_kokoro_voice(speaker_id="expert", studio_style="fern_mystery")[0] == "bm_daniel"
+
+    # Rapid 120ms Zack cut vs 320ms pre-twist silence drop pause
+    assert (
+        resolve_inter_beat_pause_sec(
+            studio_style="zack_3d",
+            current_beat={"emotion": "neutral"},
+            next_beat={"emotion": "intense", "music_state": "pulse", "act": "escalation"},
+        )
+        == 0.12
+    )
+    assert (
+        resolve_inter_beat_pause_sec(
+            studio_style="zack_3d",
+            current_beat={"emotion": "intense"},
+            next_beat={"emotion": "twist", "music_state": "silence_drop", "act": "climax"},
+        )
+        == 0.32
+    )
+
+    ep_dir = tmp_path / "bundles" / "ep-20261231-kokoro01"
+    ep_dir.mkdir(parents=True)
+    req_path = ep_dir / "voice_request.json"
+    req_path.write_text(
+        json.dumps(
+            {
+                "episode_id": "ep-20261231-kokoro01",
+                "studio_style": "fern_mystery",
+                "beats": [
+                    {
+                        "beat_id": "beat-01",
+                        "speaker_id": "narrator",
+                        "emotion": "ominous",
+                        "music_state": "rise",
+                        "narration": "At midnight the signal vanished from every radar screen.",
+                    },
+                    {
+                        "beat_id": "beat-02",
+                        "speaker_id": "challenger",
+                        "emotion": "twist",
+                        "music_state": "silence_drop",
+                        "act": "climax",
+                        "narration": "Yet the receiver kept recording one impossible frequency.",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    fake_kokoro = _FakeKokoroStudio()
+    res = process_voice_request(
+        req_path,
+        voice_out_dir=tmp_path / "voice-out",
+        models_dir=tmp_path / "models",
+        kokoro_engine=fake_kokoro,
+    )
+    assert res["engine"] == "kokoro-onnx"
+    assert res["license_code"] == "Apache-2.0"
+    assert fake_kokoro.calls[0][0] == "bm_george"
+    assert fake_kokoro.calls[0][2] == "en-gb"
+    assert fake_kokoro.calls[1][0] == "af_heart"
+
+    timings = json.loads(
+        (tmp_path / "voice-out" / "ep-20261231-kokoro01" / "beats_timing.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert timings["beats"][0]["pause_after_sec"] == 0.32
+
+
+def test_u36_foley_mixer_builds_and_executes_cinema_bus_with_silence_drop(tmp_path: Path) -> None:
+    sfx_pack = _make_fake_sfx_pack(tmp_path / "sfx-pack")
+    narration = _write_test_wav(tmp_path / "narration.wav", duration_sec=3.0)
+    mixed_out = tmp_path / "mixed_master.wav"
+
+    beats = [
+        FoleyMixBeatEvent(
+            beat_id="beat-01",
+            start_sec=0.0,
+            duration_sec=1.0,
+            sfx_cue="hook_riser",
+            music_state="rise",
+        ),
+        FoleyMixBeatEvent(
+            beat_id="beat-02",
+            start_sec=1.1,
+            duration_sec=0.9,
+            sfx_cue="whoosh_fast",
+            music_state="pulse",
+        ),
+        FoleyMixBeatEvent(
+            beat_id="beat-03",
+            start_sec=2.1,
+            duration_sec=0.9,
+            sfx_cue="bass_drop",
+            music_state="silence_drop",
+        ),
+    ]
+
+    argv, score_name, sfx_count, silence_windows = build_cinema_audio_mix_command(
+        narration_wav=narration,
+        output_wav=mixed_out,
+        beats=beats,
+        studio_style="fern_mystery",
+        sfx_pack_dir=sfx_pack,
+    )
+    assert score_name == "score_fern_mystery"
+    assert sfx_count == 3
+    assert silence_windows == [(1.7, 2.1)]
+    fc = argv[argv.index("-filter_complex") + 1]
+    assert "sine=frequency=110" not in fc
+    assert "sidechaincompress=" in fc
+    assert "volume=0:enable='between(t,1.700,2.100)'" in fc
+    assert "adelay=2100|2100" in fc
+    assert "loudnorm=I=-14:TP=-1.2:LRA=11" in fc
+
+    result = mix_cinema_audio(
+        narration_wav=narration,
+        output_wav=mixed_out,
+        beats=beats,
+        studio_style="fern_mystery",
+        sfx_pack_dir=sfx_pack,
+    )
+    assert Path(result.output_wav).is_file()
+    assert Path(result.output_wav).stat().st_size > 44
+    assert result.score_track == "score_fern_mystery"
+    assert result.sfx_placed_count == 3
+
+
+def test_u34_blender_scene_compiler_validation_and_worker_roundtrip(tmp_path: Path) -> None:
+    validated = blender_scene_compiler.validate_blender_job(
+        {
+            "episode_id": "ep-20261231-blend01",
+            "width": 1080,
+            "height": 1920,
+            "shots": [
+                {
+                    "beat_id": "beat-01",
+                    "stage": "zack_clinical",
+                    "primary_prop": "cutaway_chamber",
+                    "camera_rail": "dolly_push_in",
+                    "accent_color": "#38bdf8",
+                    "cutaway": True,
+                },
+                {
+                    "beat_id": "beat-02",
+                    "stage": "unknown_stage",
+                    "primary_prop": "not_a_prop",
+                    "camera_rail": "invalid_rail",
+                },
+            ],
+        }
+    )
+    assert validated["shots"][0]["stage"] == "zack_clinical"
+    assert validated["shots"][0]["cutaway"] is True
+    assert validated["shots"][1]["stage"] in blender_scene_compiler.SUPPORTED_STAGES
+    assert validated["shots"][1]["primary_prop"] in blender_scene_compiler.SUPPORTED_PROPS
+    assert validated["shots"][1]["camera_rail"] in blender_scene_compiler.SUPPORTED_CAMERA_RAILS
+
+    bundles_dir = tmp_path / "bundles"
+    out_root = tmp_path / "render-out"
+    ep_dir = bundles_dir / "ep-20261231-blend01"
+    ep_dir.mkdir(parents=True)
+    job_path = ep_dir / "blender_job.json"
+    job_path.write_text(json.dumps(validated), encoding="utf-8")
+
+    recorded_cmds: list[list[str]] = []
+
+    def _fake_blender_run(argv: list[str], _timeout: float) -> tuple[int, str, str]:
+        recorded_cmds.append(argv)
+        out_dir = Path(argv[-1])
+        out_dir.mkdir(parents=True, exist_ok=True)
+        shot_png = out_dir / "beat_beat-01_3d.png"
+        shot_png.write_bytes(b"\x89PNG\r\n\x1a\nFAKE_BLENDER_3D_PNG")
+        (out_dir / "blender_result.json").write_text(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "episode_id": "ep-20261231-blend01",
+                    "shot_count": 1,
+                    "shots": [
+                        {
+                            "beat_id": "beat-01",
+                            "filename": shot_png.name,
+                            "media_path": str(shot_png),
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return 0, "ok", ""
+
+    done = blender_worker.scan_once(
+        bundles_dir=bundles_dir,
+        out_root=out_root,
+        gpu_lock_path=tmp_path / "no-lock" / "gpu.lock",
+        runner=_fake_blender_run,
+    )
+    assert done == ["ep-20261231-blend01"]
+    assert recorded_cmds[0][:3] == ["blender", "--background", "--factory-startup"]
+    assert (out_root / "ep-20261231-blend01" / "blender_result.json").is_file()
+    # Second scan skips already-completed episode
+    assert blender_worker.scan_once(bundles_dir=bundles_dir, out_root=out_root) == []
+
+
+def test_u37_dual_mode_preview_first_pause_and_resume_to_cinema_episode(tmp_path: Path) -> None:
+    session = _make_session()
+    bundles_dir = tmp_path / "render-bundles"
+    voice_out_dir = tmp_path / "voice-out"
+    render_out_dir = tmp_path / "render-out"
+    review_out_dir = tmp_path / "review-out"
+    asset_cache_dir = tmp_path / "asset-cache"
+    sfx_pack_dir = _make_fake_sfx_pack(tmp_path / "sfx-pack")
+
+    job = GenerationJob(
+        job_id="job-cinema-preview-1",
+        channel_profile_id="tech_ai_explainers",
+        source_kind="custom_prompt",
+        concept_title="Why Zero-Trust Sandboxes Stop AI Leaks",
+        concept_payload_json={"notes": "Air-gapped containers + Squid egress"},
+        recipe_json={
+            "mode": "generate",
+            "target_format": "youtube_short",
+            "studio_style": "zack_3d",
+            "production_mode": "preview_first",
+            "requires_gpu": False,
+        },
+        status="queued",
+        current_stage="queued",
+        hook_candidates_json=[
+            {
+                "idx": 0,
+                "archetype": "contrarian_stat",
+                "text": "One unguarded shell command can leak every API key in under two seconds.",
+            }
+        ],
+        selected_hook_idx=0,
+        owner_overrides_json={},
+        created_by="owner",
+    )
+    session.add(job)
+    session.commit()
+
+    stop_flag = threading.Event()
+    fake_kokoro = _FakeKokoroStudio()
+    fake_master = b"\x00\x00\x00\x20ftypisomCINEMA_60FPS_MASTER"
+    fake_proxy = b"\x00\x00\x00\x20ftypisomCINEMA_720P_PROXY"
+    seen_render_jobs: list[dict[str, object]] = []
+
+    def _daemon_sim() -> None:
+        while not stop_flag.is_set():
+            voice_scan_once(
+                bundles_dir=bundles_dir,
+                voice_out_dir=voice_out_dir,
+                models_dir=tmp_path / "models",
+                kokoro_engine=fake_kokoro,
+            )
+            if bundles_dir.exists():
+                for bj in bundles_dir.glob("*/blender_job.json"):
+                    ep_id = bj.parent.name
+                    out_ep = render_out_dir / ep_id
+                    res_p = out_ep / "blender_result.json"
+                    if res_p.exists():
+                        continue
+                    spec = json.loads(bj.read_text(encoding="utf-8"))
+                    out_ep.mkdir(parents=True, exist_ok=True)
+                    rendered_shots = []
+                    for shot in spec["shots"]:
+                        fname = f"beat_{shot['beat_id']}_3d.png"
+                        (out_ep / fname).write_bytes(b"\x89PNG\r\n\x1a\nBLENDER_3D_FRAME")
+                        rendered_shots.append({"beat_id": shot["beat_id"], "filename": fname})
+                    res_p.write_text(
+                        json.dumps(
+                            {
+                                "status": "ok",
+                                "episode_id": ep_id,
+                                "shot_count": len(rendered_shots),
+                                "shots": rendered_shots,
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+
+                for rj in bundles_dir.glob("*/render_job.json"):
+                    ep_id = rj.parent.name
+                    out_ep = render_out_dir / ep_id
+                    res_p = out_ep / "render_result.json"
+                    if res_p.exists():
+                        continue
+                    spec = json.loads(rj.read_text(encoding="utf-8"))
+                    seen_render_jobs.append(spec)
+                    prefix = spec["variant_prefix"]
+                    out_ep.mkdir(parents=True, exist_ok=True)
+                    (out_ep / f"{prefix}_master.mp4").write_bytes(fake_master)
+                    (out_ep / f"{prefix}_proxy.mp4").write_bytes(fake_proxy)
+                    (out_ep / "review-beats.jpg").write_bytes(b"\xff\xd8\xff\xe0BEATS")
+                    (out_ep / "review-phone.jpg").write_bytes(b"\xff\xd8\xff\xe0PHONE")
+                    blender_used = sum(1 for b in spec["beats"] if b.get("blender_media_path"))
+                    res_p.write_text(
+                        json.dumps(
+                            {
+                                "status": "ok",
+                                "episode_id": ep_id,
+                                "fps": 60,
+                                "duration_sec": 34.0,
+                                "blender_shots_used": blender_used,
+                                "master_sha256": hashlib.sha256(fake_master).hexdigest(),
+                                "proxy_sha256": hashlib.sha256(fake_proxy).hexdigest(),
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+            time.sleep(0.05)
+
+    sim = threading.Thread(target=_daemon_sim, daemon=True)
+    sim.start()
+    safe_utc = datetime(2026, 12, 31, 4, 0, tzinfo=UTC)
+    try:
+        runner = LivePipelineStageRunner(
+            session=session,
+            bundles_dir=bundles_dir,
+            voice_out_dir=voice_out_dir,
+            render_out_dir=render_out_dir,
+            review_out_dir=review_out_dir,
+            asset_cache_dir=asset_cache_dir,
+            sfx_pack_dir=sfx_pack_dir,
+            ollama_base_url="",
+            voice_timeout_s=10.0,
+            blender_timeout_s=10.0,
+            render_timeout_s=10.0,
+            poll_interval_s=0.05,
+            now_fn=lambda: safe_utc,
+        )
+
+        # Phase 1 (Mode A): runs script_compile + voice_align, then pauses for cinema approval!
+        claimed = claim_next_generation_job(session, now=safe_utc)
+        assert claimed is not None
+        paused = process_generation_job(session, claimed, stage_runner=runner, now=safe_utc)
+        assert paused.status == "awaiting_cinema_approval"
+        assert paused.current_stage == "storyboard_preview"
+        assert paused.episode_id is not None
+        assert int(paused.recipe_json["viral_critic_score"]) >= 82
+        assert (review_out_dir / paused.episode_id / "storyboard-preview.jpg").is_file()
+        assert (review_out_dir / paused.episode_id / "narration.wav").is_file()
+        assert len(seen_render_jobs) == 0
+
+        # Simulate owner clicking "Approve & Render Full Cinema Video"
+        updated_recipe = dict(paused.recipe_json or {})
+        updated_recipe["cinema_approved"] = True
+        paused.recipe_json = updated_recipe
+        paused.status = "queued"
+        paused.current_stage = "render_cinema"
+        session.commit()
+
+        # Phase 2: resumes cleanly from Stage 3 (art_depth -> blender_3d -> music -> render -> qa)
+        resumed_claim = claim_next_generation_job(session, now=safe_utc)
+        assert resumed_claim is not None
+        assert resumed_claim.current_stage == RESUME_CINEMA_STAGES[0]
+        runner2 = LivePipelineStageRunner(
+            session=session,
+            bundles_dir=bundles_dir,
+            voice_out_dir=voice_out_dir,
+            render_out_dir=render_out_dir,
+            review_out_dir=review_out_dir,
+            asset_cache_dir=asset_cache_dir,
+            sfx_pack_dir=sfx_pack_dir,
+            ollama_base_url="",
+            voice_timeout_s=10.0,
+            blender_timeout_s=10.0,
+            render_timeout_s=10.0,
+            poll_interval_s=0.05,
+            now_fn=lambda: safe_utc,
+        )
+        finished = process_generation_job(
+            session, resumed_claim, stage_runner=runner2, now=safe_utc
+        )
+    finally:
+        stop_flag.set()
+        sim.join(timeout=2.0)
+
+    assert finished.status == "review_ready"
+    assert finished.episode_id is not None
+    assert len(seen_render_jobs) == 1
+    assert seen_render_jobs[0]["audio_wav"] == "mixed_master.wav"
+    assert seen_render_jobs[0]["audio_already_mastered"] is True
+
+    ep_row = session.scalars(
+        select(Episode).where(Episode.episode_id == finished.episode_id)
+    ).first()
+    assert ep_row is not None
+    assert ep_row.status == "awaiting_ticket"
+    assert ep_row.story_spec_json["studio_style"] == "zack_3d"
+    assert ep_row.story_spec_json["viral_critic_score"] >= 82
+    assert ep_row.story_spec_json["voice_engine"] == "kokoro-onnx"
+    assert ep_row.story_spec_json["render_metadata_json"]["blender_shots_used"] >= 1
+    assert ep_row.story_spec_json["render_metadata_json"]["score_track"] == "score_zack_pulse"

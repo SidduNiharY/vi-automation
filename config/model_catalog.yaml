@@ -1,26 +1,50 @@
-# Curated RTX 3060 (6 GB VRAM) commercial-safe model catalog (U25, VSEC-19, VSEC-39).
+# Curated RTX 3060 (6 GB VRAM) commercial-safe model catalog (U25, U33, U36, VSEC-19, VSEC-39).
 # Consumed by scripts/pull_models.py (ephemeral vi-model-pull profile) and vi-api GET /v1/models.
 version: 1
 
 models:
+  - id: qwen3.5:9b
+    display_name: "Qwen 3.5 (9B Showrunner)"
+    role: "Primary 5-Pass Writers' Room & Story Director"
+    backend: ollama
+    license: Apache-2.0
+    size_gb: 5.5
+    vram_fit: "100% VRAM (6 GB Q4_K_M)"
+    storage_tier: internal_nvme
+    required: true
+    files: []
+
+  - id: gemma4:e4b
+    display_name: "Gemma 4 (E4B Critic & VLM)"
+    role: "Cross-Family Script Critic & VLM Visual Judge"
+    backend: ollama
+    license: Apache-2.0
+    size_gb: 5.3
+    vram_fit: "100% VRAM (6 GB QAT)"
+    storage_tier: internal_nvme
+    required: true
+    files: []
+
   - id: qwen3.5:4b
-    display_name: "Qwen 3.5 (4B)"
-    role: "Story Director, Hooks & Script"
+    display_name: "Qwen 3.5 (4B Fast Fallback)"
+    role: "Fast Story Director Fallback"
     backend: ollama
     license: Apache-2.0
     size_gb: 3.3
     vram_fit: "100% VRAM (6 GB)"
-    required: true
+    storage_tier: internal_nvme
+    required: false
     files: []
 
   - id: gemma4:e2b-it-qat
-    display_name: "Gemma 4 (E2B QAT)"
-    role: "Multimodal Visual QA Judge"
+    display_name: "Gemma 4 (E2B QAT Fallback)"
+    role: "Fast Multimodal Visual QA Judge"
     backend: ollama
     license: Apache-2.0
     size_gb: 4.3
     vram_fit: "100% VRAM (6 GB)"
-    required: true
+    storage_tier: internal_nvme
+    required: false
     files: []
 
   - id: bge-m3:latest
@@ -30,26 +54,18 @@ models:
     license: MIT
     size_gb: 1.2
     vram_fit: "100% VRAM (6 GB)"
+    storage_tier: internal_nvme
     required: true
-    files: []
-
-  - id: gemma4:e4b-it-qat
-    display_name: "Gemma 4 (E4B QAT)"
-    role: "Optional Upgraded Director"
-    backend: ollama
-    license: Apache-2.0
-    size_gb: 6.1
-    vram_fit: "Split (~90% VRAM)"
-    required: false
     files: []
 
   - id: kokoro-82m-v1.0-onnx
     display_name: "Kokoro-82M v1.0 (ONNX)"
-    role: "Multi-Speaker Studio Voice"
+    role: "Multi-Speaker Studio Voice (CPU/GPU)"
     backend: onnx
     license: Apache-2.0
     size_gb: 0.35
     vram_fit: "CPU / <0.5 GB VRAM"
+    storage_tier: internal_nvme
     required: true
     files:
       - url: "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx"
@@ -68,6 +84,7 @@ models:
     license: MIT
     size_gb: 0.49
     vram_fit: "CPU / <1 GB VRAM"
+    storage_tier: internal_nvme
     required: true
     files:
       - url: "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/config.json"
@@ -94,6 +111,7 @@ models:
     license: Apache-2.0
     size_gb: 0.10
     vram_fit: "CPU / <0.5 GB VRAM"
+    storage_tier: internal_nvme
     required: false
     files:
       - url: "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx"
@@ -108,9 +126,43 @@ models:
     license: Apache-2.0
     size_gb: 4.2
     vram_fit: "Q4_K_M + offload (6 GB)"
+    storage_tier: internal_nvme
     required: false
     files:
       - url: "https://huggingface.co/unsloth/Z-Image-Turbo-GGUF/resolve/main/z-image-turbo-Q4_K_M.gguf"
         rel_path: "z-image-turbo-q4-k-m/z-image-turbo-Q4_K_M.gguf"
         sha256: null
         format: gguf
+
+  - id: chatterbox-turbo
+    display_name: "Chatterbox Turbo (Expressive TTS)"
+    role: "Dramatic Storytelling Narrator (External SSD / Studio Tier)"
+    backend: safetensors
+    license: MIT
+    size_gb: 1.5
+    vram_fit: "2.2–4.5 GB VRAM"
+    storage_tier: external_ssd
+    required: false
+    files: []
+
+  - id: ace-step-1.5-turbo
+    display_name: "ACE-Step 1.5 Turbo (INT8 Music)"
+    role: "Bespoke Claim-Free Musical Score Generation"
+    backend: safetensors
+    license: MIT
+    size_gb: 3.0
+    vram_fit: "~3.6 GB VRAM"
+    storage_tier: external_ssd
+    required: false
+    files: []
+
+  - id: wan2.2-ti2v-5b-q4
+    display_name: "Wan 2.2 TI2V-5B (Q4_K_M)"
+    role: "Optional Selective Hero I2V Clips (External SSD)"
+    backend: gguf
+    license: Apache-2.0
+    size_gb: 7.0
+    vram_fit: "BlockSwap + 8 GB RAM"
+    storage_tier: external_ssd
+    required: false
+    files: []

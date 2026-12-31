@@ -84,9 +84,12 @@ test.describe("V&I Creator Studio Live E2E Verification Suite (U31)", () => {
     );
     await expect(toggle).toBeVisible();
 
-    const darkBg = await page.evaluate(() =>
-      getComputedStyle(document.body).backgroundColor,
+    const darkBgToken = await page.evaluate(() =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--studio-bg")
+        .trim(),
     );
+    expect(darkBgToken).toBe("14 16 20");
 
     await toggle.click();
     await expect
@@ -95,16 +98,29 @@ test.describe("V&I Creator Studio Live E2E Verification Suite (U31)", () => {
       )
       .toBe("light");
 
-    const lightBg = await page.evaluate(() =>
-      getComputedStyle(document.body).backgroundColor,
+    // Wait 1 animation frame so CSS custom properties settle cleanly
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
     );
-    expect(lightBg).not.toBe(darkBg);
+    const lightBgToken = await page.evaluate(() =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--studio-bg")
+        .trim(),
+    );
+    expect(lightBgToken).toBe("247 247 245");
+    expect(lightBgToken).not.toBe(darkBgToken);
 
     await page.reload({ waitUntil: "networkidle" });
     const persistedTheme = await page.evaluate(
       () => document.documentElement.dataset.theme,
     );
     expect(persistedTheme).toBe("light");
+    const persistedBgToken = await page.evaluate(() =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--studio-bg")
+        .trim(),
+    );
+    expect(persistedBgToken).toBe("247 247 245");
 
     // Toggle back to dark to leave clean default state
     await toggle.click();
@@ -113,6 +129,15 @@ test.describe("V&I Creator Studio Live E2E Verification Suite (U31)", () => {
         page.evaluate(() => document.documentElement.dataset.theme),
       )
       .toBe("dark");
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+    );
+    const restoredBgToken = await page.evaluate(() =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--studio-bg")
+        .trim(),
+    );
+    expect(restoredBgToken).toBe("14 16 20");
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -133,9 +158,22 @@ test.describe("V&I Creator Studio Live E2E Verification Suite (U31)", () => {
     await topicInput.fill("How a 6 GB Laptop Renders 60fps AI Videos Locally");
     await page.getByTestId("wizard-btn-next").click();
 
-    // Step 2: Format & Voice
+    // Step 2: Studio Style, Video Length, Creation Mode & Voice
     await expect(page.getByTestId("wizard-step-2")).toBeVisible();
+    await expect(page.getByTestId("studio-style-zack_3d")).toBeVisible();
+    await page.getByTestId("studio-style-zack_3d").click();
+    await expect(page.getByTestId("studio-style-zack_3d")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await page.getByTestId("format-card-short_9x16").click();
+    await expect(
+      page.getByTestId("production-mode-preview_first"),
+    ).toBeVisible();
+    await page.getByTestId("production-mode-preview_first").click();
+    await expect(
+      page.getByTestId("production-mode-preview_first"),
+    ).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("voice-card-multi_speaker_cast").click();
     await page.getByTestId("wizard-btn-next").click();
 

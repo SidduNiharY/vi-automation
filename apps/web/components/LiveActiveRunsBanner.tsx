@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clapperboard, Loader2 } from "lucide-react";
 import {
   computeElapsedSinceIso,
   describeJobProgress,
@@ -61,6 +61,9 @@ export function LiveActiveRunsBanner({
   const activeJobs = jobs.filter(
     (j) => j.status === "queued" || j.status === "running",
   );
+  const previewReadyJobs = jobs.filter(
+    (j) => j.status === "awaiting_cinema_approval",
+  );
   const hasActive = activeJobs.length > 0;
 
   // Poll GET /api/v1/jobs immediately and every 3s while any job is queued/running
@@ -116,12 +119,45 @@ export function LiveActiveRunsBanner({
     return () => clearInterval(tick);
   }, [hasActive]);
 
-  if (!hasActive && !justFinishedJob) {
+  if (!hasActive && previewReadyJobs.length === 0 && !justFinishedJob) {
     return null;
   }
 
   return (
     <div className="space-y-3" aria-live="polite">
+      {previewReadyJobs.map((job) => (
+        <section
+          key={`preview-${job.jobId}`}
+          data-testid="home-preview-ready-banner"
+          className="studio-card border-studio-accent/50 bg-studio-accent/10 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <Clapperboard
+              className="h-5 w-5 text-studio-accent-text shrink-0"
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-studio-ink">
+                Preview Ready — Review Storyboard &amp; Voice
+              </p>
+              <p className="text-xs text-studio-muted truncate">
+                {job.conceptTitle}
+                {typeof job.viralCriticScore === "number"
+                  ? ` · Viral Score ${Math.round(job.viralCriticScore)}/100`
+                  : ""}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            href="/create"
+            className="studio-btn-primary py-2 px-4 text-xs shrink-0"
+          >
+            <span>Preview Ready — Review Storyboard</span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </section>
+      ))}
       {activeJobs.map((job) => {
         const progress = describeJobProgress(job);
         const elapsedSec = computeElapsedSinceIso(job.createdAtIso, nowMs);

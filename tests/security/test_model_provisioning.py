@@ -35,6 +35,8 @@ def test_model_catalog_passes_vsec39_and_vsec19() -> None:
     catalog = mod.load_model_catalog(CATALOG_PATH)
     ids = {e.model_id for e in catalog}
     assert {
+        "qwen3.5:9b",
+        "gemma4:e4b",
         "qwen3.5:4b",
         "gemma4:e2b-it-qat",
         "bge-m3:latest",
@@ -42,10 +44,40 @@ def test_model_catalog_passes_vsec39_and_vsec19() -> None:
         "faster-whisper-small-en",
         "depth-anything-v2-small-onnx",
         "z-image-turbo-q4-k-m",
+        "chatterbox-turbo",
+        "ace-step-1.5-turbo",
+        "wan2.2-ti2v-5b-q4",
     }.issubset(ids)
 
     for entry in catalog:
         mod.validate_catalog_entry(entry)
+
+
+def test_generate_cc0_sfx_pack_creates_16_valid_wavs(tmp_path: Path) -> None:
+    import wave
+
+    sfx_script = REPO_ROOT / "scripts" / "generate_cc0_sfx_pack.py"
+    spec = importlib.util.spec_from_file_location("vi_gen_sfx", sfx_script)
+    assert spec and spec.loader
+    sfx_mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = sfx_mod
+    spec.loader.exec_module(sfx_mod)
+
+    out_dir = tmp_path / "sfx-pack"
+    manifest = sfx_mod.generate_pack(out_dir)
+    assert manifest["license"] == "CC0-1.0"
+    assert manifest["count"] == 16
+    assert (out_dir / "manifest.json").is_file()
+
+    saved = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    for key, info in saved["assets"].items():
+        wav_path = out_dir / info["filename"]
+        assert wav_path.is_file(), f"Missing {key}"
+        assert hashlib.sha256(wav_path.read_bytes()).hexdigest() == info["sha256"]
+        with wave.open(str(wav_path), "rb") as wf:
+            assert wf.getframerate() == 48_000
+            assert wf.getnchannels() == 2
+            assert wf.getnframes() > 0
 
 
 def test_pull_models_rejects_banned_licenses_and_pickle_formats(tmp_path: Path) -> None:

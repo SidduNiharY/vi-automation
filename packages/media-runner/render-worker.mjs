@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 /**
- * Offline no-network 60fps renderer worker for `vi-renderer` (VSEC-06, VSEC-07, U30).
+ * Offline no-network 60fps Cinema Renderer Worker (`vi-renderer`, VSEC-06, VSEC-07, U35).
  *
  * Watches `/data/render-bundles/<episode_id>/render_job.json` inside `network_mode: none`:
- * 1. Builds broadcast-grade self-contained offline HTML5 scenes (zero external URLs, offline
- *    fonts Liberation/DejaVu/Noto Sans, editorial UI frames, speaker badges, kinetic progress
- *    bar, vertical captions strictly bounded inside y <= 1248, x in [120, 780]).
- * 2. Renders crisp 1080x1920 or 1920x1080 beat PNGs via Headless Chromium.
- * 3. Composites all beat PNGs at 60fps CFR (`-r 60 -vsync cfr`) with smooth Ken Burns zoom/pan
- *    + xfade transitions + narration.wav + subtle procedural ambient pulse sidechain-ducked
- *    under voice + EBU R128 -14 LUFS loudness (`-movflags +faststart`, `yuv420p`, preserving
- *    metadata — never `-map_metadata -1`) into:
+ * 1. Renders ZERO-SLIDESHOW full-bleed cinema scenes via `src/cinema-scene-builder.mjs`
+ *    (using real Blender 3D frames when `beat.blender_media_path` is present, or full-bleed
+ *    style-matched illustrated art for `zack_3d`, `fern_mystery`, `kurzgesagt_visual`,
+ *    `cinematic_thriller`) with clean word-synced vertical safe-zone subtitles (`y <= 1248`).
+ * 2. Renders each beat sequentially into bounded-thread 60fps CFR Ken Burns clips
+ *    (`-threads 2 -filter_threads 1`, single still input `-i beat_k.png` — NEVER `-loop 1`
+ *    combined with `zoompan=d=`).
+ * 3. Composites clips with snappy `0.18s` transitions (`fade`/`wipeleft`/`smoothup`) + subtle
+ *    cinema vignette + pre-mixed CC0 Foley/Score `mixed_master.wav` (ZERO 110 Hz sine hum!)
+ *    preserving metadata (`-map_metadata 0`, `+faststart`, `yuv420p`) into:
  *    - `<variant>_master.mp4` (1080p60)
  *    - `<variant>_proxy.mp4`  (720p30 fast-streaming HTTP 206 proxy)
- *    - `review-beats.jpg`     (3x2 contact sheet via FFmpeg tile)
- *    - `review-phone.jpg`     (hero first-beat phone preview thumbnail)
+ *    - `review-beats.jpg`     (3x2 visual contact sheet via FFmpeg `tile`)
+ *    - `review-phone.jpg`     (hero first-beat thumbnail)
  * 4. Computes exact SHA-256 digests and atomically writes `render_result.json`.
  */
 
@@ -25,23 +27,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import {
-  EDITORIAL_UI_FRAME_IDS,
-  escapeHtml,
-  renderEditorialUiFrame,
-} from "./components/editorial-ui-frames.mjs";
+import { buildCinemaBeatSceneHtml } from "./src/cinema-scene-builder.mjs";
 
 const SAFE_EPISODE_RE = /^[a-z0-9][a-z0-9_-]{2,127}$/;
 const DEFAULT_CHROME_PATH = process.env.CHROME_PATH || "/usr/bin/chromium";
 const DEFAULT_FFMPEG_BIN = process.env.FFMPEG_BIN || "ffmpeg";
 const DEFAULT_BUNDLES_DIR = process.env.VI_RENDER_BUNDLES_DIR || "/data/render-bundles";
 const DEFAULT_OUT_DIR = process.env.VI_RENDER_OUT_DIR || "/data/render-out";
-
-const SPEAKER_LABELS = {
-  narrator: { label: "HOST", badgeBg: "#0284c7", badgeInk: "#f0f9ff" },
-  challenger: { label: "CHALLENGER", badgeBg: "#e11d48", badgeInk: "#fff1f2" },
-  quote: { label: "SOURCE QUOTE", badgeBg: "#d97706", badgeInk: "#fffbeb" },
-};
+const DEFAULT_XFADE_SEC = 0.18;
+const CINEMA_TRANSITIONS = ["fade", "wipeleft", "smoothup"];
 
 function sha256File(filePath) {
   const hash = createHash("sha256");
@@ -59,107 +53,25 @@ function atomicWriteJson(filePath, payload) {
   fs.renameSync(tmpPath, filePath);
 }
 
-function resolveFrameProps(beat, job) {
-  const title = beat.on_screen_title || job.title || "Studio Story";
-  const narration = beat.narration || "";
-  const visualCue = beat.visual_cue || "";
-  return {
-    appName: String(job.channel_profile_id || "STUDIO").replaceAll("_", " ").toUpperCase(),
-    kicker: String(beat.act || "INSIGHT").toUpperCase(),
-    title,
-    headline: title,
-    subtitle: visualCue || "Verified local studio breakdown",
-    body: visualCue || narration.slice(0, 96),
-    caption: visualCue || narration.slice(0, 96),
-    brand: "V&I STUDIO",
-    cta: "Review full breakdown",
-    steps: ["1. Isolate Inputs", "2. Lock 60fps Audio", "3. Verify & Ship"],
-    author: "Studio Desk",
-    handle: "@vi_local_studio",
-    text: narration.slice(0, 110),
-    metrics: "60fps CFR  |  Local $0",
-    track: title,
-    artist: "V&I Local Studio",
-    timestamp: `BEAT ${beat.beat_id || "01"}`,
-    tint: beat.accent_color || "#f59e0b",
-  };
-}
-
 /**
- * Generate a self-contained offline HTML5 scene for one beat (zero external URLs, strict safe zone).
+ * Backward-compatible entrypoint now powered strictly by the U35 zero-slideshow Cinema Scene Builder.
  */
 export function buildOfflineBeatSceneHtml({
   beat,
   job,
-  beatIndex,
-  totalBeats,
+  beatIndex = 0,
+  totalBeats = 12,
+  blenderImageDataUri = null,
   bgDataUri = null,
 }) {
-  const width = Number(job.width || 1080);
-  const height = Number(job.height || 1920);
-  const isVertical = height > width;
-  const accent = /^#[0-9a-fA-F]{6}$/.test(String(beat.accent_color || ""))
-    ? beat.accent_color
-    : "#38bdf8";
-  const speakerKey = String(beat.speaker_id || "narrator").toLowerCase();
-  const speaker = SPEAKER_LABELS[speakerKey] || SPEAKER_LABELS.narrator;
-  const progressPct = Math.max(8, Math.min(100, Math.round(((beatIndex + 1) / Math.max(1, totalBeats)) * 100)));
-
-  const requestedFrame = String(beat.frame_style || "frame-liquid-bg-hero");
-  const frameId = EDITORIAL_UI_FRAME_IDS.includes(requestedFrame)
-    ? requestedFrame
-    : "frame-liquid-bg-hero";
-  const renderedFrame = renderEditorialUiFrame(frameId, resolveFrameProps(beat, job), {
-    elementId: `card-${beatIndex}`,
+  return buildCinemaBeatSceneHtml({
+    beat,
+    job,
+    beatIndex,
+    totalBeats,
+    blenderImageDataUri,
+    bgDataUri,
   });
-
-  const bgCss = bgDataUri
-    ? `background-image: linear-gradient(180deg, rgba(7,11,22,0.58) 0%, rgba(7,11,22,0.78) 65%, rgba(5,8,18,0.94) 100%), url("${bgDataUri}"); background-size: cover; background-position: center;`
-    : `background: radial-gradient(circle at 24% 20%, ${accent}33 0%, transparent 45%), linear-gradient(160deg, #070b16 0%, #0f172a 55%, #020617 100%);`;
-
-  const captionBoxCss = isVertical
-    ? "position:absolute;left:120px;width:660px;top:940px;max-height:290px;overflow:hidden;"
-    : "position:absolute;left:140px;right:140px;bottom:76px;max-height:220px;overflow:hidden;";
-
-  const stageCardCss = isVertical
-    ? "position:absolute;left:120px;width:740px;top:290px;max-height:600px;overflow:hidden;"
-    : "position:absolute;left:140px;right:140px;top:210px;max-height:540px;overflow:hidden;";
-
-  return [
-    "<!doctype html>",
-    '<html lang="en">',
-    "<head>",
-    '  <meta charset="utf-8">',
-    `  <title>${escapeHtml(job.title || job.episode_id || "Beat")}</title>`,
-    "  <style>",
-    `    *{box-sizing:border-box}`,
-    `    html,body{margin:0;padding:0;width:${width}px;height:${height}px;overflow:hidden;font-family:"Liberation Sans","DejaVu Sans","Noto Sans",sans-serif;color:#f8fafc;${bgCss}}`,
-    `    .progress-track{position:absolute;top:0;left:0;right:0;height:14px;background:rgba(148,163,184,0.22)}`,
-    `    .progress-fill{height:100%;width:${progressPct}%;background:${accent}}`,
-    `    .top-bar{position:absolute;top:${isVertical ? 140 : 54}px;left:${isVertical ? 120 : 140}px;right:${isVertical ? 200 : 140}px;display:flex;align-items:center;justify-content:space-between;gap:16px}`,
-    `    .speaker-pill{display:inline-flex;align-items:center;gap:10px;padding:12px 24px;border-radius:999px;background:${speaker.badgeBg};color:${speaker.badgeInk};font-size:30px;font-weight:800;letter-spacing:0.08em;box-shadow:0 10px 30px rgba(0,0,0,0.35)}`,
-    `    .beat-counter{font-size:30px;font-weight:700;color:#cbd5e1;letter-spacing:0.08em}`,
-    `    .card-stage{${stageCardCss}}`,
-    `    .caption-safe{${captionBoxCss}background:rgba(2,6,23,0.88);border-left:10px solid ${accent};border-radius:20px;padding:24px 28px;box-shadow:0 18px 46px rgba(0,0,0,0.55)}`,
-    `    .caption-kicker{font-size:29px;font-weight:700;letter-spacing:0.1em;color:${accent};margin-bottom:8px;text-transform:uppercase}`,
-    `    .caption-text{font-size:${isVertical ? 38 : 36}px;font-weight:700;line-height:1.25;color:#f8fafc;margin:0}`,
-    `    ${renderedFrame.css}`,
-    "  </style>",
-    "</head>",
-    "<body>",
-    '  <div class="progress-track"><div class="progress-fill"></div></div>',
-    '  <header class="top-bar">',
-    `    <span class="speaker-pill">${escapeHtml(speaker.label)}</span>`,
-    `    <span class="beat-counter">${beatIndex + 1} / ${totalBeats}</span>`,
-    "  </header>",
-    `  <section class="card-stage">${renderedFrame.html}</section>`,
-    '  <section class="caption-safe" data-safe-zone="shorts">',
-    `    <div class="caption-kicker">${escapeHtml(beat.on_screen_title || beat.act || "STORY")}</div>`,
-    `    <p class="caption-text">${escapeHtml(beat.narration || "")}</p>`,
-    "  </section>",
-    "</body>",
-    "</html>",
-  ].join("\n");
 }
 
 function renderHtmlToPng({ htmlPath, pngPath, width, height, chromePath }) {
@@ -185,12 +97,10 @@ function renderHtmlToPng({ htmlPath, pngPath, width, height, chromePath }) {
   }
 }
 
-const DEFAULT_XFADE_SEC = 0.28;
-
 /**
  * Build bounded-thread FFmpeg args to render ONE still beat PNG into a smooth 60fps Ken Burns clip.
- * IMPORTANT: Uses single still image (`-i beatPng`, NO `-loop 1`) with `zoompan=d=<frames>` so
- * FFmpeg never multiplies looped input frames by `d`, keeping peak RAM < 300 MB and threads < 20.
+ * IMPORTANT: Single still image (`-i beatPng`, NO `-loop 1`) with `zoompan=d=<frames>` so FFmpeg
+ * never multiplies looped frames by `d`, keeping peak RAM < 300 MB and threads < 20.
  */
 export function buildBeatClipArgs({
   beatPngPath,
@@ -202,14 +112,14 @@ export function buildBeatClipArgs({
   fps = 60,
   ffmpegBin = DEFAULT_FFMPEG_BIN,
 }) {
-  const safeDur = Math.max(0.8, Number(durationSec || 3.5));
+  const safeDur = Math.max(0.8, Number(durationSec || 2.8));
   const frames = Math.max(fps, Math.round(safeDur * fps));
-  const zoomDir = beatIndex % 2 === 0 ? `1.0+0.055*on/${frames}` : `1.055-0.055*on/${frames}`;
+  const zoomDir = beatIndex % 2 === 0 ? `1.0+0.06*on/${frames}` : `1.06-0.06*on/${frames}`;
   const vf =
     `scale=${width}:${height}:force_original_aspect_ratio=increase,` +
     `crop=${width}:${height},` +
     `zoompan=z='${zoomDir}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=${fps},` +
-    `format=yuv420p,setsar=1`;
+    `vignette=angle=0.22,format=yuv420p,setsar=1`;
 
   return {
     command: ffmpegBin,
@@ -247,8 +157,8 @@ export function buildBeatClipArgs({
 }
 
 /**
- * Build lightweight bounded-thread FFmpeg args to xfade pre-rendered beat clips + ducked ambient
- * pulse + EBU R128 -14 LUFS narration into the final 60fps CFR master MP4.
+ * Build lightweight bounded-thread FFmpeg args to xfade pre-rendered beat clips with pre-mixed
+ * CC0 Foley/Score `mixed_master.wav` (ZERO 110 Hz sine hum!) into the 60fps CFR master MP4.
  */
 export function buildClipsCompositeArgs({
   clipPaths,
@@ -257,6 +167,7 @@ export function buildClipsCompositeArgs({
   masterMp4Path,
   fps = 60,
   xfadeSec = DEFAULT_XFADE_SEC,
+  audioAlreadyMastered = false,
   ffmpegBin = DEFAULT_FFMPEG_BIN,
 }) {
   const args = [
@@ -271,7 +182,6 @@ export function buildClipsCompositeArgs({
     "-filter_complex_threads",
     "1",
   ];
-  const totalDur = clipDurations.reduce((acc, d) => acc + d, 0);
 
   for (let i = 0; i < clipPaths.length; i += 1) {
     args.push("-i", clipPaths[i]);
@@ -287,30 +197,24 @@ export function buildClipsCompositeArgs({
   let currentVideo = "v0";
   let runningOffset = 0;
   for (let i = 1; i < clipPaths.length; i += 1) {
-    runningOffset += Math.max(0.4, clipDurations[i - 1] - xfadeSec);
+    runningOffset += Math.max(0.3, clipDurations[i - 1] - xfadeSec);
     const nextLabel = `vx${i}`;
+    const transition = CINEMA_TRANSITIONS[(i - 1) % CINEMA_TRANSITIONS.length];
     filterLines.push(
-      `[${currentVideo}][v${i}]xfade=transition=fade:duration=${xfadeSec.toFixed(2)}:offset=${runningOffset.toFixed(3)}[${nextLabel}]`,
+      `[${currentVideo}][v${i}]xfade=transition=${transition}:duration=${xfadeSec.toFixed(2)}:offset=${runningOffset.toFixed(3)}[${nextLabel}]`,
     );
     currentVideo = nextLabel;
   }
 
-  // Subtle procedural stereo ambient pulse bed sidechain-ducked under narration + EBU R128 -14 LUFS
-  const bedDur = Math.max(1.0, totalDur + 0.5).toFixed(2);
-  filterLines.push(
-    `sine=frequency=110:sample_rate=48000:duration=${bedDur},` +
-      `aformat=channel_layouts=stereo,volume=-28dB[bgm_raw]`,
-  );
-  filterLines.push(
-    `[${audioInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo_sc][vo_mix]`,
-  );
-  filterLines.push(
-    `[bgm_raw][vo_sc]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=220[bgm_ducked]`,
-  );
-  filterLines.push(
-    `[vo_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,` +
-      `loudnorm=I=-14:TP=-1.2:LRA=11[aout]`,
-  );
+  // Clean audio bus — uses pre-mixed CC0 Foley/Score WAV or masters voice cleanly (ZERO sine hum!)
+  if (audioAlreadyMastered) {
+    filterLines.push(`[${audioInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo[aout]`);
+  } else {
+    filterLines.push(
+      `[${audioInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,` +
+        `loudnorm=I=-14:TP=-1.2:LRA=11[aout]`,
+    );
+  }
 
   args.push(
     "-filter_complex",
@@ -350,8 +254,8 @@ export function buildClipsCompositeArgs({
 }
 
 /**
- * Build single-pass bounded-thread FFmpeg args for 60fps CFR Ken Burns + xfade + ducked ambient
- * pulse + -14 LUFS (single still image `-i` per beat — NEVER `-loop 1` combined with `zoompan=d=`).
+ * Single-pass bounded-thread FFmpeg composite args (single still `-i` per beat, zero `-loop 1`,
+ * zero 110 Hz sine hum).
  */
 export function buildMasterCompositeArgs({
   beatPngs,
@@ -361,6 +265,7 @@ export function buildMasterCompositeArgs({
   width,
   height,
   fps = 60,
+  audioAlreadyMastered = false,
   ffmpegBin = DEFAULT_FFMPEG_BIN,
 }) {
   const args = [
@@ -376,13 +281,10 @@ export function buildMasterCompositeArgs({
     "1",
   ];
   const xfadeDur = DEFAULT_XFADE_SEC;
-  const totalDur = beatDurations.reduce((acc, d) => acc + d, 0);
 
   for (let i = 0; i < beatPngs.length; i += 1) {
-    // Single still-image input ONLY (no `-loop 1 -t`) because `zoompan=d=<frames>` generates the clip!
     args.push("-i", beatPngs[i]);
   }
-
   const audioInputIdx = beatPngs.length;
   args.push("-i", narrationWavPath);
 
@@ -390,42 +292,35 @@ export function buildMasterCompositeArgs({
   for (let i = 0; i < beatPngs.length; i += 1) {
     const clipDur = i < beatPngs.length - 1 ? beatDurations[i] + xfadeDur : beatDurations[i];
     const frames = Math.max(fps, Math.round(clipDur * fps));
-    const zoomDir = i % 2 === 0 ? `1.0+0.055*on/${frames}` : `1.055-0.055*on/${frames}`;
+    const zoomDir = i % 2 === 0 ? `1.0+0.06*on/${frames}` : `1.06-0.06*on/${frames}`;
     filterLines.push(
       `[${i}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,` +
         `crop=${width}:${height},` +
         `zoompan=z='${zoomDir}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=${fps},` +
-        `format=yuv420p,setsar=1[v${i}]`,
+        `vignette=angle=0.22,format=yuv420p,setsar=1[v${i}]`,
     );
   }
 
   let currentVideo = "v0";
   let runningOffset = 0;
   for (let i = 1; i < beatPngs.length; i += 1) {
-    runningOffset += Math.max(0.4, beatDurations[i - 1] - xfadeDur);
+    runningOffset += Math.max(0.3, beatDurations[i - 1] - xfadeDur);
     const nextLabel = `vx${i}`;
+    const transition = CINEMA_TRANSITIONS[(i - 1) % CINEMA_TRANSITIONS.length];
     filterLines.push(
-      `[${currentVideo}][v${i}]xfade=transition=fade:duration=${xfadeDur.toFixed(2)}:offset=${runningOffset.toFixed(3)}[${nextLabel}]`,
+      `[${currentVideo}][v${i}]xfade=transition=${transition}:duration=${xfadeDur.toFixed(2)}:offset=${runningOffset.toFixed(3)}[${nextLabel}]`,
     );
     currentVideo = nextLabel;
   }
 
-  // Subtle procedural stereo ambient pulse bed sidechain-ducked under narration + EBU R128 -14 LUFS
-  const bedDur = Math.max(1.0, totalDur + 0.5).toFixed(2);
-  filterLines.push(
-    `sine=frequency=110:sample_rate=48000:duration=${bedDur},` +
-      `aformat=channel_layouts=stereo,volume=-28dB[bgm_raw]`,
-  );
-  filterLines.push(
-    `[${audioInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[vo_sc][vo_mix]`,
-  );
-  filterLines.push(
-    `[bgm_raw][vo_sc]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=220[bgm_ducked]`,
-  );
-  filterLines.push(
-    `[vo_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,` +
-      `loudnorm=I=-14:TP=-1.2:LRA=11[aout]`,
-  );
+  if (audioAlreadyMastered) {
+    filterLines.push(`[${audioInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo[aout]`);
+  } else {
+    filterLines.push(
+      `[${audioInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,` +
+        `loudnorm=I=-14:TP=-1.2:LRA=11[aout]`,
+    );
+  }
 
   args.push(
     "-filter_complex",
@@ -542,10 +437,14 @@ function buildReviewArtifacts({ beatPngs, outDir, ffmpegBin }) {
     { stdio: "pipe", timeout: 30_000 },
   );
 
-  // Build 3x2 visual contact sheet from up to 6 beat PNGs via FFmpeg tile
+  // Sample 6 evenly spaced beats across the full story for a clean 3x2 contact sheet
   const sheetInputs = [];
   for (let i = 0; i < 6; i += 1) {
-    sheetInputs.push(beatPngs[Math.min(i, beatPngs.length - 1)]);
+    const idx =
+      beatPngs.length <= 6
+        ? Math.min(i, beatPngs.length - 1)
+        : Math.min(beatPngs.length - 1, Math.round((i * (beatPngs.length - 1)) / 5));
+    sheetInputs.push(beatPngs[idx]);
   }
   const tileArgs = [
     "-hide_banner",
@@ -582,6 +481,19 @@ function buildReviewArtifacts({ beatPngs, outDir, ffmpegBin }) {
   return { reviewPhone: phoneJpg, reviewBeats: beatsJpg };
 }
 
+function readConfinedImageDataUri(baseDir, relPath) {
+  if (!relPath) {
+    return null;
+  }
+  const abs = path.resolve(baseDir, String(relPath));
+  if (!abs.startsWith(path.resolve(baseDir)) || !fs.existsSync(abs)) {
+    return null;
+  }
+  const ext = path.extname(abs).toLowerCase();
+  const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/png";
+  return `data:${mime};base64,${fs.readFileSync(abs).toString("base64")}`;
+}
+
 /**
  * Process a single `render_job.json` bundle inside `network_mode: none`.
  */
@@ -609,9 +521,19 @@ export function processRenderJob(
   const height = Number(job.height || 1920);
   const fps = Number(job.fps || process.env.VI_RENDER_FPS || 60);
   const variantPrefix = String(job.variant_prefix || (height > width ? "short_9x16" : "long_16x9"));
-  const narrationWavPath = path.join(bundleDir, String(job.audio_wav || "narration.wav"));
-  if (!fs.existsSync(narrationWavPath)) {
-    throw new Error(`Missing narration audio in bundle: ${narrationWavPath}`);
+
+  // Prefer pre-mixed CC0 Foley/Score `mixed_master.wav` when present
+  const mixedCandidate = path.join(bundleDir, "mixed_master.wav");
+  const requestedAudio = path.join(bundleDir, String(job.audio_wav || "narration.wav"));
+  const useMixedMaster =
+    fs.existsSync(mixedCandidate) &&
+    (String(job.audio_wav || "").includes("mixed_master") || !fs.existsSync(requestedAudio));
+  const audioWavPath = useMixedMaster ? mixedCandidate : requestedAudio;
+  const audioAlreadyMastered = Boolean(
+    job.audio_already_mastered || path.basename(audioWavPath) === "mixed_master.wav",
+  );
+  if (!fs.existsSync(audioWavPath)) {
+    throw new Error(`Missing audio track in bundle: ${audioWavPath}`);
   }
 
   const epOutDir = path.join(outRoot, episodeId);
@@ -621,22 +543,24 @@ export function processRenderJob(
   try {
     const beatPngs = [];
     const beatDurations = [];
+    let blenderShotsUsed = 0;
 
     for (let i = 0; i < beats.length; i += 1) {
       const beat = beats[i];
-      let bgDataUri = null;
-      if (beat.bg_image) {
-        const bgAbs = path.resolve(bundleDir, String(beat.bg_image));
-        if (bgAbs.startsWith(path.resolve(bundleDir)) && fs.existsSync(bgAbs)) {
-          bgDataUri = `data:image/png;base64,${fs.readFileSync(bgAbs).toString("base64")}`;
-        }
+      const blenderImageDataUri = readConfinedImageDataUri(bundleDir, beat.blender_media_path);
+      if (blenderImageDataUri) {
+        blenderShotsUsed += 1;
       }
+      const bgDataUri = blenderImageDataUri
+        ? null
+        : readConfinedImageDataUri(bundleDir, beat.bg_image);
 
-      const html = buildOfflineBeatSceneHtml({
+      const html = buildCinemaBeatSceneHtml({
         beat,
         job,
         beatIndex: i,
         totalBeats: beats.length,
+        blenderImageDataUri,
         bgDataUri,
       });
       const htmlPath = path.join(workDir, `beat_${i}.html`);
@@ -645,6 +569,8 @@ export function processRenderJob(
 
       if (fs.existsSync(chromePath)) {
         renderHtmlToPng({ htmlPath, pngPath, width, height, chromePath });
+      } else if (beat.blender_media_path && fs.existsSync(path.join(bundleDir, String(beat.blender_media_path)))) {
+        fs.copyFileSync(path.join(bundleDir, String(beat.blender_media_path)), pngPath);
       } else if (beat.bg_image && fs.existsSync(path.join(bundleDir, String(beat.bg_image)))) {
         fs.copyFileSync(path.join(bundleDir, String(beat.bg_image)), pngPath);
       } else {
@@ -652,14 +578,13 @@ export function processRenderJob(
       }
 
       beatPngs.push(pngPath);
-      beatDurations.push(Math.max(0.8, Number(beat.duration_sec || beat.duration_hint_s || 3.5)));
+      beatDurations.push(Math.max(0.8, Number(beat.duration_sec || beat.target_duration_sec || 2.8)));
     }
 
     const masterMp4Path = path.join(epOutDir, `${variantPrefix}_master.mp4`);
     const proxyMp4Path = path.join(epOutDir, `${variantPrefix}_proxy.mp4`);
 
-    // Render each beat PNG sequentially into a bounded-thread 60fps Ken Burns clip (peak RAM < 300 MB,
-    // peak threads < 20 — well within vi-renderer's pids_limit: 256 & mem_limit: 4g).
+    // Render each beat PNG sequentially into bounded-thread 60fps Ken Burns clips (peak RAM < 300 MB)
     const clipPaths = [];
     const clipDurations = [];
     for (let i = 0; i < beatPngs.length; i += 1) {
@@ -684,10 +609,11 @@ export function processRenderJob(
     const compositeCmd = buildClipsCompositeArgs({
       clipPaths,
       clipDurations,
-      narrationWavPath,
+      narrationWavPath: audioWavPath,
       masterMp4Path,
       fps,
       xfadeSec: DEFAULT_XFADE_SEC,
+      audioAlreadyMastered,
       ffmpegBin,
     });
     execFileSync(compositeCmd.command, compositeCmd.args, { stdio: "pipe", timeout: 180_000 });
@@ -711,14 +637,17 @@ export function processRenderJob(
       beatDurations.reduce((acc, d) => acc + d, 0).toFixed(3),
     );
     const result = {
-      schema_version: "1.0",
+      schema_version: "2.0",
       status: "ok",
       episode_id: episodeId,
+      studio_style: String(job.studio_style || "auto_mix"),
       variant_prefix: variantPrefix,
       width,
       height,
       fps,
       duration_sec: totalDurationSec,
+      blender_shots_used: blenderShotsUsed,
+      audio_already_mastered: audioAlreadyMastered,
       master_mp4: masterMp4Path,
       master_sha256: sha256File(masterMp4Path),
       proxy_mp4: proxyMp4Path,
@@ -760,6 +689,8 @@ export function scanOnce({
           service: "vi-renderer",
           event: "rendered",
           episode_id: res.episode_id,
+          studio_style: res.studio_style,
+          blender_shots_used: res.blender_shots_used,
           fps: res.fps,
           duration_sec: res.duration_sec,
           master_sha256: res.master_sha256.slice(0, 12),
@@ -776,7 +707,7 @@ export function scanOnce({
         }),
       );
       atomicWriteJson(resultPath, {
-        schema_version: "1.0",
+        schema_version: "2.0",
         status: "error",
         episode_id: entry.name,
         error: String(err?.message || err),
