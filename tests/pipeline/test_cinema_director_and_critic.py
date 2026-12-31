@@ -251,3 +251,58 @@ def test_cinema_writers_room_honors_blackout_and_falls_back_cleanly() -> None:
     assert isinstance(plan.beats[0].scene_3d, Scene3DChoreography)
     assert plan.viral_critic_report is not None
     assert plan.viral_critic_report.total_score >= 85
+
+
+def test_cinema_writers_room_preserves_original_slm_story_without_boilerplate() -> None:
+    slm_beats = [
+        {
+            "beat_id": f"beat-{i + 1:02d}",
+            "act": "hook" if i == 0 else ("twist_loop" if i == 11 else "escalation"),
+            "speaker_id": "challenger" if i % 3 == 2 else "narrator",
+            "emotion": "suspense",
+            "narration": (
+                f"In 1983 Serpukhov-15 bunker, alarm number {i + 1} flashed because "
+                "orbital sunlight struck high-altitude clouds."
+            ),
+            "on_screen_caption": f"ALARM {i + 1}",
+            "visual_engine": "cinematic_scene",
+            "camera_rail": "dolly_push_in",
+            "illustration_prompt": (
+                f"Moody 1983 Soviet nuclear radar bunker beat {i + 1}, amber CRT glow, no text."
+            ),
+            "sfx_cue": "tension_tick",
+            "music_state": "pulse",
+            "target_duration_sec": 2.6,
+        }
+        for i in range(12)
+    ]
+
+    def fake_get(_path: str, _timeout: float) -> dict[str, Any]:
+        return {"models": [{"name": "qwen3.5:9b"}, {"name": "gemma4:e4b"}]}
+
+    call_n = {"n": 0}
+
+    def fake_post(_path: str, _payload: dict[str, Any], _timeout: float) -> dict[str, Any]:
+        call_n["n"] += 1
+        if call_n["n"] == 1:
+            return {"message": {"content": json.dumps({"premise": "1983 radar glitch"})}}
+        if call_n["n"] == 2:
+            return {"message": {"content": json.dumps({"beats": slm_beats})}}
+        # Simulate critic/rewrite timing out -> must STILL preserve original SLM story!
+        raise TimeoutError("simulated slow critic")
+
+    room = CinemaWritersRoom(
+        ollama_base_url="http://127.0.0.1:11435",
+        get_json=fake_get,
+        post_json=fake_post,
+        blackout_checker=lambda: False,
+    )
+    plan = room.compile_script(
+        title="The 1983 Radar Glitch That Almost Triggered World War III",
+        studio_style="fern_mystery",
+        target_format="short_9x16",
+    )
+    assert plan.director_model == "qwen3.5:9b"
+    assert "Serpukhov-15" in plan.beats[0].narration
+    assert any(b.music_state == "silence_drop" for b in plan.beats)
+    assert "looks completely stable under normal load" not in plan.beats[1].narration

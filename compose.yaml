@@ -787,12 +787,13 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 4g
+    mem_limit: 8g
     cpus: "3.0"
     pids_limit: 200
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=1g
     volumes:
+      - ${VI_MODELS_HOST_DIR:-./data/models}:/opt/models:ro
       - ${VI_ASSETS_3D_HOST_DIR:-./data/assets-3d}:/opt/assets-3d:ro
       - ./data/render-bundles:/data/render-bundles:ro
       - ./data/render-out:/data/render-out
@@ -801,6 +802,7 @@ services:
       HOME: /tmp
       XDG_CACHE_HOME: /tmp/cache
       HF_HUB_OFFLINE: "1"
+      VI_MODELS_DIR: /opt/models
       BLENDER_USER_CONFIG: /tmp/blender-config
       TZ: Asia/Kolkata
     healthcheck:
