@@ -38,6 +38,9 @@ async function proxyV1Request(
 
   const bodyText = method === "POST" ? await request.text() : undefined;
 
+  const timeoutMs =
+    cleanSubpath === "jobs/preview-hooks" ? 45_000 : 20_000;
+
   try {
     return await forwardToInternalApi({
       upstreamPath: `/api/v1/${cleanSubpath}`,
@@ -46,6 +49,7 @@ async function proxyV1Request(
       body: bodyText,
       contentType: request.headers.get("content-type"),
       queryString: request.nextUrl.search,
+      timeoutMs,
     });
   } catch (err) {
     if (err instanceof UpstreamConfigError) {
