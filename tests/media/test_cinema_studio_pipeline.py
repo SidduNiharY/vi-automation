@@ -21,6 +21,7 @@ from vi_automation.media.foley_mixer import (
     mix_cinema_audio,
 )
 from vi_automation.media.voice_worker import (
+    _patch_kokoro_input_dtypes,
     process_voice_request,
     resolve_inter_beat_pause_sec,
     resolve_kokoro_voice,
@@ -186,6 +187,74 @@ def test_u32_kokoro_style_voice_routing_and_dramatic_pauses(tmp_path: Path) -> N
         )
     )
     assert timings["beats"][0]["pause_after_sec"] == 0.32
+
+
+def test_u32_kokoro_float32_speed_dtype_patch(monkeypatch: object) -> None:
+    """Verify kokoro-onnx 0.4.9 speed input is coerced to float32 for v1.0 ONNX graphs."""
+    import types
+
+    class _FakeArr:
+        def __init__(self, data: object, dtype: str) -> None:
+            self.data = data
+            self.dtype = dtype
+            self.ndim = 2 if isinstance(data, list) and data and isinstance(data[0], list) else 1
+
+        def reshape(self, *_shape: int) -> _FakeArr:
+            return self
+
+        def __len__(self) -> int:
+            return len(self.data) if isinstance(self.data, list) else 0
+
+        def __iter__(self) -> object:
+            return iter(self.data) if isinstance(self.data, list) else iter(())
+
+    fake_np = types.SimpleNamespace(
+        int64="int64",
+        float32="float32",
+        array=lambda data, dtype="float32": _FakeArr(data, dtype),
+        asarray=lambda data, dtype="float32": _FakeArr(data, dtype),
+    )
+    monkeypatch.setitem(sys.modules, "numpy", fake_np)  # type: ignore[attr-defined]
+
+    captured: dict[str, _FakeArr] = {}
+
+    class _Inp:
+        def __init__(self, name: str, typ: str) -> None:
+            self.name = name
+            self.type = typ
+
+    class _FakeSess:
+        def get_inputs(self) -> list[_Inp]:
+            return [
+                _Inp("input_ids", "tensor(int64)"),
+                _Inp("style", "tensor(float)"),
+                _Inp("speed", "tensor(float)"),
+            ]
+
+        def run(self, _out: object, inputs: dict[str, _FakeArr]) -> list[object]:
+            captured.update(inputs)
+            return [[0.0, 0.1, -0.1]]
+
+    class _FakeTok:
+        def tokenize(self, _ph: str) -> list[int]:
+            return [10, 20, 30]
+
+    class _FakeEngine:
+        sess = _FakeSess()
+        tokenizer = _FakeTok()
+
+        def _create_audio(self, _ph: str, _voice: object, _speed: float) -> tuple[object, int]:
+            raise AssertionError("unpatched _create_audio should not be called")
+
+    engine = _FakeEngine()
+    _patch_kokoro_input_dtypes(engine)
+    voice = [[[0.0] * 256] for _ in range(10)]
+    audio, sr = engine._create_audio("test", voice, 1.04)
+    assert sr == 24000
+    assert isinstance(audio, _FakeArr)
+    assert captured["speed"].dtype == "float32"
+    assert captured["input_ids"].dtype == "int64"
+    assert captured["style"].dtype == "float32"
 
 
 def test_u36_foley_mixer_builds_and_executes_cinema_bus_with_silence_drop(tmp_path: Path) -> None:

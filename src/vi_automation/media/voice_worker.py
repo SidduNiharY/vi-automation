@@ -268,6 +268,51 @@ def _patch_phonemizer_for_noexec_tmp() -> None:
     espeak_api.EspeakAPI._vi_noexec_patched = True
 
 
+def _patch_kokoro_input_dtypes(engine: Any) -> None:
+    """Fix kokoro-onnx 0.4.9 passing int32 speed to ONNX v1.0 graphs expecting float32."""
+    sess = getattr(engine, "sess", None)
+    if sess is None or not hasattr(sess, "get_inputs"):
+        return
+    try:
+        input_types = {inp.name: str(inp.type) for inp in sess.get_inputs()}
+    except Exception:
+        return
+    if "input_ids" not in input_types or "float" not in input_types.get("speed", ""):
+        return
+
+    import types
+
+    import numpy as np  # type: ignore[import-not-found]
+
+    try:
+        from kokoro_onnx.config import (  # type: ignore[import-not-found]
+            MAX_PHONEME_LENGTH,
+            SAMPLE_RATE,
+        )
+    except ImportError:
+        MAX_PHONEME_LENGTH = 510
+        SAMPLE_RATE = 24000
+
+    def _patched_create_audio(
+        self: Any, phonemes: str, voice: Any, speed: float
+    ) -> tuple[Any, int]:
+        trimmed = phonemes[:MAX_PHONEME_LENGTH]
+        tokens = np.array(self.tokenizer.tokenize(trimmed), dtype=np.int64)
+        voice_idx = min(len(tokens), len(voice) - 1) if len(voice) > 0 else 0
+        style_vec = np.asarray(voice[voice_idx], dtype=np.float32)
+        if style_vec.ndim == 1:
+            style_vec = style_vec.reshape(1, -1)
+        inputs = {
+            "input_ids": np.array([[0, *tokens, 0]], dtype=np.int64),
+            "style": style_vec,
+            "speed": np.array([speed], dtype=np.float32),
+        }
+        audio = self.sess.run(None, inputs)[0]
+        return np.asarray(audio, dtype=np.float32).reshape(-1), SAMPLE_RATE
+
+    engine._create_audio = types.MethodType(_patched_create_audio, engine)
+
+
 def _load_kokoro_engine(models_dir: Path) -> Any | None:
     """Load local Kokoro-82M ONNX engine if package and verified model files are present."""
     model_candidates = (
@@ -290,6 +335,7 @@ def _load_kokoro_engine(models_dir: Path) -> Any | None:
     try:
         _patch_phonemizer_for_noexec_tmp()
         engine = Kokoro(str(model_path), str(voices_path))
+        _patch_kokoro_input_dtypes(engine)
         logger.info("Loaded real Kokoro-82M ONNX from %s", model_path)
         return engine
     except Exception:
