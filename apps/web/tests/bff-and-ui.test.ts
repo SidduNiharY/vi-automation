@@ -12,6 +12,7 @@ import { POST as mintTicketPost } from "@/app/api/tickets/mint/route";
 import { POST as redeemTicketPost } from "@/app/api/tickets/redeem/route";
 import { GET as v1ProxyGet } from "@/app/api/v1/[...path]/route";
 import { ConceptStudio } from "@/components/ConceptStudio";
+import { LiveActiveRunsBanner } from "@/components/LiveActiveRunsBanner";
 import { ReviewWorkbench } from "@/components/ReviewWorkbench";
 import { SettingsTabs } from "@/components/SettingsTabs";
 import { StudioAbWinnerForm } from "@/components/StudioAbWinnerForm";
@@ -759,6 +760,48 @@ describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", 
     expect(createHtml).toContain("Your Tech Notes");
     expect(createHtml).toContain("Story Ideas");
     expect(createHtml).toContain("Next Step");
+
+    // 3b. Active generating job immediately displays top progress banner on /create and on Home LiveActiveRunsBanner
+    const runningJob = {
+      jobId: "job-live-render-01",
+      episodeId: "ep-20261231-live0001",
+      channelProfileId: "tech_ai_explainers" as const,
+      sourceKind: "custom_prompt" as const,
+      conceptTitle: "Why 60fps Local Video Feels Instant",
+      status: "running" as const,
+      currentStage: "render_60fps",
+      selectedHookIdx: 0,
+      createdAtIso: new Date().toISOString(),
+    };
+    const createWithRunningHtml = renderToStaticMarkup(
+      createElement(
+        ThemeProvider,
+        {
+          children: createElement(ConceptStudio, {
+            initialConcepts: snapshot.concepts,
+            initialJobs: [runningJob],
+            allowCloudAi: false,
+            inGpuBlackout: false,
+          }),
+        },
+      ),
+    );
+    expect(createWithRunningHtml).toContain(
+      "Step 5 of 6: Rendering 60fps video (~60–90s)...",
+    );
+    expect(createWithRunningHtml).toContain("View Progress");
+    expect(createWithRunningHtml).toContain("w-[84%]");
+
+    const homeBannerHtml = renderToStaticMarkup(
+      createElement(LiveActiveRunsBanner, {
+        initialJobs: [runningJob],
+      }),
+    );
+    expect(homeBannerHtml).toContain(
+      "Step 5 of 6: Rendering 60fps video (~60–90s)...",
+    );
+    expect(homeBannerHtml).toContain("Elapsed:");
+    expect(homeBannerHtml).toContain("w-[84%]");
 
     // 4. SettingsTabs renders all 4 sub-tabs cleanly
     const settingsHtml = renderToStaticMarkup(

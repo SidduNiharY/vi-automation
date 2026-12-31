@@ -19,6 +19,11 @@ import {
   Users,
   Wand2,
 } from "lucide-react";
+import {
+  computeElapsedSinceIso,
+  describeJobProgress,
+  formatElapsedSeconds,
+} from "@/lib/bff/job-progress";
 import type {
   ChannelProfileId,
   ConceptCard,
@@ -214,12 +219,23 @@ export function ConceptStudio({
   );
 
   // Step 4: Generation & Live Progress Polling
-  const [activeJob, setActiveJob] = useState<GenerationJobSummary | null>(null);
+  const [activeJob, setActiveJob] = useState<GenerationJobSummary | null>(
+    () =>
+      initialJobs.find(
+        (j) => j.status === "queued" || j.status === "running",
+      ) ?? null,
+  );
   const [recentJobs, setRecentJobs] =
     useState<GenerationJobSummary[]>(initialJobs);
   const [isBusy, setIsBusy] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+
+  const isGenerating =
+    activeJob?.status === "queued" || activeJob?.status === "running";
+  const activeJobId = activeJob?.jobId ?? null;
+  const activeJobStatus = activeJob?.status ?? null;
 
   const effectiveTitle = topicText.trim() || "My New Studio Video";
 
@@ -227,24 +243,21 @@ export function ConceptStudio({
     (c) => c.sourceKind === suggestionFilter,
   );
 
-  // Live poll GET /api/v1/jobs/{job_id} every 2.5s while a job is queued/running
+  // Live poll GET /api/v1/jobs/{job_id} immediately and every 2.5s while queued/running
   useEffect(() => {
     if (
-      !activeJob ||
-      activeJob.status === "review_ready" ||
-      activeJob.status === "failed" ||
-      activeJob.status === "cancelled"
+      !activeJobId ||
+      (activeJobStatus !== "queued" && activeJobStatus !== "running")
     ) {
       return;
     }
 
     let cancelled = false;
-    const jobId = activeJob.jobId;
 
-    const timer = setInterval(async () => {
+    async function pollActiveJob() {
       try {
         const res = await fetch(
-          `/api/v1/jobs/${encodeURIComponent(jobId)}`,
+          `/api/v1/jobs/${encodeURIComponent(activeJobId!)}`,
           { cache: "no-store" },
         );
         if (!res.ok || cancelled) return;
@@ -253,12 +266,13 @@ export function ConceptStudio({
           episode_id?: string | null;
           status?: GenerationJobSummary["status"];
           current_stage?: string;
+          error_detail?: string | null;
           error_message?: string | null;
         };
         if (cancelled) return;
 
         setActiveJob((prev) => {
-          if (!prev || prev.jobId !== jobId) return prev;
+          if (!prev || prev.jobId !== activeJobId) return prev;
           return {
             ...prev,
             episodeId: data.episode_id ?? prev.episodeId,
@@ -268,7 +282,7 @@ export function ConceptStudio({
         });
         setRecentJobs((prev) =>
           prev.map((row) =>
-            row.jobId === jobId
+            row.jobId === activeJobId
               ? {
                   ...row,
                   episodeId: data.episode_id ?? row.episodeId,
@@ -278,19 +292,32 @@ export function ConceptStudio({
               : row,
           ),
         );
-        if (data.status === "failed" && data.error_message) {
-          setErrorNotice(data.error_message);
+        const failureText = data.error_detail ?? data.error_message;
+        if (data.status === "failed" && failureText) {
+          setErrorNotice(failureText);
         }
       } catch {
         // Keep polling gracefully on transient network blips
       }
+    }
+
+    void pollActiveJob();
+    const timer = setInterval(() => {
+      void pollActiveJob();
     }, 2500);
 
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [activeJob]);
+  }, [activeJobId, activeJobStatus]);
+
+  // 1s live elapsed timer while generating
+  useEffect(() => {
+    if (!isGenerating) return;
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [isGenerating]);
 
   function handlePickSuggestion(card: ConceptCard) {
     setSelectedConceptId(card.conceptId);
@@ -492,9 +519,65 @@ export function ConceptStudio({
   const completedStages = activeJob
     ? stageIndexOf(activeJob.currentStage, activeJob.status)
     : 0;
+  const activeProgress = activeJob ? describeJobProgress(activeJob) : null;
+  const activeElapsedSec = activeJob
+    ? computeElapsedSinceIso(activeJob.createdAtIso, nowMs)
+    : 0;
 
   return (
     <div className="space-y-6" data-testid="concept-studio-workbench">
+      {/* Compact Live Generating Banner visible on Steps 1-3 */}
+      {activeJob && isGenerating && step !== 4 && activeProgress && (
+        <div
+          data-testid="create-top-generating-banner"
+          aria-live="polite"
+          className="studio-card border-studio-accent/45 p-4 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Loader2
+                className="h-4 w-4 text-studio-accent-text animate-spin shrink-0"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-semibold text-studio-ink">
+                  {activeProgress.headline}
+                </p>
+                <p className="text-xs text-studio-muted truncate">
+                  {activeJob.conceptTitle}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="studio-pill tabular-nums">
+                Elapsed: {formatElapsedSeconds(activeElapsedSec)}
+              </span>
+              <button
+                type="button"
+                data-testid="btn-jump-to-progress"
+                onClick={() => setStep(4)}
+                className="studio-btn-secondary py-1.5 px-3 text-xs"
+              >
+                <span>View Progress</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Active video generation progress"
+            aria-valuenow={activeProgress.percent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="h-1.5 w-full rounded-full bg-studio-border overflow-hidden"
+          >
+            <div
+              className={`h-full rounded-full bg-studio-accent transition-all duration-500 ${activeProgress.widthClass}`}
+            />
+          </div>
+        </div>
+      )}
+
       {/* 4-Step Progress Bar */}
       <nav
         aria-label="Video creation steps"
@@ -1126,17 +1209,23 @@ export function ConceptStudio({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={isBusy}
+              disabled={isBusy || isGenerating}
               data-testid="btn-launch-generation"
               onClick={handleCreateVideo}
               className="studio-btn-primary px-6 py-3 text-sm"
             >
-              {isBusy ? (
+              {isBusy || isGenerating ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
                 <Play className="h-4 w-4" aria-hidden="true" />
               )}
-              <span>Create Video</span>
+              <span>
+                {isGenerating
+                  ? "Creating Your Video..."
+                  : isBusy
+                    ? "Starting..."
+                    : "Create Video"}
+              </span>
             </button>
             <span className="text-xs text-studio-muted">
               Nothing is published automatically — you always watch and approve
@@ -1145,39 +1234,88 @@ export function ConceptStudio({
           </div>
 
           {/* Live 6-Stage Plain-English Progress Tracker */}
-          {activeJob && (
+          {activeJob && activeProgress && (
             <div
               data-testid="live-job-progress"
-              className="studio-subcard p-5 space-y-4"
+              aria-live="polite"
+              className="studio-subcard border-studio-accent/40 p-5 space-y-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-studio-ink">
-                    {activeJob.status === "review_ready"
-                      ? "Your video is ready!"
-                      : activeJob.status === "failed"
-                        ? "Video creation paused"
-                        : "Creating your video..."}
-                  </h3>
-                  <p className="text-xs text-studio-muted">
-                    {activeJob.conceptTitle}
-                  </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  {isGenerating ? (
+                    <div className="h-9 w-9 rounded-xl bg-studio-accent/15 border border-studio-accent/35 flex items-center justify-center text-studio-accent-text shrink-0">
+                      <Loader2
+                        className="h-4 w-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  ) : activeJob.status === "review_ready" ? (
+                    <div className="h-9 w-9 rounded-xl bg-studio-safe-bg/15 border border-studio-safe-border/35 flex items-center justify-center text-studio-safe-text shrink-0">
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                  ) : (
+                    <div className="h-9 w-9 rounded-xl bg-studio-danger-bg/15 border border-studio-danger-border/35 flex items-center justify-center text-studio-danger-text shrink-0">
+                      <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <h3
+                      data-testid="live-job-headline"
+                      className="text-sm sm:text-base font-semibold text-studio-ink"
+                    >
+                      {activeProgress.headline}
+                    </h3>
+                    <p className="text-xs text-studio-muted truncate">
+                      {activeJob.conceptTitle}
+                    </p>
+                  </div>
                 </div>
 
-                {activeJob.status === "review_ready" && (
-                  <Link
-                    href={
-                      activeJob.episodeId
-                        ? `/review?episode=${encodeURIComponent(activeJob.episodeId)}`
-                        : "/review"
-                    }
-                    data-testid="btn-watch-video"
-                    className="studio-btn-primary py-2 px-4 text-xs"
-                  >
-                    <span>Watch Video</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Link>
-                )}
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {isGenerating && (
+                    <span
+                      data-testid="live-job-elapsed"
+                      className="studio-pill tabular-nums"
+                    >
+                      Elapsed: {formatElapsedSeconds(activeElapsedSec)}
+                    </span>
+                  )}
+
+                  {activeJob.status === "review_ready" && (
+                    <Link
+                      href={
+                        activeJob.episodeId
+                          ? `/review?episode=${encodeURIComponent(activeJob.episodeId)}`
+                          : "/review"
+                      }
+                      data-testid="btn-watch-video"
+                      className="studio-btn-primary py-2 px-4 text-xs"
+                    >
+                      <span>Watch Video</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              {/* Visual Progress Bar (discrete Tailwind widths, zero inline styles) */}
+              <div
+                role="progressbar"
+                aria-label="Video generation progress"
+                aria-valuenow={activeProgress.percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="h-2 w-full rounded-full bg-studio-border overflow-hidden"
+              >
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    activeJob.status === "review_ready"
+                      ? "bg-studio-safe-text"
+                      : activeJob.status === "failed"
+                        ? "bg-studio-danger-text"
+                        : "bg-studio-accent"
+                  } ${activeProgress.widthClass}`}
+                />
               </div>
 
               <ol className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">

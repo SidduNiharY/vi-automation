@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { LiveActiveRunsBanner } from "@/components/LiveActiveRunsBanner";
 import { StudioShell } from "@/components/StudioShell";
 import {
   fetchLiveOverview,
@@ -194,6 +195,9 @@ export default async function HomePage() {
             </p>
           </div>
         </section>
+
+        {/* Live Generating Progress / Auto-Ready Banner */}
+        <LiveActiveRunsBanner initialJobs={overview.recentJobs} />
 
         {/* Recent Videos & Active Jobs */}
         <section aria-labelledby="recent-videos-heading" className="space-y-4">
