@@ -7,11 +7,9 @@ Read the specifications before changing code:
 - [01_Idea_Monetization_and_Story_Pipeline.md](01_Idea_Monetization_and_Story_Pipeline.md)
 - [02_Architecture_Security_and_Networking.md](02_Architecture_Security_and_Networking.md)
 - [03_Media_Tier_Matrix_and_Plugins.md](03_Media_Tier_Matrix_and_Plugins.md)
-- [04_Upgrades_ZeroCost_and_Tier2.md](04_Upgrades_ZeroCost_and_Tier2.md)
-- [05_Upgrades_Local_SLM_Studio_Quality.md](05_Upgrades_Local_SLM_Studio_Quality.md)
-- [06_Upgrades_Concept_Studio_Harness_and_Self_Improving_RL.md](06_Upgrades_Concept_Studio_Harness_and_Self_Improving_RL.md)
-- [07_Upgrades_Creator_UI_Live_Jarvis_Fixes_and_Model_Provisioning.md](07_Upgrades_Creator_UI_Live_Jarvis_Fixes_and_Model_Provisioning.md)
-- [docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md](docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md)
+- [04_Upgrades_Cinema_Studio_30Min_Viral_Storytelling.md](04_Upgrades_Cinema_Studio_30Min_Viral_Storytelling.md)
+- [docs/research/05-viral-youtube-storytelling-and-30min-studio-video-models.md](docs/research/05-viral-youtube-storytelling-and-30min-studio-video-models.md)
+- [docs/TUF_GO_LIVE.md](docs/TUF_GO_LIVE.md)
 
 ## 2. Commands
 - `make lint` : Run Ruff lint/format checks and `uv run --no-sync lint-imports`.
