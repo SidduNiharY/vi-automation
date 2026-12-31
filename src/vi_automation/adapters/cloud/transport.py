@@ -13,6 +13,8 @@ ALLOWED_CLOUD_AI_HOSTS: frozenset[str] = frozenset(
         "generativelanguage.googleapis.com",
         "api.higgsfield.ai",
         "api.elevenlabs.io",
+        "api.klingai.com",
+        "api.tripo3d.ai",
     }
 )
 

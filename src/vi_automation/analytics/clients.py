@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from urllib.parse import urlencode
@@ -13,6 +14,44 @@ from vi_automation.schemas.publish import Platform, PublishReceipt
 
 YOUTUBE_REPORTS_URL = "https://youtubeanalytics.googleapis.com/v2/reports"
 INSTAGRAM_GRAPH_BASE = "https://graph.facebook.com/v27.0"
+
+YOUTUBE_RETENTION_CURVE_METRICS: tuple[str, ...] = (
+    "audienceWatchRatio",
+    "relativeRetentionPerformance",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionCurveBin:
+    """Single YouTube Analytics v2 `elapsedVideoTimeRatio` retention curve bin (100-bin curve)."""
+
+    elapsed_ratio: float
+    audience_watch_ratio: float
+    relative_retention_performance: float | None = None
+
+
+def parse_youtube_retention_curve(payload: dict[str, Any]) -> list[RetentionCurveBin]:
+    """Parse YouTube Analytics v2 100-bin `elapsedVideoTimeRatio` JSON report into sorted bins."""
+    rows = payload.get("rows") or []
+    bins: list[RetentionCurveBin] = []
+    for row in rows:
+        if not isinstance(row, list | tuple) or len(row) < 2:
+            continue
+        elapsed = max(0.0, min(1.0, float(row[0])))
+        watch_ratio = max(0.0, float(row[1]))
+        rel_perf = (
+            max(0.0, min(1.0, float(row[2]))) if len(row) >= 3 and row[2] is not None else None
+        )
+        bins.append(
+            RetentionCurveBin(
+                elapsed_ratio=elapsed,
+                audience_watch_ratio=watch_ratio,
+                relative_retention_performance=rel_perf,
+            )
+        )
+    bins.sort(key=lambda b: b.elapsed_ratio)
+    return bins
+
 
 YOUTUBE_ANALYTICS_METRICS: tuple[str, ...] = (
     "views",
@@ -105,6 +144,49 @@ class YouTubeAnalyticsClient:
         }
         return f"{YOUTUBE_REPORTS_URL}?{urlencode(params)}"
 
+    def build_retention_curve_url(
+        self,
+        *,
+        video_id: str,
+        start_date: str,
+        end_date: str,
+    ) -> str:
+        """Build YouTube Analytics v2 100-bin `elapsedVideoTimeRatio` retention curve URL (U22)."""
+        params = {
+            "ids": "channel==MINE",
+            "startDate": start_date,
+            "endDate": end_date,
+            "dimensions": "elapsedVideoTimeRatio",
+            "filters": f"video=={video_id};audienceType==ORGANIC",
+            "metrics": ",".join(YOUTUBE_RETENTION_CURVE_METRICS),
+            "sort": "elapsedVideoTimeRatio",
+        }
+        return f"{YOUTUBE_REPORTS_URL}?{urlencode(params)}"
+
+    async def fetch_retention_curve(
+        self,
+        receipt: PublishReceipt,
+    ) -> list[RetentionCurveBin]:
+        """Fetch and parse 100-bin organic retention curve for a published YouTube video."""
+        now = datetime.now(UTC)
+        start_dt = receipt.published_at.astimezone(UTC).date()
+        end_dt = max(start_dt, (now + timedelta(days=1)).date())
+        token = (
+            await self._token_provider()
+            if callable(self._token_provider)
+            else str(self._token_provider)
+        )
+        url = self.build_retention_curve_url(
+            video_id=receipt.remote_id,
+            start_date=start_dt.isoformat(),
+            end_date=end_dt.isoformat(),
+        )
+        payload = await self._transport.get_json(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        return parse_youtube_retention_curve(payload)
+
     async def fetch_metrics(
         self,
         receipt: PublishReceipt,
@@ -190,6 +272,49 @@ class InstagramInsightsClient:
         validated = validate_instagram_metrics(self.metrics)
         query = urlencode({"metric": ",".join(validated)})
         return f"{INSTAGRAM_GRAPH_BASE}/{media_id}/insights?{query}"
+
+    def build_retention_curve_url(
+        self,
+        *,
+        video_id: str,
+        start_date: str,
+        end_date: str,
+    ) -> str:
+        """Build YouTube Analytics v2 100-bin `elapsedVideoTimeRatio` retention curve URL (U22)."""
+        params = {
+            "ids": "channel==MINE",
+            "startDate": start_date,
+            "endDate": end_date,
+            "dimensions": "elapsedVideoTimeRatio",
+            "filters": f"video=={video_id};audienceType==ORGANIC",
+            "metrics": ",".join(YOUTUBE_RETENTION_CURVE_METRICS),
+            "sort": "elapsedVideoTimeRatio",
+        }
+        return f"{YOUTUBE_REPORTS_URL}?{urlencode(params)}"
+
+    async def fetch_retention_curve(
+        self,
+        receipt: PublishReceipt,
+    ) -> list[RetentionCurveBin]:
+        """Fetch and parse 100-bin organic retention curve for a published YouTube video."""
+        now = datetime.now(UTC)
+        start_dt = receipt.published_at.astimezone(UTC).date()
+        end_dt = max(start_dt, (now + timedelta(days=1)).date())
+        token = (
+            await self._token_provider()
+            if callable(self._token_provider)
+            else str(self._token_provider)
+        )
+        url = self.build_retention_curve_url(
+            video_id=receipt.remote_id,
+            start_date=start_dt.isoformat(),
+            end_date=end_dt.isoformat(),
+        )
+        payload = await self._transport.get_json(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        return parse_youtube_retention_curve(payload)
 
     async def fetch_metrics(
         self,

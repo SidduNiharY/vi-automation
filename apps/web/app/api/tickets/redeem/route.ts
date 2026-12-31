@@ -83,12 +83,61 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   try {
-    return await forwardToInternalApi({
+    const upstreamRes = await forwardToInternalApi({
       upstreamPath: "/api/v1/tickets/redeem",
       method: "POST",
       ownerLogin,
-      body: JSON.stringify(parsed.data),
+      body: JSON.stringify({
+        ticket_id: parsed.data.ticketId,
+        episode_id: parsed.data.episodeId,
+        artifact_sha256: parsed.data.artifactSha256,
+        action: parsed.data.action,
+      }),
     });
+    if (!upstreamRes.ok) {
+      return upstreamRes;
+    }
+    const rawText = await upstreamRes.text();
+    try {
+      const data = JSON.parse(rawText) as {
+        receipt_id?: string;
+        ticket_id?: string;
+        episode_id?: string;
+        status?: string;
+        consumed_at?: string;
+        receiptId?: string;
+        ticketId?: string;
+        episodeId?: string;
+        newStage?: string;
+        consumedAtIso?: string;
+      };
+      const mappedStage =
+        data.newStage ??
+        (data.status === "rejected"
+          ? "rejected"
+          : parsed.data.action === "approve_scheduled"
+            ? "approved_scheduled"
+            : "approved_draft");
+      return NextResponse.json(
+        {
+          receiptId: data.receiptId ?? data.receipt_id,
+          ticketId: data.ticketId ?? data.ticket_id,
+          episodeId: data.episodeId ?? data.episode_id,
+          newStage: mappedStage,
+          consumedAtIso: data.consumedAtIso ?? data.consumed_at,
+        },
+        { status: upstreamRes.status, headers: { "Cache-Control": "no-store" } },
+      );
+    } catch {
+      return new Response(rawText, {
+        status: upstreamRes.status,
+        headers: {
+          "Content-Type":
+            upstreamRes.headers.get("Content-Type") ?? "application/json",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
   } catch (err) {
     if (err instanceof UpstreamConfigError) {
       return NextResponse.json(

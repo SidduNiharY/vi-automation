@@ -165,6 +165,93 @@ export interface OAuthTokenCountdown {
   healthy: boolean;
 }
 
+export type ConceptSourceKind =
+  | "cluster"
+  | "techradar_vault"
+  | "lore_bible"
+  | "custom_prompt";
+
+export interface ConceptCard {
+  conceptId: string;
+  sourceKind: ConceptSourceKind;
+  channelProfileId: ChannelProfileId;
+  title: string;
+  summary: string;
+  sourceCount: number;
+  freshnessLabel: string;
+  predictedReward: number;
+  sourceUrls: string[];
+  tags: string[];
+}
+
+export interface GenerationRecipe {
+  channelProfileId: ChannelProfileId;
+  targetFormat: "short_9x16" | "long_16x9" | "long_plus_3_shorts";
+  styleKit: "cobalt-studio" | "warm-archival" | "amber-cinema" | "neutral-studio";
+  voiceCast: "multi_speaker_cast" | "blended_solo_narrator";
+  tierMode: "free_local" | "pro_monetized";
+  seamlessLoop: boolean;
+}
+
+export interface HookCandidateOption {
+  index: number;
+  archetype: string;
+  hookText: string;
+  judgeScore: number;
+  rationale: string;
+}
+
+export interface EditableStoryBeatDraft {
+  beatId: string;
+  narration: string;
+  speakerId: "narrator" | "challenger" | "quote";
+  visualGrammar: string;
+  registryBlockId: string;
+  sfxCueType: string;
+}
+
+export interface GenerationJobSummary {
+  jobId: string;
+  episodeId: string | null;
+  channelProfileId: ChannelProfileId;
+  sourceKind: ConceptSourceKind;
+  conceptTitle: string;
+  status:
+    | "queued"
+    | "awaiting_hook_pick"
+    | "running"
+    | "review_ready"
+    | "failed"
+    | "cancelled";
+  currentStage: string;
+  selectedHookIdx: number | null;
+  createdAtIso: string;
+}
+
+export interface ReviewFeedbackPayload {
+  episodeId: string;
+  channelProfileId: ChannelProfileId;
+  comparisonKind: "single_rating" | "pairwise_ab";
+  rating1To5?: number;
+  thumbs?: "up" | "down";
+  reasonTags: string[];
+  reasonText?: string;
+  chosenRef?: string;
+  rejectedRef?: string;
+}
+
+export interface RlStatusSummary {
+  layer1BanditMode: string;
+  layer1ExplorationFloorPct: number;
+  layer1TrackedArms: number;
+  layer2ReflexionMemories: number;
+  layer2GepaPolicyVersion: string;
+  layer2LastEvalWinRatePct: number;
+  layer3PreferencePairs: number;
+  layer3OrpoThresholdPairs: number;
+  layer3ActiveModelTag: string;
+}
+
 export interface StudioSystemSnapshot {
   generatedAtIst: string;
   tierMode: "free_local" | "pro_monetized";
@@ -191,6 +278,9 @@ export interface StudioSystemSnapshot {
     status: "HEALTHY" | "HARD_STOP";
   };
   reviewQueue: ReviewCandidate[];
+  concepts: ConceptCard[];
+  recentJobs: GenerationJobSummary[];
+  rlStatus: RlStatusSummary;
   profiles: ChannelProfileSummary[];
   analytics: AnalyticsSnapshotData;
   securityControls: SecurityControlStatus[];
@@ -685,6 +775,112 @@ export function getStudioSnapshot(
       status: "HEALTHY",
     },
     reviewQueue: baseReviewQueue,
+    concepts: [
+      {
+        conceptId: "cluster-ep-zero-trust-containers",
+        sourceKind: "cluster",
+        channelProfileId: "tech_ai_explainers",
+        title: "Why AI Coding Agents Need Network-None Sandboxes & Per-IP Proxies",
+        summary:
+          "3 verified engineering sources comparing Docker network_mode: none vs. host-networked agents and Squid source-IP ACL isolation.",
+        sourceCount: 3,
+        freshnessLabel: "2h ago",
+        predictedReward: 0.89,
+        sourceUrls: [
+          "https://docs.docker.com/engine/network/",
+          "https://news.ycombinator.com/",
+        ],
+        tags: ["docker", "zero-trust", "ai-agents"],
+      },
+      {
+        conceptId: "cluster-nvenc-silicon-vs-cuda",
+        sourceKind: "cluster",
+        channelProfileId: "tech_ai_explainers",
+        title: "The Hidden Fixed-Function Video Silicon Inside a 6 GB Laptop GPU",
+        summary:
+          "Primary NVIDIA NVENC & Apple VideoToolbox specs explaining why hardware CFR 60fps encoding beats raw shader loops.",
+        sourceCount: 4,
+        freshnessLabel: "5h ago",
+        predictedReward: 0.86,
+        sourceUrls: ["https://developer.nvidia.com/"],
+        tags: ["gpu", "nvenc", "video-pipeline"],
+      },
+      {
+        conceptId: "vault-2026-gepa-vs-grpo",
+        sourceKind: "techradar_vault",
+        channelProfileId: "tech_ai_explainers",
+        title: "Why Reflective Prompt Evolution (GEPA) Beats Online RL With 35x Fewer Rollouts",
+        summary:
+          "Verified TechRadarBrain note (excluding Clippings/) analyzing ICLR 2026 GEPA trace optimization vs. weight-space GRPO.",
+        sourceCount: 2,
+        freshnessLabel: "Vault Verified",
+        predictedReward: 0.91,
+        sourceUrls: ["https://arxiv.org/abs/2507.19457"],
+        tags: ["rl", "gepa", "slm"],
+      },
+      {
+        conceptId: "cluster-harrison-h4-chronometer",
+        sourceKind: "cluster",
+        channelProfileId: "history_psych_stories",
+        title: "How One Self-Taught Carpenter Beat Royal Astronomers to Solve Longitude",
+        summary:
+          "Smithsonian CC0 plates + Library of Congress maritime logs detailing John Harrison's H4 marine watch.",
+        sourceCount: 3,
+        freshnessLabel: "6h ago",
+        predictedReward: 0.84,
+        sourceUrls: ["https://www.si.edu/openaccess"],
+        tags: ["history", "engineering", "smithsonian-cc0"],
+      },
+      {
+        conceptId: "lore-tether-zero-ep05",
+        sourceKind: "lore_bible",
+        channelProfileId: "scifi_original_shorts",
+        title: "Tether Zero, Ep. 05: The Silent Climber at 35,786 km",
+        summary:
+          "Air-gapped Postgres Lore Bible arc continuing Commander Mira's counterweight quarantine (Character Sheet SHA-256 pinned).",
+        sourceCount: 1,
+        freshnessLabel: "Canon Ready",
+        predictedReward: 0.87,
+        sourceUrls: [],
+        tags: ["tether-zero", "hard-scifi", "air-gapped"],
+      },
+    ],
+    recentJobs: [
+      {
+        jobId: "job_20261231_01",
+        episodeId: "ep-2026-1226-zero-trust-sandboxes",
+        channelProfileId: "tech_ai_explainers",
+        sourceKind: "cluster",
+        conceptTitle:
+          "Why AI Agents Need Network-None Sandboxes & Per-IP Squid Proxies",
+        status: "review_ready",
+        currentStage: "qa_vlm",
+        selectedHookIdx: 0,
+        createdAtIso: "2026-12-30T19:15:00Z",
+      },
+      {
+        jobId: "job_20261231_02",
+        episodeId: "ep-2026-1226-orbital-elevator-ep04",
+        channelProfileId: "scifi_original_shorts",
+        sourceKind: "lore_bible",
+        conceptTitle: "Tether Zero, Ep. 04: The Counterweight Quarantine",
+        status: "running",
+        currentStage: "render_60fps",
+        selectedHookIdx: 2,
+        createdAtIso: "2026-12-31T01:40:00Z",
+      },
+    ],
+    rlStatus: {
+      layer1BanditMode: "Contextual LinUCB + Thompson Sampling (48-dim)",
+      layer1ExplorationFloorPct: 20,
+      layer1TrackedArms: 18,
+      layer2ReflexionMemories: 34,
+      layer2GepaPolicyVersion: "director-prompts-v1.3",
+      layer2LastEvalWinRatePct: 64.5,
+      layer3PreferencePairs: 48,
+      layer3OrpoThresholdPairs: 150,
+      layer3ActiveModelTag: "qwen3.5:4b (base · collecting pairs for ORPO v1)",
+    },
     profiles: [
       {
         profileId: "tech_ai_explainers",

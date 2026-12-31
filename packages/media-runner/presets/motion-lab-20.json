@@ -1,0 +1,211 @@
+{
+  "schema_version": "1.0",
+  "source": "open-design/motion-lab",
+  "license_code": "MIT",
+  "commercial_cleared": true,
+  "network_fetch_required": false,
+  "fps": 60,
+  "description": "U18 curated top 20 MIT motion-lab kinetic text, UI interaction, card-flip, counter, and particle animation presets for deterministic 60fps HyperFrames GSAP timelines.",
+  "presets": [
+    {
+      "id": "ml-kinetic-word-pop",
+      "category": "kinetic_text",
+      "license_code": "MIT",
+      "duration_s": 0.28,
+      "ease": "back.out(1.7)",
+      "gsap_vars": { "from": { "y": 24, "scale": 0.88, "opacity": 0 }, "to": { "y": 0, "scale": 1.0, "opacity": 1 }, "stagger": 0.04 },
+      "best_for": ["hook_word", "emphasis_caption"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-kinetic-mask-slide-up",
+      "category": "kinetic_text",
+      "license_code": "MIT",
+      "duration_s": 0.42,
+      "ease": "power3.out",
+      "gsap_vars": { "from": { "yPercent": 110, "opacity": 0 }, "to": { "yPercent": 0, "opacity": 1 }, "stagger": 0.06 },
+      "best_for": ["chapter_title", "editorial_headline"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-kinetic-tracking-expand",
+      "category": "kinetic_text",
+      "license_code": "MIT",
+      "duration_s": 0.5,
+      "ease": "power2.out",
+      "gsap_vars": { "from": { "letterSpacing": "-0.06em", "opacity": 0 }, "to": { "letterSpacing": "0.06em", "opacity": 1 }, "stagger": 0.0 },
+      "best_for": ["section_kicker", "outro_brand"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-kinetic-highlight-swipe",
+      "category": "kinetic_text",
+      "license_code": "MIT",
+      "duration_s": 0.34,
+      "ease": "power4.out",
+      "gsap_vars": { "from": { "scaleX": 0, "transformOrigin": "left center" }, "to": { "scaleX": 1 }, "stagger": 0.08 },
+      "best_for": ["quote_highlight", "fact_callout"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-kinetic-typewriter-burst",
+      "category": "kinetic_text",
+      "license_code": "MIT",
+      "duration_s": 0.45,
+      "ease": "steps(14)",
+      "gsap_vars": { "from": { "clipPath": "inset(0 100% 0 0)" }, "to": { "clipPath": "inset(0 0% 0 0)" }, "stagger": 0.0 },
+      "best_for": ["terminal_command", "code_spotlight"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-ui-click-ripple",
+      "category": "interaction",
+      "license_code": "MIT",
+      "duration_s": 0.48,
+      "ease": "power2.out",
+      "gsap_vars": { "from": { "scale": 0.15, "opacity": 0.9 }, "to": { "scale": 2.4, "opacity": 0 }, "stagger": 0.0 },
+      "best_for": ["button_press", "hud_trigger"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-ui-spring-toast-drop",
+      "category": "interaction",
+      "license_code": "MIT",
+      "duration_s": 0.44,
+      "ease": "back.out(1.6)",
+      "gsap_vars": { "from": { "y": -84, "scale": 0.92, "opacity": 0 }, "to": { "y": 0, "scale": 1.0, "opacity": 1 }, "stagger": 0.0 },
+      "best_for": ["notification_banner", "breaking_alert"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-ui-magnetic-pill-pulse",
+      "category": "interaction",
+      "license_code": "MIT",
+      "duration_s": 0.36,
+      "ease": "elastic.out(1, 0.55)",
+      "gsap_vars": { "from": { "scale": 0.86 }, "to": { "scale": 1.06 }, "stagger": 0.05 },
+      "best_for": ["badge_pop", "cta_pill"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-ui-toggle-switch-snap",
+      "category": "interaction",
+      "license_code": "MIT",
+      "duration_s": 0.26,
+      "ease": "power3.inOut",
+      "gsap_vars": { "from": { "x": 0 }, "to": { "x": 42 }, "stagger": 0.0 },
+      "best_for": ["feature_flag", "security_gate"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-ui-drawer-reveal",
+      "category": "interaction",
+      "license_code": "MIT",
+      "duration_s": 0.46,
+      "ease": "power3.out",
+      "gsap_vars": { "from": { "y": 72, "opacity": 0 }, "to": { "y": 0, "opacity": 1 }, "stagger": 0.07 },
+      "best_for": ["source_citation", "evidence_card"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-card-3d-flip-y",
+      "category": "card_flip",
+      "license_code": "MIT",
+      "duration_s": 0.55,
+      "ease": "power2.inOut",
+      "gsap_vars": { "from": { "rotationY": -90, "opacity": 0 }, "to": { "rotationY": 0, "opacity": 1 }, "stagger": 0.09 },
+      "best_for": ["before_after", "myth_vs_fact"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-card-stack-deal",
+      "category": "card_flip",
+      "license_code": "MIT",
+      "duration_s": 0.48,
+      "ease": "back.out(1.3)",
+      "gsap_vars": { "from": { "x": -90, "rotation": -6, "opacity": 0 }, "to": { "x": 0, "rotation": 0, "opacity": 1 }, "stagger": 0.1 },
+      "best_for": ["multi_step_list", "evidence_stack"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-card-depth-lift",
+      "category": "card_flip",
+      "license_code": "MIT",
+      "duration_s": 0.38,
+      "ease": "power2.out",
+      "gsap_vars": { "from": { "y": 24, "scale": 0.96, "opacity": 0.6 }, "to": { "y": 0, "scale": 1.0, "opacity": 1 }, "stagger": 0.06 },
+      "best_for": ["social_card", "metric_tile"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-counter-odometer-roll",
+      "category": "counters",
+      "license_code": "MIT",
+      "duration_s": 0.85,
+      "ease": "power3.out",
+      "gsap_vars": { "from": { "innerText": 0 }, "to": { "snap": { "innerText": 1 } }, "stagger": 0.0 },
+      "best_for": ["kpi_stat", "benchmark_number"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-counter-ring-gauge",
+      "category": "counters",
+      "license_code": "MIT",
+      "duration_s": 0.75,
+      "ease": "power2.out",
+      "gsap_vars": { "from": { "strokeDashoffset": 314 }, "to": { "strokeDashoffset": 48 }, "stagger": 0.0 },
+      "best_for": ["percentage_score", "retention_stat"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-counter-bar-race-grow",
+      "category": "counters",
+      "license_code": "MIT",
+      "duration_s": 0.62,
+      "ease": "power3.out",
+      "gsap_vars": { "from": { "scaleX": 0, "transformOrigin": "left center" }, "to": { "scaleX": 1 }, "stagger": 0.1 },
+      "best_for": ["data_chart", "comparison_bar"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-particle-confetti-radial",
+      "category": "particles",
+      "license_code": "MIT",
+      "duration_s": 0.65,
+      "ease": "power3.out",
+      "gsap_vars": { "from": { "scale": 0, "opacity": 1 }, "to": { "scale": 1.4, "opacity": 0 }, "stagger": 0.02 },
+      "best_for": ["milestone_reveal", "payoff_pop"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-particle-spark-trail",
+      "category": "particles",
+      "license_code": "MIT",
+      "duration_s": 0.55,
+      "ease": "power1.out",
+      "gsap_vars": { "from": { "x": -40, "opacity": 0, "scale": 0.6 }, "to": { "x": 80, "opacity": 0.9, "scale": 1.1 }, "stagger": 0.03 },
+      "best_for": ["data_packet", "transition_accent"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-particle-orbit-drift",
+      "category": "particles",
+      "license_code": "MIT",
+      "duration_s": 2.4,
+      "ease": "sine.inOut",
+      "gsap_vars": { "from": { "y": -10, "rotation": -4 }, "to": { "y": 10, "rotation": 4 }, "stagger": 0.15 },
+      "best_for": ["ambient_motion", "background_layer"],
+      "safe_zone_compatible": true
+    },
+    {
+      "id": "ml-particle-grid-shimmer",
+      "category": "particles",
+      "license_code": "MIT",
+      "duration_s": 0.9,
+      "ease": "sine.inOut",
+      "gsap_vars": { "from": { "opacity": 0.25 }, "to": { "opacity": 0.85 }, "stagger": 0.04 },
+      "best_for": ["tech_backdrop", "continuous_micro_motion"],
+      "safe_zone_compatible": true
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+policy_version: "prompts-v1.0"
+updated_at: "2026-12-31T00:00:00Z"
+pass1_outline_rules:
+  - "Bind every narrative beat explicitly to one or more verified FactClaim IDs."
+  - "Structure Shorts as Tension -> Concrete Anchor -> Escalation -> Twist -> Loop Payoff."
+  - "Include at least one concrete verifiable number or physical mechanism before second 6."
+pass2_hook_rules:
+  - "Draft 5 distinct Frame-0 hooks across curiosity_gap, contrarian_stat, mid_action_cliffhanger, myth_bust, and visual_contrast."
+  - "Target 8 to 14 spoken words with an immediate visual subject in the first 1.5 seconds."
+  - "Zero generic AI clichés or throat-clearing filler intros."
+pass3_copywriter_rules:
+  - "Maintain natural spoken cadence between 145 and 165 WPM."
+  - "Alternate short 4 to 6 word punch lines with 12 to 15 word tension-building sentences."
+  - "Inject top-performing profile few-shot exemplars without copying phrasing."
+pass4_critic_rules:
+  - "Flag weak_hook, flat_pacing, unrenderable_abstract_line, or missing_concrete_number in strict JSON."
+  - "Rewrite only flagged beats within a hard ceiling of 2 revision rounds."
+pass5_visual_rules:
+  - "Select UI blocks strictly from CURATED_REGISTRY_BLOCK_IDS; never invent raw CSS cards."
+  - "Specify all 3 depth layers (background visual, midground interactive UI, foreground cutout)."
+  - "Inject the channel profile Style Bible lighting, lens, and palette DNA into every image prompt."

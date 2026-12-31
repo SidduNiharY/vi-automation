@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -329,3 +330,212 @@ def promote_weekly_few_shot_exemplars(
         )
 
     return results
+
+
+# ---------------------------------------------------------------------------
+# U22 RL Layer 1: Pure-Python Contextual Bandit (Bayesian Linear TS + LinUCB)
+# ---------------------------------------------------------------------------
+
+
+def _dot(a: Sequence[float], b: Sequence[float]) -> float:
+    return sum(x * y for x, y in zip(a, b, strict=True))
+
+
+def _mat_vec(mat: Sequence[Sequence[float]], vec: Sequence[float]) -> list[float]:
+    return [_dot(row, vec) for row in mat]
+
+
+def _identity_matrix(dim: int, scale: float = 1.0) -> list[list[float]]:
+    return [[scale if r == c else 0.0 for c in range(dim)] for r in range(dim)]
+
+
+def _sherman_morrison_update(
+    a_inv: list[list[float]],
+    x: Sequence[float],
+) -> list[list[float]]:
+    """Rank-1 Sherman-Morrison inverse update: (A + x x^T)^-1 in O(d^2) pure Python."""
+    ax = _mat_vec(a_inv, x)
+    denom = 1.0 + _dot(x, ax)
+    if denom <= 1e-12:
+        return [list(row) for row in a_inv]
+    inv_denom = 1.0 / denom
+    dim = len(x)
+    return [[a_inv[r][c] - (ax[r] * ax[c]) * inv_denom for c in range(dim)] for r in range(dim)]
+
+
+def _cholesky_lower(mat: Sequence[Sequence[float]]) -> list[list[float]]:
+    """Compute lower-triangular Cholesky factor L of SPD matrix `mat` in pure Python."""
+    dim = len(mat)
+    lower = [[0.0] * dim for _ in range(dim)]
+    for i in range(dim):
+        for j in range(i + 1):
+            acc = sum(lower[i][k] * lower[j][k] for k in range(j))
+            if i == j:
+                diag = mat[i][i] - acc
+                lower[i][j] = math.sqrt(max(diag, 1e-9))
+            else:
+                lower[i][j] = (mat[i][j] - acc) / max(lower[j][j], 1e-9)
+    return lower
+
+
+@dataclass(frozen=True, slots=True)
+class ContextualArmKey:
+    """Identifies one discrete `(visual_grammar_key, hook_archetype, style_kit)` arm."""
+
+    visual_grammar_key: str
+    hook_archetype: str
+    style_kit: str = "cobalt-studio"
+
+    @property
+    def arm_id(self) -> str:
+        return f"{self.visual_grammar_key}|{self.hook_archetype}|{self.style_kit}"
+
+
+@dataclass
+class _LinearArmPosterior:
+    arm: ContextualArmKey
+    a_inv: list[list[float]]
+    b_vec: list[float]
+    sample_count: int = 0
+
+    def theta_mean(self) -> list[float]:
+        return _mat_vec(self.a_inv, self.b_vec)
+
+    def predict_mean_and_std(self, context: Sequence[float]) -> tuple[float, float]:
+        theta = self.theta_mean()
+        mean = _dot(theta, context)
+        var = max(1e-9, _dot(context, _mat_vec(self.a_inv, context)))
+        return mean, math.sqrt(var)
+
+
+@dataclass(frozen=True, slots=True)
+class ContextualBanditDecision:
+    """Selected contextual arm with predicted reward, UCB/TS score, and explore/exploit mode."""
+
+    arm: ContextualArmKey
+    mode: Literal["exploit", "explore"]
+    algorithm: Literal["lin_ts", "lin_ucb"]
+    predicted_reward: float
+    decision_score: float
+
+
+class ContextualBanditOptimizer:
+    """U22 Disjoint Bayesian Linear Thompson Sampling & LinUCB with >=20% exploration floor."""
+
+    def __init__(
+        self,
+        *,
+        context_dim: int,
+        arms: Sequence[ContextualArmKey],
+        algorithm: Literal["lin_ts", "lin_ucb"] = "lin_ts",
+        ridge_lambda: float = 1.0,
+        ucb_alpha: float = 0.65,
+        ts_noise_scale: float = 0.20,
+        min_exploration_floor: float = 0.20,
+        rng: random.Random | None = None,
+    ) -> None:
+        if context_dim < 1:
+            raise ValueError("context_dim must be >= 1.")
+        if not arms:
+            raise ValueError("ContextualBanditOptimizer requires at least one arm.")
+        if min_exploration_floor < 0.20 or min_exploration_floor > 1.0:
+            raise ValueError(
+                "U22 anti-collapse guardrail requires min_exploration_floor in [0.20, 1.0]."
+            )
+        if ridge_lambda <= 0.0:
+            raise ValueError("ridge_lambda must be > 0.0.")
+
+        self.context_dim = context_dim
+        self.algorithm = algorithm
+        self.ridge_lambda = ridge_lambda
+        self.ucb_alpha = ucb_alpha
+        self.ts_noise_scale = ts_noise_scale
+        self.min_exploration_floor = min_exploration_floor
+        self._rng = rng or random.Random()  # noqa: S311
+        self._posteriors: dict[str, _LinearArmPosterior] = {
+            arm.arm_id: _LinearArmPosterior(
+                arm=arm,
+                a_inv=_identity_matrix(context_dim, scale=1.0 / ridge_lambda),
+                b_vec=[0.0] * context_dim,
+            )
+            for arm in arms
+        }
+
+    def _validate_context(self, context: Sequence[float]) -> list[float]:
+        if len(context) != self.context_dim:
+            raise ValueError(
+                f"Expected context vector of dim={self.context_dim}, got len={len(context)}"
+            )
+        return [float(v) for v in context]
+
+    def update(self, arm_id: str, context: Sequence[float], reward: float) -> None:
+        """Update per-arm Bayesian linear posterior using Sherman-Morrison rank-1 update."""
+        if arm_id not in self._posteriors:
+            raise KeyError(f"Unknown contextual arm_id {arm_id!r}")
+        x = self._validate_context(context)
+        y = _clamp01(reward)
+        post = self._posteriors[arm_id]
+        post.a_inv = _sherman_morrison_update(post.a_inv, x)
+        post.b_vec = [b_i + y * x_i for b_i, x_i in zip(post.b_vec, x, strict=True)]
+        post.sample_count += 1
+
+    def select_arm(
+        self,
+        context: Sequence[float],
+        *,
+        recent_visual_grammar_keys: Sequence[str] = (),
+        cooldown_window: int = 2,
+    ) -> ContextualBanditDecision:
+        """Select optimal arm for `context` honoring rotation cooldown & >=20% exploration."""
+        x = self._validate_context(context)
+        blocked = (
+            set(list(recent_visual_grammar_keys)[-cooldown_window:])
+            if cooldown_window > 0
+            else set()
+        )
+        all_posts = list(self._posteriors.values())
+        eligible = [p for p in all_posts if p.arm.visual_grammar_key not in blocked]
+        pool = eligible if eligible else all_posts
+
+        # Enforce mandatory >=20% exploration floor (favoring under-sampled arms).
+        if self._rng.random() < self.min_exploration_floor:
+            weights = [1.0 / (1.0 + p.sample_count) for p in pool]
+            chosen = self._rng.choices(pool, weights=weights, k=1)[0]
+            pred_mean, _ = chosen.predict_mean_and_std(x)
+            return ContextualBanditDecision(
+                arm=chosen.arm,
+                mode="explore",
+                algorithm=self.algorithm,
+                predicted_reward=round(_clamp01(pred_mean), 6),
+                decision_score=round(_clamp01(pred_mean), 6),
+            )
+
+        best_post = pool[0]
+        best_score = -1e9
+        best_pred = 0.0
+        for post in pool:
+            mean, std = post.predict_mean_and_std(x)
+            if self.algorithm == "lin_ucb":
+                score = mean + self.ucb_alpha * std
+            else:
+                # Bayesian Linear Thompson Sampling: theta ~ N(theta_hat, v^2 * A^-1)
+                theta_hat = post.theta_mean()
+                chol = _cholesky_lower(post.a_inv)
+                z = [self._rng.gauss(0.0, 1.0) for _ in range(self.context_dim)]
+                noise = _mat_vec(chol, z)
+                theta_sample = [
+                    t + self.ts_noise_scale * n for t, n in zip(theta_hat, noise, strict=True)
+                ]
+                score = _dot(theta_sample, x)
+            if score > best_score:
+                best_score = score
+                best_post = post
+                best_pred = mean
+
+        return ContextualBanditDecision(
+            arm=best_post.arm,
+            mode="exploit",
+            algorithm=self.algorithm,
+            predicted_reward=round(_clamp01(best_pred), 6),
+            decision_score=round(best_score, 6),
+        )

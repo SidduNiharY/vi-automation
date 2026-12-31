@@ -9,10 +9,12 @@ import {
   Lock,
   ShieldCheck,
   User,
+  Wand2,
 } from "lucide-react";
 
 export type NavKey =
   | "overview"
+  | "create"
   | "review"
   | "profiles"
   | "analytics"
@@ -33,6 +35,7 @@ const NAV_ITEMS: {
   icon: typeof LayoutDashboard;
 }[] = [
   { key: "overview", href: "/", label: "Overview", icon: LayoutDashboard },
+  { key: "create", href: "/create", label: "Create", icon: Wand2 },
   { key: "review", href: "/review", label: "Review", icon: Clapperboard },
   { key: "profiles", href: "/profiles", label: "Channels", icon: Layers },
   { key: "analytics", href: "/analytics", label: "Analytics", icon: BarChart3 },

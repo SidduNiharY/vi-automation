@@ -28,6 +28,16 @@ import {
   quantizeToCfrFrame,
   renderGsapV2TimelineScript,
 } from "../src/v2-timeline.mjs";
+import {
+  EDITORIAL_UI_FRAME_IDS,
+  listEditorialUiFrames,
+  renderEditorialUiFrame,
+} from "../components/editorial-ui-frames.mjs";
+import {
+  analyzeAlphaMatteEdges,
+  analyzeLoopSeam,
+  runOilMotionProductionGate,
+} from "../src/oil-motion-qa.mjs";
 import "../assets/vendor/d3-geo-topojson.js";
 
 const VID3Geo = globalThis.VID3Geo;
@@ -202,4 +212,129 @@ test("builds 60fps CFR spring-eased captions and 100%-coverage continuous motion
   const script = renderGsapV2TimelineScript("scene-b01", rig, cues);
   assert.match(script, /back\.out\(1\.7\)/);
   assert.match(script, /window\.__timelines\["scene-b01"\] = tl/);
+});
+
+test("renders all 11 offline open-design editorial UI frames with zero CDN URLs and XSS escaping", () => {
+  const frames = listEditorialUiFrames();
+  assert.equal(frames.length, 11);
+  assert.equal(EDITORIAL_UI_FRAME_IDS.length, 11);
+
+  for (const frameId of EDITORIAL_UI_FRAME_IDS) {
+    const rendered = renderEditorialUiFrame(frameId, {
+      title: "<script>alert(1)</script> Safe Title",
+      headline: "Benchmark <b>Check</b>",
+      text: "Zero external requests",
+    });
+    assert.equal(rendered.frameId, frameId);
+    assert.equal(rendered.networkFetchRequired, false);
+    assert.equal(rendered.safeZoneCompatible, true);
+    assert.doesNotMatch(rendered.documentHtml, /https?:\/\//i);
+    assert.doesNotMatch(rendered.documentHtml, /<script>alert\(1\)<\/script>/);
+    assert.match(rendered.script, /gsap\.timeline\(\{ paused: true \}\)/);
+    assert.match(rendered.script, /window\.__timelines\[/);
+  }
+
+  assert.throws(() => renderEditorialUiFrame("unknown-frame"), /Unsupported editorial UI frame/);
+});
+
+test("validates curated motion-lab-20.json MIT catalog for offline 60fps HyperFrames", () => {
+  const catalog = JSON.parse(readFileSync(join(PKG_ROOT, "presets/motion-lab-20.json"), "utf8"));
+  assert.equal(catalog.license_code, "MIT");
+  assert.equal(catalog.commercial_cleared, true);
+  assert.equal(catalog.network_fetch_required, false);
+  assert.equal(catalog.fps, 60);
+  assert.equal(catalog.presets.length, 20);
+
+  const ids = new Set();
+  for (const preset of catalog.presets) {
+    assert.equal(preset.license_code, "MIT");
+    assert.equal(preset.safe_zone_compatible, true);
+    assert.ok(preset.duration_s > 0);
+    assert.ok(preset.gsap_vars?.from && preset.gsap_vars?.to);
+    assert.ok(!ids.has(preset.id), `Duplicate preset id: ${preset.id}`);
+    ids.add(preset.id);
+  }
+});
+
+test("verifies oil-motion-qa seamless loop seam and alpha-matte edge checks", () => {
+  const w = 8;
+  const h = 8;
+  const solidA = new Uint8Array(w * h * 4);
+  const solidB = new Uint8Array(w * h * 4);
+  const jarring = new Uint8Array(w * h * 4);
+
+  for (let i = 0; i < w * h * 4; i += 4) {
+    solidA[i] = 20;
+    solidA[i + 1] = 40;
+    solidA[i + 2] = 80;
+    solidA[i + 3] = 255;
+
+    solidB[i] = 22;
+    solidB[i + 1] = 41;
+    solidB[i + 2] = 79;
+    solidB[i + 3] = 255;
+
+    jarring[i] = 240;
+    jarring[i + 1] = 230;
+    jarring[i + 2] = 220;
+    jarring[i + 3] = 255;
+  }
+
+  const goodSeam = analyzeLoopSeam(solidA, solidB, w, h);
+  assert.equal(goodSeam.isSeamless, true);
+  assert.equal(goodSeam.cleanupAction, "pass");
+
+  const badSeam = analyzeLoopSeam(solidA, jarring, w, h);
+  assert.equal(badSeam.isSeamless, false);
+  assert.equal(badSeam.cleanupAction, "trim_tail_frames");
+  assert.ok(badSeam.recommendedCrossfadeFrames > 0);
+
+  // Clean centered alpha cutout (transparent border, clean dark-edged subject in interior)
+  const cleanCutout = new Uint8Array(w * h * 4);
+  for (let y = 2; y <= 5; y += 1) {
+    for (let x = 2; x <= 5; x += 1) {
+      const idx = (y * w + x) * 4;
+      cleanCutout[idx] = 40;
+      cleanCutout[idx + 1] = 60;
+      cleanCutout[idx + 2] = 90;
+      cleanCutout[idx + 3] = 255;
+    }
+  }
+  const cleanEdges = analyzeAlphaMatteEdges(cleanCutout, w, h);
+  assert.equal(cleanEdges.edgeClean, true);
+  assert.deepEqual(cleanEdges.defects, []);
+
+  // Halo-contaminated cutout (bright white semi-transparent fringe + opaque border bleed)
+  const dirtyCutout = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const idx = (y * w + x) * 4;
+      dirtyCutout[idx] = 250;
+      dirtyCutout[idx + 1] = 250;
+      dirtyCutout[idx + 2] = 250;
+      dirtyCutout[idx + 3] = y === 0 || x === 0 ? 120 : 255;
+    }
+  }
+  const dirtyEdges = analyzeAlphaMatteEdges(dirtyCutout, w, h);
+  assert.equal(dirtyEdges.edgeClean, false);
+  assert.ok(dirtyEdges.defects.length >= 2);
+
+  const gatePass = runOilMotionProductionGate({
+    firstFrameRgba: solidA,
+    lastFrameRgba: solidB,
+    foregroundRgba: cleanCutout,
+    width: w,
+    height: h,
+  });
+  assert.equal(gatePass.passed, true);
+
+  const gateFail = runOilMotionProductionGate({
+    firstFrameRgba: solidA,
+    lastFrameRgba: jarring,
+    foregroundRgba: dirtyCutout,
+    width: w,
+    height: h,
+  });
+  assert.equal(gateFail.passed, false);
+  assert.ok(gateFail.recommendations.length >= 2);
 });

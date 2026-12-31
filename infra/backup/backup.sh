@@ -80,5 +80,24 @@ if [ "$(date +%u)" -eq 7 ] && [ -d "$RESTIC_REPOSITORY" ] && [ -f "$RESTIC_PASSW
     restic -r "$RESTIC_REPOSITORY" forget --keep-weekly 8 --keep-monthly 12 --prune
 fi
 
+# 3. Optional encrypted Cloudflare R2 cold-archive sync (U21 / §4.3 — no-op when unset).
+if [ -n "${VI_R2_RESTIC_REPO:-}" ]; then
+    R2_PW_FILE="${VI_R2_RESTIC_PASSWORD_FILE:-$RESTIC_PASSWORD_FILE}"
+    if [ -f "$R2_PW_FILE" ]; then
+        r2_targets=("$BACKUP_DIR/pg")
+        for optional_dir in "$SCRIPTS_DIR" "$STORYBOARDS_DIR" "$TEMPLATES_DIR" "data/approved-exports"; do
+            if [ -d "$optional_dir" ]; then
+                r2_targets+=("$optional_dir")
+            fi
+        done
+        RESTIC_PASSWORD_FILE="$R2_PW_FILE" restic -r "$VI_R2_RESTIC_REPO" backup "${r2_targets[@]}" \
+            --exclude-file infra/backup/restic-excludes.txt
+        RESTIC_PASSWORD_FILE="$R2_PW_FILE" restic -r "$VI_R2_RESTIC_REPO" forget \
+            --keep-weekly 8 --keep-monthly 12 --prune
+    else
+        echo "WARN: VI_R2_RESTIC_REPO is set but password file '$R2_PW_FILE' is missing; skipping R2 archive." >&2
+    fi
+fi
+
 write_status "true"
 BACKUP_OK=1

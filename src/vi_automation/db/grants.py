@@ -32,6 +32,11 @@ ALLOWED_TABLES: frozenset[str] = frozenset(
         "visual_rotation_history",
         "oauth_token_states",
         "channel_style_exemplars",
+        "generation_jobs",
+        "reusable_media_assets",
+        "episode_trajectories",
+        "human_preferences",
+        "beat_retention_curves",
     }
 )
 

@@ -18,7 +18,14 @@ from vi_automation.analytics import (
     update_ewma_template_score,
     validate_instagram_metrics,
 )
+from vi_automation.analytics.clients import (
+    RetentionCurveBin,
+    parse_youtube_retention_curve,
+)
+from vi_automation.analytics.cliff_attribution import attribute_beat_retention_cliffs
 from vi_automation.analytics.optimizer import (
+    ContextualArmKey,
+    ContextualBanditOptimizer,
     ExemplarCandidate,
     promote_weekly_few_shot_exemplars,
 )
@@ -28,6 +35,7 @@ from vi_automation.schemas.analytics import (
     TemplatePerformanceScore,
 )
 from vi_automation.schemas.publish import Platform, PublishReceipt
+from vi_automation.schemas.story_spec import StoryBeat, VisualGrammar
 
 
 class FakeJsonGetTransport:
@@ -251,3 +259,176 @@ def test_promote_weekly_few_shot_exemplars_selects_top3_winners_and_bottom3_anti
     hist = promoted["history_psych_stories"]
     assert [w.episode_id for w in hist.winner_hooks] == ["hist-1", "hist-2"]
     assert hist.anti_patterns == ()
+
+
+async def test_youtube_100bin_retention_curve_and_beat_cliff_attribution() -> None:
+    now = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    # Build a synthetic 20-second Short with:
+    # - Beat 0 (0-3s): hook_cliff (watchRatio drops from 1.00 -> 0.62 < 0.72)
+    # - Beat 1 (3-8s): stable (0.62 -> 0.60)
+    # - Beat 2 (8-12s): rewatch_spike (0.60 -> 0.66, negative drop velocity)
+    # - Beat 3 (12-16s): mid_drop (0.66 -> 0.30, huge drop velocity + relPerf=0.25 < 0.40)
+    # - Beat 4 (16-20s): stable (0.30 -> 0.28)
+    raw_rows = [
+        [0.00, 1.00, 0.80],
+        [0.15, 0.62, 0.30],  # t=3s
+        [0.40, 0.60, 0.65],  # t=8s
+        [0.60, 0.66, 0.90],  # t=12s (rewatch!)
+        [0.80, 0.30, 0.25],  # t=16s (steep mid drop!)
+        [1.00, 0.28, 0.55],  # t=20s
+    ]
+    transport = FakeJsonGetTransport({"rows": raw_rows})
+    yt_client = YouTubeAnalyticsClient(
+        transport=transport,
+        access_token_provider=lambda: _async_val("yt-tok"),
+    )
+    receipt = PublishReceipt(
+        receipt_id="rcpt-curve-1",
+        outbox_id="out-curve-1",
+        episode_id="ep-curve-1",
+        platform=Platform.YOUTUBE_SHORT,
+        artifact_sha256="3" * 64,
+        idempotency_key="ep-curve-1:youtube_short:" + ("3" * 64),
+        remote_id="yt_curve_vid",
+        privacy_status="public",
+        contains_synthetic_media=False,
+        published_at=now,
+    )
+    bins = await yt_client.fetch_retention_curve(receipt)
+    assert "elapsedVideoTimeRatio" in transport.requested_urls[0]
+    assert len(bins) == 6
+    assert isinstance(bins[0], RetentionCurveBin)
+    assert parse_youtube_retention_curve({"rows": list(reversed(raw_rows))}) == bins
+
+    beats = [
+        StoryBeat(
+            beat_id="b0",
+            order=0,
+            narration_text="Hook beat.",
+            duration_hint_s=3.0,
+            visual_grammar=VisualGrammar.HYPERFRAMES_KINETIC,
+            registry_block_id="frame-macos-notification",
+        ),
+        StoryBeat(
+            beat_id="b1",
+            order=1,
+            narration_text="Setup beat.",
+            duration_hint_s=5.0,
+            visual_grammar=VisualGrammar.ARCHIFY_CHOREOGRAPHY,
+        ),
+        StoryBeat(
+            beat_id="b2",
+            order=2,
+            narration_text="Key diagram rewatch beat.",
+            duration_hint_s=4.0,
+            visual_grammar=VisualGrammar.PROCEDURAL_3D,
+        ),
+        StoryBeat(
+            beat_id="b3",
+            order=3,
+            narration_text="Slow exposition beat.",
+            duration_hint_s=4.0,
+            visual_grammar=VisualGrammar.PARALLAX_25D,
+        ),
+        StoryBeat(
+            beat_id="b4",
+            order=4,
+            narration_text="Closing payoff.",
+            duration_hint_s=4.0,
+            visual_grammar=VisualGrammar.HYPERFRAMES_KINETIC,
+        ),
+    ]
+    # Add extra flat tail beats so 2.0-sigma threshold cleanly isolates b3's huge cliff
+    beats.extend(
+        [
+            StoryBeat(
+                beat_id=f"b{i}",
+                order=i,
+                narration_text="Steady closing beat.",
+                duration_hint_s=4.0,
+                visual_grammar=VisualGrammar.ARCHIFY_CHOREOGRAPHY,
+            )
+            for i in range(5, 8)
+        ]
+    )
+    extended_bins = [
+        RetentionCurveBin(0.00, 1.00, 0.80),
+        RetentionCurveBin(3.0 / 32.0, 0.62, 0.30),
+        RetentionCurveBin(8.0 / 32.0, 0.60, 0.65),
+        RetentionCurveBin(12.0 / 32.0, 0.66, 0.90),
+        RetentionCurveBin(16.0 / 32.0, 0.24, 0.22),
+        RetentionCurveBin(20.0 / 32.0, 0.23, 0.55),
+        RetentionCurveBin(24.0 / 32.0, 0.22, 0.55),
+        RetentionCurveBin(28.0 / 32.0, 0.21, 0.55),
+        RetentionCurveBin(1.00, 0.20, 0.55),
+    ]
+    attributed = attribute_beat_retention_cliffs(beats, extended_bins, total_duration_s=32.0)
+    by_id = {a.beat_id: a for a in attributed}
+    assert by_id["b0"].cliff_tag == "hook_cliff"
+    assert by_id["b1"].cliff_tag == "stable"
+    assert by_id["b2"].cliff_tag == "rewatch_spike"
+    assert by_id["b3"].cliff_tag == "mid_drop"
+    assert by_id["b4"].cliff_tag == "stable"
+
+
+def test_contextual_bandit_lin_ts_and_lin_ucb_learn_context_and_enforce_exploration() -> None:
+    arms = [
+        ContextualArmKey("archify+parallax", "contrarian_stat", "cobalt-studio"),
+        ContextualArmKey("map+archival", "curiosity_gap", "warm-archival"),
+        ContextualArmKey("3d+kinetic", "visual_contrast", "amber-cinema"),
+    ]
+    # Exploration floor < 0.20 MUST be rejected!
+    with pytest.raises(ValueError, match="min_exploration_floor"):
+        ContextualBanditOptimizer(context_dim=4, arms=arms, min_exploration_floor=0.10)
+
+    # Train LinUCB where context_a favors arm[0] and context_b favors arm[1]
+    bandit = ContextualBanditOptimizer(
+        context_dim=4,
+        arms=arms,
+        algorithm="lin_ucb",
+        min_exploration_floor=0.20,
+        rng=random.Random(42),  # noqa: S311
+    )
+    ctx_tech = [1.0, 0.0, 0.2, 0.1]
+    ctx_hist = [0.0, 1.0, 0.2, 0.1]
+    for _ in range(25):
+        bandit.update(arms[0].arm_id, ctx_tech, 0.92)
+        bandit.update(arms[1].arm_id, ctx_tech, 0.25)
+        bandit.update(arms[2].arm_id, ctx_tech, 0.30)
+        bandit.update(arms[0].arm_id, ctx_hist, 0.22)
+        bandit.update(arms[1].arm_id, ctx_hist, 0.90)
+        bandit.update(arms[2].arm_id, ctx_hist, 0.28)
+
+    # Across 250 draws on ctx_tech, verify exploit picks arm[0] and >=20% explore holds
+    tech_decisions = [bandit.select_arm(ctx_tech, cooldown_window=0) for _ in range(250)]
+    exploit_choices = [d.arm.arm_id for d in tech_decisions if d.mode == "exploit"]
+    explore_ratio = sum(1 for d in tech_decisions if d.mode == "explore") / len(tech_decisions)
+    assert exploit_choices.count(arms[0].arm_id) / len(exploit_choices) > 0.95
+    assert explore_ratio >= 0.15  # statistical bound around 0.20 floor
+
+    # Rotation cooldown prevents repeating arms[0].visual_grammar_key
+    cooled = bandit.select_arm(
+        ctx_tech,
+        recent_visual_grammar_keys=[arms[0].visual_grammar_key],
+        cooldown_window=1,
+    )
+    assert cooled.arm.visual_grammar_key != arms[0].visual_grammar_key
+
+    # Also verify Bayesian Linear Thompson Sampling learns ctx_hist -> arm[1]
+    ts_bandit = ContextualBanditOptimizer(
+        context_dim=4,
+        arms=arms,
+        algorithm="lin_ts",
+        min_exploration_floor=0.20,
+        rng=random.Random(99),  # noqa: S311
+    )
+    for _ in range(25):
+        ts_bandit.update(arms[0].arm_id, ctx_hist, 0.15)
+        ts_bandit.update(arms[1].arm_id, ctx_hist, 0.93)
+        ts_bandit.update(arms[2].arm_id, ctx_hist, 0.20)
+    ts_exploits = [
+        d.arm.arm_id
+        for d in (ts_bandit.select_arm(ctx_hist, cooldown_window=0) for _ in range(80))
+        if d.mode == "exploit"
+    ]
+    assert ts_exploits.count(arms[1].arm_id) / len(ts_exploits) > 0.85

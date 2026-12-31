@@ -15,7 +15,10 @@
   "exports": {
     "./runtime": "./src/runtime.mjs",
     "./procedural-audio": "./src/procedural-audio.mjs",
-    "./v2-timeline": "./src/v2-timeline.mjs"
+    "./v2-timeline": "./src/v2-timeline.mjs",
+    "./oil-motion-qa": "./src/oil-motion-qa.mjs",
+    "./editorial-ui-frames": "./components/editorial-ui-frames.mjs",
+    "./motion-lab-20": "./presets/motion-lab-20.json"
   },
   "scripts": {
     "test": "/Users/siddumanju/.nvm/versions/node/v22.21.1/bin/node --test tests/*.test.mjs"

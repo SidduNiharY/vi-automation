@@ -7,3 +7,9 @@
 #
 # Optional Tier 2 selective hero video generation (Higgsfield):
 # api.higgsfield.ai
+#
+# Optional Tier 2 selective hero video generation (Kling 4.0 / 4.5 / Image 4.0):
+# api.klingai.com
+#
+# Optional Tier 2 paid 3D GLB prop generation (Tripo 3D Paid API ONLY — Free tier banned VSEC-39):
+# api.tripo3d.ai

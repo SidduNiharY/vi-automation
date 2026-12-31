@@ -41,6 +41,16 @@ from vi_automation.schemas.story_spec import AssetProvenance, TargetFormat
         ("sora-2", "COMMERCIAL-API"),
         ("reddit_free", "COMMERCIAL-API"),
         ("pytrends", "Apache-2.0"),
+        # Track 4 (U19) newly blocked models & non-commercial tiers
+        ("hunyuanvideo", "Apache-2.0"),
+        ("framepack-hunyuan", "Apache-2.0"),
+        ("hallo2", "MIT"),
+        ("jixiaozhong-sonic", "MIT"),
+        ("sonic-lipsync", "Apache-2.0"),
+        ("tripo-free", "COMMERCIAL-API"),
+        ("tripo3d-free", "COMMERCIAL-API"),
+        ("liveportrait-insightface", "MIT"),
+        ("invideo", "COMMERCIAL-API"),
     ],
 )
 def test_banned_models_and_sources_raise(model_id: str, license_code: str) -> None:
@@ -61,6 +71,15 @@ def test_depth_anything_small_and_approved_licenses_pass() -> None:
     validate_model_license("qwen3-tts", "Apache-2.0")
     validate_model_license("pexels-video", "PEXELS")
     validate_model_license("pixabay-video", "PIXABAY-VIDEO")
+    # Track 4 (U19) approved commercial / conditional community codes
+    validate_model_license("echomimic", "Apache-2.0")
+    validate_model_license("musetalk", "MIT")
+    validate_model_license("gemma4", "APACHE-2.0")
+    validate_model_license("tripo-paid", "COMMERCIAL-API")
+    validate_model_license("kling-paid", "COMMERCIAL-API")
+    validate_model_license("veo-3.1", "COMMERCIAL-API")
+    validate_model_license("ltx-2-distilled", "LTX-2-COMMUNITY")
+    validate_model_license("skyreels-v2", "SKYWORK-COMMUNITY")
 
 
 @pytest.mark.parametrize(

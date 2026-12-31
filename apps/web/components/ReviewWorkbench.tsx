@@ -11,11 +11,13 @@ import {
   EyeOff,
   FileCheck2,
   Fingerprint,
+  Image as ImageIcon,
   Monitor,
-  Play,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   XCircle,
 } from "lucide-react";
 import type {
@@ -62,6 +64,16 @@ const STAGE_LABELS: Record<PipelineStage, string> = {
   rejected: "Rejected",
 };
 
+const FEEDBACK_REASON_TAGS = [
+  "weak_hook",
+  "slow_pacing",
+  "caption_overlap",
+  "visual_mismatch",
+  "robotic_voice",
+  "audio_mix",
+  "banger_keep",
+] as const;
+
 function formatGrammar(raw: string): string {
   return raw
     .replace(/_/g, " ")
@@ -76,11 +88,24 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
   );
   const [aspectMode, setAspectMode] = useState<"16:9" | "9:16">("9:16");
   const [showSafeZone, setShowSafeZone] = useState<boolean>(true);
+  const [showContactSheet, setShowContactSheet] = useState<boolean>(false);
   const [copiedSha, setCopiedSha] = useState<boolean>(false);
   const [armedTicket, setArmedTicket] = useState<ArmedTicketState | null>(null);
   const [receipt, setReceipt] = useState<RedeemedReceiptState | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState<boolean>(false);
+
+  // RL Signal & Pairwise A/B Feedback state (U20 / U22 / U24)
+  const [feedbackMode, setFeedbackMode] = useState<"single_rating" | "pairwise_ab">(
+    "single_rating",
+  );
+  const [rating1To5, setRating1To5] = useState<number>(5);
+  const [thumbs, setThumbs] = useState<"up" | "down" | null>(null);
+  const [selectedReasons, setSelectedReasons] = useState<string[]>([]);
+  const [pairwiseWinner, setPairwiseWinner] = useState<"variant_a" | "variant_b">(
+    "variant_a",
+  );
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
   const active =
     candidates.find((item) => item.episodeId === selectedId) ?? candidates[0];
@@ -204,7 +229,65 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
     }
   }
 
+  function toggleReasonTag(tag: string) {
+    setSelectedReasons((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
+    );
+  }
+
+  async function handleSubmitRlFeedback() {
+    if (!active) return;
+    setIsBusy(true);
+    setFeedbackNotice(null);
+    try {
+      const payload =
+        feedbackMode === "pairwise_ab"
+          ? {
+              episode_id: active.episodeId,
+              channel_profile_id: active.profileId,
+              comparison_kind: "pairwise_ab",
+              chosen_ref: `${active.episodeId}:${pairwiseWinner}`,
+              rejected_ref: `${active.episodeId}:${pairwiseWinner === "variant_a" ? "variant_b" : "variant_a"}`,
+              reason_tags: selectedReasons,
+            }
+          : {
+              episode_id: active.episodeId,
+              channel_profile_id: active.profileId,
+              comparison_kind: "single_rating",
+              rating_1_to_5: rating1To5,
+              thumbs: thumbs ?? (rating1To5 >= 4 ? "up" : "down"),
+              reason_tags: selectedReasons,
+            };
+      const res = await fetch("/api/v1/reviews/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { pref_id?: string; detail?: string };
+      if (!res.ok) {
+        setFeedbackNotice(
+          data.detail ?? `Could not save RL feedback (HTTP ${res.status}).`,
+        );
+        return;
+      }
+      setFeedbackNotice(
+        `Saved RL preference ${data.pref_id ?? "ok"} into vi.human_preferences.`,
+      );
+    } catch {
+      setFeedbackNotice("Network error saving RL preference feedback.");
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
   const passedQaCount = active.qaLayers.filter((l) => l.passed).length;
+  const mediaBase = `/api/media/${encodeURIComponent(active.episodeId)}`;
+  const videoSrc =
+    aspectMode === "16:9"
+      ? `${mediaBase}/long_16x9_proxy`
+      : `${mediaBase}/short_9x16_proxy`;
+  const beatsContactSheetSrc = `${mediaBase}/review_beats`;
+  const phoneContactSheetSrc = `${mediaBase}/review_phone`;
 
   return (
     <div className="space-y-8">
@@ -316,113 +399,105 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
             </div>
           </div>
 
-          {/* Cinema Canvas */}
-          <div className="p-6 bg-studio-bg/70 flex flex-col items-center justify-center min-h-[430px]">
+          {/* Real HTML5 Video Cinema Canvas (RFC 9110 206 Partial Content via /api/media/...) */}
+          <div className="p-6 bg-studio-bg/70 flex flex-col items-center justify-center min-h-[430px] gap-4">
             {aspectMode === "16:9" ? (
               <div
                 data-testid="studio-player-16x9"
-                className="w-full aspect-video rounded-xl border border-white/[0.1] bg-gradient-to-br from-zinc-900 via-zinc-950 to-black relative overflow-hidden flex flex-col justify-between p-5"
+                className="w-full aspect-video rounded-xl border border-white/[0.1] bg-gradient-to-br from-zinc-900 via-zinc-950 to-black relative overflow-hidden flex flex-col justify-between"
               >
-                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 text-zinc-200">
-                    <span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden="true" />
-                    1920×1080 · 60fps
+                <video
+                  data-testid="html5-video-player"
+                  aria-label="16:9 Long-Form episode preview player"
+                  controls
+                  playsInline
+                  preload="metadata"
+                  poster={beatsContactSheetSrc}
+                  src={videoSrc}
+                  className="w-full h-full object-contain bg-black"
+                >
+                  <track kind="captions" label="English" srcLang="en" default />
+                </video>
+                <div className="pointer-events-none absolute top-3 left-3 right-3 flex items-center justify-between text-[11px] font-mono text-zinc-200">
+                  <span className="rounded-md bg-black/70 px-2 py-0.5 border border-white/[0.1]">
+                    1920×1080 · 60fps · {active.formats.longForm16x9.lufs.toFixed(1)} LUFS
                   </span>
-                  <span>
-                    {active.formats.longForm16x9.lufs.toFixed(1)} LUFS ·{" "}
+                  <span className="rounded-md bg-black/70 px-2 py-0.5 border border-white/[0.1]">
                     {active.formats.longForm16x9.truePeakDbtp.toFixed(1)} dBTP
-                  </span>
-                </div>
-
-                <div className="my-auto text-center space-y-2.5 max-w-lg mx-auto">
-                  <span className="inline-block text-[11px] font-medium uppercase tracking-widest text-amber-400">
-                    {active.profileLabel}
-                  </span>
-                  <p className="text-lg sm:text-xl font-semibold text-zinc-50 leading-snug">
-                    {active.title}
-                  </p>
-                  <div className="flex flex-wrap justify-center gap-1.5 pt-1">
-                    {active.visualGrammars.map((vg) => (
-                      <span
-                        key={vg}
-                        className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-zinc-300"
-                      >
-                        {formatGrammar(vg)}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Clean Mock Transport Strip */}
-                <div className="flex items-center gap-3 rounded-lg bg-black/60 border border-white/[0.08] px-3 py-2">
-                  <Play className="h-3.5 w-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                  <div className="h-1 flex-1 rounded-full bg-white/[0.12] overflow-hidden">
-                    <div className="h-full w-1/3 rounded-full bg-amber-400" />
-                  </div>
-                  <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                    00:00 / 0{Math.floor(active.formats.longForm16x9.durationSec / 60)}:
-                    {String(active.formats.longForm16x9.durationSec % 60).padStart(2, "0")}
                   </span>
                 </div>
               </div>
             ) : (
               <div
                 data-testid="studio-player-9x16"
-                className="w-64 sm:w-[272px] aspect-[9/16] rounded-[28px] border-2 border-white/[0.14] bg-gradient-to-b from-zinc-900 via-zinc-950 to-black relative overflow-hidden flex flex-col justify-between p-4 shadow-2xl"
+                className="w-64 sm:w-[272px] aspect-[9/16] rounded-[28px] border-2 border-white/[0.14] bg-black relative overflow-hidden flex flex-col justify-between shadow-2xl"
               >
-                {/* Top phone notch + specs */}
-                <div className="space-y-2">
-                  <div className="mx-auto h-1.5 w-14 rounded-full bg-white/[0.15]" />
-                  <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
-                    <span>1080×1920</span>
-                    <span>{active.formats.short9x16.durationSec}s · 60fps</span>
-                  </div>
-                </div>
+                <video
+                  data-testid="html5-video-player"
+                  aria-label="9:16 Short and Reel preview player"
+                  controls
+                  playsInline
+                  preload="metadata"
+                  poster={phoneContactSheetSrc}
+                  src={videoSrc}
+                  className="w-full h-full object-cover bg-black"
+                >
+                  <track kind="captions" label="English" srcLang="en" default />
+                </video>
 
-                {/* Center preview + optional safe-zone overlay */}
-                {showSafeZone ? (
+                {showSafeZone && (
                   <div
                     data-testid="vertical-safe-zone-guide"
-                    className="rounded-xl border border-dashed border-emerald-400/50 bg-emerald-500/[0.06] p-3 my-auto space-y-2"
+                    className="pointer-events-none absolute inset-x-3 top-14 bottom-24 rounded-xl border border-dashed border-emerald-400/60 bg-emerald-500/[0.06] p-2.5 flex flex-col justify-between"
                   >
-                    <span className="inline-block font-mono text-[10px] text-emerald-300">
+                    <span className="inline-block w-fit rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
                       SAFE ZONE · y ≤ 1248px
                     </span>
-                    <p className="text-xs font-semibold text-zinc-100 leading-snug">
-                      {active.title}
-                    </p>
-                    <p className="font-mono text-[10px] text-zinc-400">
+                    <span className="inline-block w-fit rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
                       Caption Y: {active.formats.short9x16.captionMaxY}px (Clear)
-                    </p>
-                  </div>
-                ) : (
-                  <div className="my-auto text-center space-y-2 px-2">
-                    <span className="text-[10px] uppercase tracking-wider text-amber-400 font-medium">
-                      {active.profileLabel}
                     </span>
-                    <p className="text-sm font-semibold text-zinc-100 leading-snug">
-                      {active.title}
-                    </p>
                   </div>
                 )}
+              </div>
+            )}
 
-                {/* Bottom platform UI exclusion zone */}
-                <div className="space-y-2">
-                  {showSafeZone && (
-                    <div className="rounded-lg bg-white/[0.04] border border-white/[0.08] px-2.5 py-1.5 text-center font-mono text-[10px] text-zinc-400">
-                      Shorts / Reels UI Zone (&gt; 1248px)
-                    </div>
-                  )}
-                  <div className="flex items-center gap-2 rounded-lg bg-black/70 border border-white/[0.08] px-2.5 py-1.5">
-                    <Play className="h-3 w-3 text-amber-400 shrink-0" aria-hidden="true" />
-                    <div className="h-1 flex-1 rounded-full bg-white/[0.12] overflow-hidden">
-                      <div className="h-full w-2/5 rounded-full bg-amber-400" />
-                    </div>
-                    <span className="font-mono text-[10px] text-zinc-400">
-                      {active.formats.short9x16.durationSec}s
-                    </span>
-                  </div>
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+              <div className="flex flex-wrap gap-1.5">
+                {active.visualGrammars.map((vg) => (
+                  <span
+                    key={vg}
+                    className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-zinc-300"
+                  >
+                    {formatGrammar(vg)}
+                  </span>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowContactSheet((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-studio-elevated px-2.5 py-1 text-xs text-zinc-200 hover:bg-studio-hover"
+              >
+                <ImageIcon className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <span>
+                  {showContactSheet ? "Hide QA Contact Sheet" : "Expand QA Contact Sheet"}
+                </span>
+              </button>
+            </div>
+
+            {showContactSheet && (
+              <div
+                data-testid="qa-contact-sheet-panel"
+                className="w-full studio-subcard p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
+                  <span>review-beats.jpg (Authenticated Tailscale Proxy)</span>
+                  <span>{active.episodeId}</span>
                 </div>
+                <img
+                  src={beatsContactSheetSrc}
+                  alt={`QA beat contact sheet for ${active.title}`}
+                  className="w-full rounded-lg border border-white/[0.08] bg-black"
+                />
               </div>
             )}
           </div>
@@ -659,6 +734,165 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
           </div>
         </section>
       </div>
+
+      {/* RL Signal & Pairwise A/B Feedback Bar (U20 / U22 / U24) */}
+      <section
+        aria-labelledby="rl-feedback-heading"
+        data-testid="rl-feedback-bar"
+        className="studio-card p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2
+              id="rl-feedback-heading"
+              className="text-sm font-semibold text-zinc-100"
+            >
+              RL Signal &amp; Pairwise A/B Feedback
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Logs human ratings, failure tags, or pairwise winners into vi.human_preferences for GEPA &amp; ORPO.
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl bg-studio-bg p-1 border border-white/[0.08] text-xs">
+            <button
+              type="button"
+              onClick={() => setFeedbackMode("single_rating")}
+              aria-pressed={feedbackMode === "single_rating"}
+              className={
+                feedbackMode === "single_rating"
+                  ? "rounded-lg bg-white/[0.1] px-3 py-1 text-zinc-50 font-medium"
+                  : "rounded-lg px-3 py-1 text-zinc-400 hover:text-zinc-200"
+              }
+            >
+              Rating &amp; Tags
+            </button>
+            <button
+              type="button"
+              onClick={() => setFeedbackMode("pairwise_ab")}
+              aria-pressed={feedbackMode === "pairwise_ab"}
+              className={
+                feedbackMode === "pairwise_ab"
+                  ? "rounded-lg bg-white/[0.1] px-3 py-1 text-zinc-50 font-medium"
+                  : "rounded-lg px-3 py-1 text-zinc-400 hover:text-zinc-200"
+              }
+            >
+              Pairwise A vs B
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {feedbackMode === "single_rating" ? (
+            <>
+              <div className="inline-flex items-center gap-1 rounded-xl border border-white/[0.08] bg-studio-bg p-1">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    aria-pressed={rating1To5 === star}
+                    onClick={() => setRating1To5(star)}
+                    className={
+                      rating1To5 === star
+                        ? "rounded-lg bg-amber-500/20 border border-amber-400/40 px-2.5 py-1 font-mono text-xs text-amber-200"
+                        : "rounded-lg px-2.5 py-1 font-mono text-xs text-zinc-400 hover:text-zinc-100"
+                    }
+                  >
+                    {star}★
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                aria-pressed={thumbs === "up"}
+                onClick={() => setThumbs("up")}
+                className={
+                  thumbs === "up"
+                    ? "inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs text-emerald-200"
+                    : "inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-studio-bg px-3 py-1.5 text-xs text-zinc-300"
+                }
+              >
+                <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Keep</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={thumbs === "down"}
+                onClick={() => setThumbs("down")}
+                className={
+                  thumbs === "down"
+                    ? "inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-xs text-rose-200"
+                    : "inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-studio-bg px-3 py-1.5 text-xs text-zinc-300"
+                }
+              >
+                <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Revise</span>
+              </button>
+            </>
+          ) : (
+            <div className="inline-flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                aria-pressed={pairwiseWinner === "variant_a"}
+                onClick={() => setPairwiseWinner("variant_a")}
+                className={
+                  pairwiseWinner === "variant_a"
+                    ? "rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-1.5 font-medium text-amber-200"
+                    : "rounded-xl border border-white/[0.08] bg-studio-bg px-3.5 py-1.5 text-zinc-300"
+                }
+              >
+                Pick Variant A (Primary Hook)
+              </button>
+              <button
+                type="button"
+                aria-pressed={pairwiseWinner === "variant_b"}
+                onClick={() => setPairwiseWinner("variant_b")}
+                className={
+                  pairwiseWinner === "variant_b"
+                    ? "rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-1.5 font-medium text-amber-200"
+                    : "rounded-xl border border-white/[0.08] bg-studio-bg px-3.5 py-1.5 text-zinc-300"
+                }
+              >
+                Pick Variant B (Batch Alternate)
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-1.5">
+            {FEEDBACK_REASON_TAGS.map((tag) => {
+              const activeTag = selectedReasons.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  aria-pressed={activeTag}
+                  onClick={() => toggleReasonTag(tag)}
+                  className={
+                    activeTag
+                      ? "rounded-full border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] text-cyan-200"
+                      : "rounded-full border border-white/[0.08] bg-studio-bg px-2.5 py-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200"
+                  }
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            data-testid="btn-submit-rl-feedback"
+            onClick={handleSubmitRlFeedback}
+            className="ml-auto rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+          >
+            Log RL Feedback
+          </button>
+        </div>
+
+        {feedbackNotice && (
+          <p className="text-xs text-emerald-300 font-mono">{feedbackNotice}</p>
+        )}
+      </section>
 
       {/* Automated QA Summary */}
       <section aria-labelledby="qa-layers-heading" className="studio-card p-6 space-y-4">

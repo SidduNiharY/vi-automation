@@ -6,11 +6,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as macPost } from "@/app/api/mac/[...path]/route";
+import { handleMediaProxyGet } from "@/app/api/media/[episodeId]/[variant]/route";
 import { GET as overviewGet } from "@/app/api/overview/route";
 import { POST as mintTicketPost } from "@/app/api/tickets/mint/route";
 import { POST as redeemTicketPost } from "@/app/api/tickets/redeem/route";
 import { GET as v1ProxyGet } from "@/app/api/v1/[...path]/route";
+import { ConceptStudio } from "@/components/ConceptStudio";
 import { ReviewWorkbench } from "@/components/ReviewWorkbench";
+import { StudioAbWinnerForm } from "@/components/StudioAbWinnerForm";
 import { StudioShell } from "@/components/StudioShell";
 import {
   forwardToInternalApi,
@@ -169,6 +172,161 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
     vi.unstubAllEnvs();
   });
 
+  it("translates camelCase ticket payloads to snake_case when forwarding to vi-api", async () => {
+    vi.stubEnv("VI_OWNER_LOGIN", "siddu@tailnet.ts.net");
+    vi.stubEnv("VI_API_URL", "http://vi-api:8000");
+    vi.stubEnv("VI_WEB_TOKEN", "bff-internal-secret");
+    vi.stubEnv("VI_BFF_STANDALONE_FALLBACK", "false");
+
+    const capturedBodies: Record<string, unknown>[] = [];
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const url = String(input);
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        capturedBodies.push(body);
+        if (url.endsWith("/api/v1/tickets/mint")) {
+          return new Response(
+            JSON.stringify({
+              ticket_id: "tkt_abcdef0123456789",
+              episode_id: body.episode_id,
+              artifact_sha256: body.artifact_sha256,
+              action: body.action,
+              expires_at: "2026-12-31T10:00:00Z",
+              single_use: true,
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            receipt_id: "rcpt_012345",
+            ticket_id: body.ticket_id,
+            episode_id: body.episode_id,
+            status: "approved",
+            consumed_at: "2026-12-31T10:01:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      });
+
+    try {
+      const mintReq = new NextRequest("http://127.0.0.1:18300/api/tickets/mint", {
+        method: "POST",
+        headers: {
+          "tailscale-user-login": "siddu@tailnet.ts.net",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          episodeId: "ep-snake-01",
+          artifactSha256: "a".repeat(64),
+          action: "approve_scheduled",
+        }),
+      });
+      const mintRes = await mintTicketPost(mintReq);
+      expect(mintRes.status).toBe(201);
+      const mintJson = (await mintRes.json()) as { ticketId: string };
+      expect(mintJson.ticketId).toBe("tkt_abcdef0123456789");
+      expect(capturedBodies[0]).toMatchObject({
+        episode_id: "ep-snake-01",
+        artifact_sha256: "a".repeat(64),
+        action: "approve_scheduled",
+      });
+
+      const redeemReq = new NextRequest("http://127.0.0.1:18300/api/tickets/redeem", {
+        method: "POST",
+        headers: {
+          "tailscale-user-login": "siddu@tailnet.ts.net",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ticketId: "tkt_abcdef0123456789",
+          episodeId: "ep-snake-01",
+          artifactSha256: "a".repeat(64),
+          action: "approve_scheduled",
+        }),
+      });
+      const redeemRes = await redeemTicketPost(redeemReq);
+      expect(redeemRes.status).toBe(200);
+      const redeemJson = (await redeemRes.json()) as { newStage: string };
+      expect(redeemJson.newStage).toBe("approved_scheduled");
+      expect(capturedBodies[1]).toMatchObject({
+        ticket_id: "tkt_abcdef0123456789",
+        episode_id: "ep-snake-01",
+        artifact_sha256: "a".repeat(64),
+        action: "approve_scheduled",
+      });
+    } finally {
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("enforces Tailscale auth (401), allowlist (400), and pipes Range 206 stream on /api/media/*", async () => {
+    const baseEnv = {
+      VI_OWNER_LOGIN: "siddu@tailnet.ts.net",
+      VI_DEV_ALLOW_LOCAL_AUTH: "false",
+      VI_API_URL: "http://vi-api:8000",
+      VI_WEB_TOKEN: "bff-media-secret",
+    };
+
+    const unauthReq = new NextRequest(
+      "http://127.0.0.1:18300/api/media/ep-stream-01/short_9x16_proxy",
+    );
+    const unauthRes = await handleMediaProxyGet(
+      unauthReq,
+      { params: Promise.resolve({ episodeId: "ep-stream-01", variant: "short_9x16_proxy" }) },
+      { env: baseEnv },
+    );
+    expect(unauthRes.status).toBe(401);
+
+    const badVariantReq = new NextRequest(
+      "http://127.0.0.1:18300/api/media/ep-stream-01/secret_file",
+      { headers: { "tailscale-user-login": "siddu@tailnet.ts.net" } },
+    );
+    const badVariantRes = await handleMediaProxyGet(
+      badVariantReq,
+      { params: Promise.resolve({ episodeId: "ep-stream-01", variant: "secret_file" }) },
+      { env: baseEnv },
+    );
+    expect(badVariantRes.status).toBe(400);
+
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      expect(String(input)).toBe("http://vi-api:8000/v1/media/ep-stream-01/short_9x16_proxy");
+      expect(headers.get("range")).toBe("bytes=0-15");
+      expect(headers.get("x-service-token")).toBe("bff-media-secret");
+      expect(headers.get("x-verified-owner")).toBe("siddu@tailnet.ts.net");
+      return new Response(new Uint8Array([0, 1, 2, 3]), {
+        status: 206,
+        headers: {
+          "Content-Type": "video/mp4",
+          "Content-Range": "bytes 0-3/16",
+          "Accept-Ranges": "bytes",
+        },
+      });
+    });
+
+    const validReq = new NextRequest(
+      "http://127.0.0.1:18300/api/media/ep-stream-01/short_9x16_proxy",
+      {
+        headers: {
+          "tailscale-user-login": "siddu@tailnet.ts.net",
+          range: "bytes=0-15",
+        },
+      },
+    );
+    const validRes = await handleMediaProxyGet(
+      validReq,
+      { params: Promise.resolve({ episodeId: "ep-stream-01", variant: "short_9x16_proxy" }) },
+      { env: baseEnv, fetchImpl: fakeFetch as unknown as typeof fetch },
+    );
+    expect(validRes.status).toBe(206);
+    expect(validRes.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect(validRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(validRes.headers.get("content-range")).toBe("bytes 0-3/16");
+  });
+
   it("enforces single-use ticket redemption and SHA-256 tamper seal (VSEC-35 & VSEC-38)", () => {
     const snapshot = getStudioSnapshot();
     const candidate = snapshot.reviewQueue[0]!;
@@ -251,6 +409,36 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
     expect(html).toContain("Reject");
     expect(html).toContain("VSEC-39 Commercial License");
     expect(html).toContain(snapshot.reviewQueue[0]!.artifactSha256);
+    expect(html).toContain("RL Signal &amp; Pairwise A/B Feedback");
+    expect(html).toContain("/api/media/");
+
+    // ConceptStudio & StudioAbWinnerForm SSR cleanly with Create nav link
+    const conceptHtml = renderToStaticMarkup(
+      createElement(
+        StudioShell,
+        {
+          activeNav: "create",
+          tierMode: snapshot.tierMode,
+          allowCloudAi: snapshot.allowCloudAi,
+          ownerLogin: "siddu@tailnet.ts.net",
+          children: createElement(ConceptStudio, {
+            initialConcepts: snapshot.concepts,
+            initialJobs: snapshot.recentJobs,
+            allowCloudAi: snapshot.allowCloudAi,
+            inGpuBlackout: false,
+          }),
+        },
+      ),
+    );
+    expect(conceptHtml).toContain("Trending Clusters");
+    expect(conceptHtml).toContain("TechRadar Vault");
+    expect(conceptHtml).toContain("Sci-Fi Lore");
+    expect(conceptHtml).toContain("Custom Prompt &amp; URL");
+    expect(conceptHtml).toContain("Best-of-5 Hook Picker");
+    expect(conceptHtml).toContain("/create");
+
+    const abFormHtml = renderToStaticMarkup(createElement(StudioAbWinnerForm));
+    expect(abFormHtml).toContain("Record YouTube Studio Test &amp; Compare Winner");
 
     // Static source scan ensuring zero raw dangerouslySetInnerHTML across apps/web/{app,components,lib}
     const scanDirs = ["app", "components", "lib"];

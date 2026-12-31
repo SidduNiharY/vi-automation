@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 
 from vi_automation.security.disk_guard import (
+    NVME_BUCKET_CAPS_GB,
     InsufficientDiskSpaceError,
     UnsafePurgePathError,
+    audit_nvme_bucket_budgets,
     check_disk_space,
     purge_expired_temp_artifacts,
 )
@@ -128,3 +130,29 @@ def test_text_sanitizer_and_untrusted_delimiter_wrapping() -> None:
     assert "&lt;/untrusted_source&gt;" in wrapped
     assert "[REDACTED_BOUNDARY]" in wrapped
     assert extract_registrable_domain("https://export.arxiv.org/api/query") == "arxiv.org"
+
+
+def test_audit_nvme_bucket_budgets_reports_caps_and_breaches(tmp_path: Path) -> None:
+    assert sum(NVME_BUCKET_CAPS_GB.values()) == pytest.approx(37.5)
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (models_dir / "qwen.gguf").write_bytes(b"x" * 2048)
+
+    review_dir = tmp_path / "review-out"
+    review_dir.mkdir()
+    (review_dir / "proxy.mp4").write_bytes(b"y" * 1024)
+
+    ok_report = audit_nvme_bucket_budgets(tmp_path)
+    assert ok_report.ok is True
+    assert ok_report.warnings == []
+    assert ok_report.total_cap_gb == 37.5
+    assert ok_report.buckets["models"].used_bytes == 2048
+    assert ok_report.buckets["review-out"].used_bytes == 1024
+
+    # Tiny override cap triggers breach warning without touching files
+    tight_report = audit_nvme_bucket_budgets(tmp_path, caps_gb={"models": 1e-7, "postgres": 2.5})
+    assert tight_report.ok is False
+    assert tight_report.buckets["models"].breached is True
+    assert tight_report.buckets["postgres"].breached is False
+    assert any("models" in w for w in tight_report.warnings)

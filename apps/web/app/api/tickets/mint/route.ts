@@ -14,6 +14,9 @@ const MintTicketSchema = z
     artifactSha256: z
       .string()
       .regex(/^[a-fA-F0-9]{64}$/, "Expected 64-hex SHA-256 digest"),
+    platform: z
+      .enum(["youtube_long", "youtube_short", "instagram_reel", "dry_run_export"])
+      .optional(),
     action: z.enum(["approve_draft", "approve_scheduled", "reject"]),
   })
   .strict();
@@ -80,12 +83,56 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   try {
-    return await forwardToInternalApi({
+    const upstreamRes = await forwardToInternalApi({
       upstreamPath: "/api/v1/tickets/mint",
       method: "POST",
       ownerLogin,
-      body: JSON.stringify(parsed.data),
+      body: JSON.stringify({
+        episode_id: parsed.data.episodeId,
+        artifact_sha256: parsed.data.artifactSha256,
+        platform: parsed.data.platform ?? "youtube_short",
+        action: parsed.data.action,
+      }),
     });
+    if (!upstreamRes.ok) {
+      return upstreamRes;
+    }
+    const rawText = await upstreamRes.text();
+    try {
+      const data = JSON.parse(rawText) as {
+        ticket_id?: string;
+        episode_id?: string;
+        artifact_sha256?: string;
+        action?: string;
+        expires_at?: string;
+        single_use?: boolean;
+        ticketId?: string;
+        episodeId?: string;
+        artifactSha256?: string;
+        expiresAtIso?: string;
+        singleUse?: boolean;
+      };
+      return NextResponse.json(
+        {
+          ticketId: data.ticketId ?? data.ticket_id,
+          episodeId: data.episodeId ?? data.episode_id,
+          artifactSha256: data.artifactSha256 ?? data.artifact_sha256,
+          action: data.action ?? parsed.data.action,
+          expiresAtIso: data.expiresAtIso ?? data.expires_at,
+          singleUse: data.singleUse ?? data.single_use ?? true,
+        },
+        { status: upstreamRes.status, headers: { "Cache-Control": "no-store" } },
+      );
+    } catch {
+      return new Response(rawText, {
+        status: upstreamRes.status,
+        headers: {
+          "Content-Type":
+            upstreamRes.headers.get("Content-Type") ?? "application/json",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
   } catch (err) {
     if (err instanceof UpstreamConfigError) {
       return NextResponse.json(

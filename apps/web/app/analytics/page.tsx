@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
-import { BarChart3, PlayCircle, Sparkles, TrendingUp } from "lucide-react";
+import { BarChart3, Brain, PlayCircle, Sparkles, TrendingUp } from "lucide-react";
+import { StudioAbWinnerForm } from "@/components/StudioAbWinnerForm";
 import { StudioShell } from "@/components/StudioShell";
 import { getStudioSnapshot } from "@/lib/bff/studio-data";
 import { VERIFIED_OWNER_HEADER } from "@/lib/security/constants";
@@ -244,6 +245,71 @@ export default async function AnalyticsPage() {
               </tbody>
             </table>
           </div>
+        </section>
+
+        {/* Self-Improving RL Status (Layers 1–3) + Manual Studio A/B Winner Form */}
+        <section
+          aria-labelledby="rl-status-heading"
+          data-testid="rl-status-strip"
+          className="space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id="rl-status-heading"
+              className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-100"
+            >
+              <Brain className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <span>Self-Improving RL Status (Layers 1–3)</span>
+            </h2>
+            <span className="text-xs text-zinc-400">
+              Mandatory &gt;=20% exploration floor · HITL ticket always required
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="studio-card p-4 space-y-1.5">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-amber-400">
+                Layer 1 · Contextual Bandit
+              </span>
+              <p className="text-sm font-semibold text-zinc-100">
+                {snapshot.rlStatus.layer1BanditMode}
+              </p>
+              <p className="text-xs text-zinc-400">
+                {snapshot.rlStatus.layer1TrackedArms} arms ·{" "}
+                {snapshot.rlStatus.layer1ExplorationFloorPct}% explore floor +
+                beat-cliff attribution
+              </p>
+            </div>
+
+            <div className="studio-card p-4 space-y-1.5">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-300">
+                Layer 2 · Reflexion + GEPA
+              </span>
+              <p className="text-sm font-semibold text-zinc-100">
+                {snapshot.rlStatus.layer2GepaPolicyVersion} (
+                {snapshot.rlStatus.layer2LastEvalWinRatePct.toFixed(1)}% holdout)
+              </p>
+              <p className="text-xs text-zinc-400">
+                {snapshot.rlStatus.layer2ReflexionMemories} beat-cliff causal
+                critiques active in Pass 3/4
+              </p>
+            </div>
+
+            <div className="studio-card p-4 space-y-1.5">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-violet-300">
+                Layer 3 · 6 GB Offline QLoRA ORPO
+              </span>
+              <p className="text-sm font-semibold text-zinc-100">
+                {snapshot.rlStatus.layer3PreferencePairs} /{" "}
+                {snapshot.rlStatus.layer3OrpoThresholdPairs} Preference Pairs
+              </p>
+              <p className="text-xs text-zinc-400">
+                {snapshot.rlStatus.layer3ActiveModelTag}
+              </p>
+            </div>
+          </div>
+
+          <StudioAbWinnerForm />
         </section>
 
         {/* Weekly Bandit Rewards */}

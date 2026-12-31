@@ -38,6 +38,8 @@ APPROVED_LICENSE_CODES: frozenset[str] = frozenset(
         "ORIGINAL",
         "OPENRAIL++-M",
         "STABILITY-COMMUNITY",
+        "LTX-2-COMMUNITY",
+        "SKYWORK-COMMUNITY",
         "GEMMA-TERMS",
         "COMMERCIAL-API",
         "OFL-1.1",
@@ -69,6 +71,16 @@ BANNED_MODEL_PATTERNS: tuple[str, ...] = (
     "higgsfield-free",
     "higgsfield-lite",
     "sora-2",
+    # Track 4 (U19) newly discovered VSEC-39 hard blocks
+    "hunyuanvideo",
+    "framepack-hunyuan",
+    "hallo2",
+    "jixiaozhong-sonic",
+    "sonic-lipsync",
+    "tripo-free",
+    "tripo3d-free",
+    "liveportrait-insightface",
+    "invideo",
 )
 
 # Normalized substrings for banned data/media sources.
@@ -88,6 +100,9 @@ BANNED_SOURCE_PATTERNS: tuple[str, ...] = (
     "higgsfield-free",
     "higgsfield-lite",
     "elevenlabs-free",
+    "tripo-free",
+    "tripo3d-free",
+    "invideo",
 )
 
 BANNED_LICENSE_SUBSTRINGS: tuple[str, ...] = (

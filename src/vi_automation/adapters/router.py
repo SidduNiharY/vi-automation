@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from vi_automation.compliance.licenses import validate_model_license
 
@@ -57,6 +57,7 @@ class ResolvedTierSpec:
     thumbnail_provider: str
     qa_provider: str
     validated_models: tuple[str, ...]
+    optional_cloud_adapters: tuple[str, ...] = ()
 
 
 DEFAULT_FREE_LOCAL_MODELS: tuple[ModelSelection, ...] = (
@@ -75,8 +76,37 @@ DEFAULT_PRO_MONETIZED_MODELS: tuple[ModelSelection, ...] = (
     ModelSelection("music", "lyria-4", "COMMERCIAL-API"),
     ModelSelection("image", "gemini-nano-banana-3", "COMMERCIAL-API"),
     ModelSelection("motion", "higgsfield-api", "COMMERCIAL-API"),
+    ModelSelection("motion_kling", "kling-paid", "COMMERCIAL-API"),
+    ModelSelection("prop_3d", "tripo-paid", "COMMERCIAL-API"),
+    ModelSelection("motion_veo", "veo-3.1-lite", "COMMERCIAL-API"),
     ModelSelection("qa", "gemini-decision-2", "COMMERCIAL-API"),
 )
+
+
+def resolve_optional_cloud_adapters(config: AdapterConfig | None = None) -> dict[str, type[Any]]:
+    """Register optional Tier 2 adapters (`kling`, `tripo3d`, `veo`) strictly when enabled.
+
+    Enforces `VSEC-28`: when `allow_cloud_ai=False`, zero optional cloud adapters are registered
+    and no cloud adapter modules are imported.
+    """
+    cfg = config if config is not None else AdapterConfig.from_env()
+    if cfg.tier == "pro_monetized" and not cfg.allow_cloud_ai:
+        raise CloudAIDisabledError(
+            "VSEC-28: Optional Tier 2 cloud adapters (kling, tripo3d, veo) cannot register "
+            "while VI_ALLOW_CLOUD_AI=false."
+        )
+    if not cfg.allow_cloud_ai:
+        return {}
+
+    from vi_automation.adapters.cloud.kling import KlingVideoAdapter
+    from vi_automation.adapters.cloud.tripo3d import Tripo3DAdapter
+    from vi_automation.adapters.cloud.veo import Veo31Adapter
+
+    return {
+        "kling": KlingVideoAdapter,
+        "tripo3d": Tripo3DAdapter,
+        "veo": Veo31Adapter,
+    }
 
 
 def resolve_tier_adapters(config: AdapterConfig | None = None) -> ResolvedTierSpec:
@@ -98,7 +128,8 @@ def resolve_tier_adapters(config: AdapterConfig | None = None) -> ResolvedTierSp
         validate_model_license(entry.model_id, entry.license_code)
         validated_ids.append(entry.model_id)
 
-    if cfg.tier == "pro_monetized":
+    if cfg.tier == "pro_monetized" and cfg.allow_cloud_ai:
+        optional_registry = resolve_optional_cloud_adapters(cfg)
         return ResolvedTierSpec(
             tier="pro_monetized",
             cloud_enabled=True,
@@ -113,6 +144,7 @@ def resolve_tier_adapters(config: AdapterConfig | None = None) -> ResolvedTierSp
             thumbnail_provider="canva-mcp",
             qa_provider="gemini-decision-2",
             validated_models=tuple(validated_ids),
+            optional_cloud_adapters=tuple(sorted(optional_registry.keys())),
         )
 
     return ResolvedTierSpec(
@@ -129,4 +161,5 @@ def resolve_tier_adapters(config: AdapterConfig | None = None) -> ResolvedTierSp
         thumbnail_provider="canva-mcp-or-hyperframes-still",
         qa_provider="hyperframes-check-and-ffprobe",
         validated_models=tuple(validated_ids),
+        optional_cloud_adapters=(),
     )

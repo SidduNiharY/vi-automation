@@ -20,12 +20,27 @@ MIN_AUDIO_BITRATE_KBPS = 192
 AUDIO_SAMPLE_RATE_HZ = 48000
 
 HardwareVideoEncoder = Literal["h264_nvenc", "h264_videotoolbox", "libx264"]
+ProxyOrientation = Literal["vertical", "horizontal"]
+ShotDetectBackend = Literal["ffmpeg_scdet", "pyscenedetect"]
 
 _LOUDNORM_JSON_RE = re.compile(r"\{[^{}]*\"input_i\"[^{}]*\}", re.DOTALL)
+_SCDET_LINE_RE = re.compile(
+    r"lavfi\.scd\.score:\s*(?P<score>[0-9.]+).*?lavfi\.scd\.time:\s*(?P<time>[0-9.]+)"
+)
 
 
 class MetadataStripForbiddenError(ValueError):
     """Raised if an FFmpeg command attempts to strip C2PA/IPTC metadata (VD17)."""
+
+
+class ShotBoundary(BaseModel):
+    """Detected B-roll shot cut returned by FFmpeg `scdet` or PySceneDetect."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    frame: int = Field(ge=0)
+    timestamp_s: float = Field(ge=0.0)
+    score: float = Field(ge=0.0)
 
 
 class LoudnormMeasurements(BaseModel):
@@ -417,6 +432,146 @@ def build_loudnorm_pass2_command(
     )
     assert_metadata_preserved(argv)
     return argv
+
+
+def build_review_proxy_720p_command(
+    input_mp4: Path,
+    output_mp4: Path,
+    *,
+    orientation: ProxyOrientation = "vertical",
+    ffmpeg_bin: str = "ffmpeg",
+    fps: int = 30,
+    crf: int = 26,
+    audio_bitrate_kbps: int = 128,
+) -> list[str]:
+    """U20/U21: Build lightweight 720p review proxy (`720x1280` or `1280x720`, 30fps, CRF 26).
+
+    Optimized for low-bandwidth HTTP 206 streaming over private Tailscale while preserving
+    `+faststart` moov placement and C2PA/IPTC container metadata.
+    """
+    in_str = _reject_leading_dash(input_mp4, "input_mp4")
+    out_str = _reject_leading_dash(output_mp4, "output_mp4")
+    if orientation == "vertical":
+        width, height = 720, 1280
+    elif orientation == "horizontal":
+        width, height = 1280, 720
+    else:
+        raise ValueError(f"Unsupported review proxy orientation: {orientation!r}")
+
+    if not (15 <= fps <= 60):
+        raise ValueError(f"Review proxy fps ({fps}) must be in [15, 60]")
+    if not (18 <= crf <= 35):
+        raise ValueError(f"Review proxy crf ({crf}) must be in [18, 35]")
+    if not (64 <= audio_bitrate_kbps <= 256):
+        raise ValueError(
+            f"Review proxy audio_bitrate_kbps ({audio_bitrate_kbps}) must be in [64, 256]"
+        )
+
+    vf = (
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,"
+        f"fps={fps},format=yuv420p"
+    )
+    argv = [
+        ffmpeg_bin,
+        "-hide_banner",
+        "-y",
+        "-i",
+        in_str,
+        "-vf",
+        vf,
+        "-fps_mode",
+        "cfr",
+        "-r",
+        str(fps),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        str(crf),
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-ar",
+        str(AUDIO_SAMPLE_RATE_HZ),
+        "-ac",
+        "2",
+        "-b:a",
+        f"{audio_bitrate_kbps}k",
+        "-map_metadata",
+        "0",
+        "-movflags",
+        "+faststart",
+        out_str,
+    ]
+    assert_metadata_preserved(argv)
+    return argv
+
+
+def detect_shot_boundaries_command(
+    input_media: Path,
+    *,
+    backend: ShotDetectBackend = "ffmpeg_scdet",
+    threshold: float = 12.0,
+    ffmpeg_bin: str = "ffmpeg",
+    scenedetect_bin: str = "scenedetect",
+    output_csv: Path | None = None,
+) -> list[str]:
+    """U18: Build PySceneDetect or FFmpeg `scdet` shot-boundary command for B-roll subclipping."""
+    in_str = _reject_leading_dash(input_media, "input_media")
+    if threshold <= 0.0:
+        raise ValueError(f"Shot detection threshold must be positive, got {threshold}")
+
+    if backend == "ffmpeg_scdet":
+        argv = [
+            ffmpeg_bin,
+            "-hide_banner",
+            "-i",
+            in_str,
+            "-vf",
+            f"scdet=threshold={threshold:.2f}:sc_pass=0",
+            "-an",
+            "-f",
+            "null",
+            "-",
+        ]
+        assert_metadata_preserved(argv)
+        return argv
+
+    if backend == "pyscenedetect":
+        argv = [
+            scenedetect_bin,
+            "-i",
+            in_str,
+            "detect-content",
+            "--threshold",
+            f"{threshold:.2f}",
+            "list-scenes",
+        ]
+        if output_csv is not None:
+            csv_str = _reject_leading_dash(output_csv, "output_csv")
+            argv.extend(["-f", csv_str])
+        return argv
+
+    raise ValueError(f"Unsupported shot boundary detection backend: {backend!r}")
+
+
+def parse_ffmpeg_scdet_output(ffmpeg_stderr: str, *, fps: float = 30.0) -> list[ShotBoundary]:
+    """Parse FFmpeg `scdet` stderr lines into typed `ShotBoundary` cuts."""
+    boundaries: list[ShotBoundary] = []
+    for match in _SCDET_LINE_RE.finditer(ffmpeg_stderr):
+        score = float(match.group("score"))
+        ts = float(match.group("time"))
+        boundaries.append(
+            ShotBoundary(
+                frame=max(0, round(ts * fps)),
+                timestamp_s=round(ts, 4),
+                score=round(score, 4),
+            )
+        )
+    return boundaries
 
 
 class AudioMasteringRunner:

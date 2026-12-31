@@ -18,11 +18,23 @@ from vi_automation.adapters.cloud.higgsfield import (
     HiggsfieldMotionClipAdapter,
     HiggsfieldMotionClipResult,
 )
+from vi_automation.adapters.cloud.kling import (
+    KlingVideoAdapter,
+    KlingVideoClipResult,
+)
 from vi_automation.adapters.cloud.transport import (
     ALLOWED_CLOUD_AI_HOSTS,
     CloudJsonTransport,
     assert_allowed_cloud_url,
     require_cloud_ai_enabled,
+)
+from vi_automation.adapters.cloud.tripo3d import (
+    Tripo3DAdapter,
+    Tripo3DAssetResult,
+)
+from vi_automation.adapters.cloud.veo import (
+    Veo31Adapter,
+    Veo31ClipResult,
 )
 
 __all__ = [
@@ -39,7 +51,13 @@ __all__ = [
     "GeminiOmniFlashMotionAdapter",
     "HiggsfieldMotionClipAdapter",
     "HiggsfieldMotionClipResult",
+    "KlingVideoAdapter",
+    "KlingVideoClipResult",
     "SpendRecord",
+    "Tripo3DAdapter",
+    "Tripo3DAssetResult",
+    "Veo31Adapter",
+    "Veo31ClipResult",
     "assert_allowed_cloud_url",
     "require_cloud_ai_enabled",
 ]

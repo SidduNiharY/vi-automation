@@ -16,18 +16,23 @@ from sqlalchemy.schema import CreateTable
 
 from vi_automation.db.models import (
     Base,
+    BeatRetentionCurve,
     ChannelStyleExemplar,
     CleanDocument,
     ConfirmationTicketRow,
     Episode,
     EpisodeMetricsSnapshotRow,
     EpisodeStageCheckpoint,
+    EpisodeTrajectory,
+    GenerationJob,
+    HumanPreference,
     LoreEntry,
     MediaAssetLedger,
     OAuthTokenStateRow,
     PublishOutboxRow,
     PublishReceiptRow,
     RawDocument,
+    ReusableMediaAsset,
     StoryCluster,
     TemplatePerformanceScoreRow,
     VerifiedClaim,
@@ -55,6 +60,11 @@ EXPECTED_TABLES = {
     "visual_rotation_history",
     "oauth_token_states",
     "channel_style_exemplars",
+    "generation_jobs",
+    "reusable_media_assets",
+    "episode_trajectories",
+    "human_preferences",
+    "beat_retention_curves",
 }
 
 
@@ -107,6 +117,12 @@ def test_alembic_postgres_offline_sql_emits_hnsw_and_role_grants() -> None:
     assert "USING hnsw (embedding vector_cosine_ops)" in sql_output
     assert "uq_publish_outbox_ep_platform_sha" in sql_output
     assert "CREATE TABLE channel_style_exemplars" in sql_output
+    assert "CREATE TABLE generation_jobs" in sql_output
+    assert "CREATE TABLE reusable_media_assets" in sql_output
+    assert "ix_reusable_media_assets_embedding_hnsw" in sql_output
+    assert "CREATE TABLE episode_trajectories" in sql_output
+    assert "CREATE TABLE human_preferences" in sql_output
+    assert "CREATE TABLE beat_retention_curves" in sql_output
     for role in ("vi_app", "vi_publisher", "vi_bot", "vi_ro"):
         assert f"rolname = '{role}'" in sql_output
 
@@ -284,6 +300,75 @@ def test_core_models_crud_and_checkpoint_uniqueness() -> None:
                     retention_score=0.92,
                     skip_rate=0.14,
                     promoted_at=now,
+                ),
+                GenerationJob(
+                    job_id="job-001",
+                    episode_id=ep.episode_id,
+                    channel_profile_id="tech_ai_explainers",
+                    source_kind="cluster",
+                    concept_title="CaMeL Dual-LLM Explained",
+                    concept_payload_json={"cluster_key": "cl-camel"},
+                    recipe_json={"format": "youtube_short", "fps": 60},
+                    status="queued",
+                    current_stage="queued",
+                    hook_candidates_json=[
+                        {"archetype": "contrarian_stat", "hook_text": "Zero leaks."}
+                    ],
+                ),
+                ReusableMediaAsset(
+                    sha256="e" * 64,
+                    asset_kind="hero_still",
+                    cache_rel_path="ee/" + ("e" * 64) + ".png",
+                    mime_type="image/png",
+                    byte_size=4096,
+                    width=1080,
+                    height=1920,
+                    style_kit="cobalt-studio",
+                    semantic_caption="Server rack containment chamber",
+                    tags_json=["security", "sandbox"],
+                    embedding=[0.5, 0.5],
+                    license_code="ORIGINAL",
+                    commercial_cleared=True,
+                ),
+                EpisodeTrajectory(
+                    episode_id=ep.episode_id,
+                    channel_profile_id="tech_ai_explainers",
+                    policy_version="prompts-v1",
+                    bandit_mode="exploit",
+                    context_vector_json=[0.1, 0.2, 0.3],
+                    action_arm_json={"hook_archetype": "paradox_question"},
+                    prompt_messages_json=[{"role": "system", "content": "Fact-grounded only"}],
+                    proxy_reward_json={"hook_judge": 0.9},
+                    proxy_reward_scalar=0.88,
+                ),
+                HumanPreference(
+                    pref_id="pref-001",
+                    channel_profile_id="tech_ai_explainers",
+                    comparison_kind="hook_pick",
+                    prompt_context="CaMeL Dual-LLM Explained",
+                    chosen_ref="hook-1",
+                    chosen_payload={"hook_text": "Zero sockets. Zero leaks."},
+                    rejected_ref="hook-2",
+                    rejected_payload={"hook_text": "Containers are secure."},
+                    rating_1_to_5=5,
+                    reason_tags_json=["banger_keep"],
+                    elo_delta=12.5,
+                ),
+                BeatRetentionCurve(
+                    episode_id=ep.episode_id,
+                    platform=Platform.YOUTUBE_SHORT.value,
+                    window="T+7d",
+                    beat_id="b0",
+                    beat_index=0,
+                    start_s=0.0,
+                    end_s=3.0,
+                    retention_start_ratio=1.0,
+                    retention_end_ratio=0.86,
+                    drop_velocity_per_s=0.0467,
+                    relative_perf_avg=0.78,
+                    cliff_tag="stable",
+                    visual_grammar="archify_choreography",
+                    registry_block_id="frame-macos-notification",
                 ),
             ]
         )

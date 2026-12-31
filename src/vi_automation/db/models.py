@@ -565,3 +565,177 @@ class ChannelStyleExemplar(Base):
     promoted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, index=True
     )
+
+
+class GenerationJob(Base):
+    """Persistent Concept Studio generation job queue consumed by vi-worker (U20)."""
+
+    __tablename__ = "generation_jobs"
+    __table_args__ = (Index("ix_generation_jobs_status_created", "status", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BIGINT_PK, Identity(always=False), primary_key=True)
+    job_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    episode_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    channel_profile_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    source_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    concept_title: Mapped[str] = mapped_column(String(512), nullable=False)
+    concept_payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    recipe_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued", index=True)
+    current_stage: Mapped[str] = mapped_column(String(64), nullable=False, default="queued")
+    hook_candidates_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    selected_hook_idx: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    owner_overrides_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(128), nullable=False, default="owner")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ReusableMediaAsset(Base):
+    """Content-addressed semantic media cache indexed by 1024-dim bge-m3 HNSW vector (U21)."""
+
+    __tablename__ = "reusable_media_assets"
+    __table_args__ = (
+        Index("ix_reusable_media_assets_kind_cleared", "asset_kind", "commercial_cleared"),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_PK, Identity(always=False), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    asset_kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    cache_rel_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    duration_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    style_kit: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    semantic_caption: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    tags_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    embedding: Mapped[list[float] | None] = mapped_column(VectorType(1024), nullable=True)
+    license_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    commercial_cleared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    attribution_line: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reuse_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+class EpisodeTrajectory(Base):
+    """Complete RL trajectory (context, arm, sanitized prompts, proxy/real rewards, reflections)."""
+
+    __tablename__ = "episode_trajectories"
+    __table_args__ = (
+        Index("ix_episode_trajectories_profile_policy", "channel_profile_id", "policy_version"),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_PK, Identity(always=False), primary_key=True)
+    episode_id: Mapped[str] = mapped_column(
+        String(128),
+        ForeignKey("episodes.episode_id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    channel_profile_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    policy_version: Mapped[str] = mapped_column(String(64), nullable=False, default="v1")
+    bandit_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="exploit")
+    context_vector_json: Mapped[list[float]] = mapped_column(JSON, nullable=False, default=list)
+    action_arm_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    prompt_messages_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    proxy_reward_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    proxy_reward_scalar: Mapped[float | None] = mapped_column(Float, nullable=True)
+    real_reward_24h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    real_reward_7d: Mapped[float | None] = mapped_column(Float, nullable=True)
+    real_reward_28d: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reflection_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class HumanPreference(Base):
+    """Pairwise preference and owner rating feedback feeding RL Layers 1-3 (U22-U24)."""
+
+    __tablename__ = "human_preferences"
+    __table_args__ = (
+        Index(
+            "ix_human_preferences_profile_kind_created",
+            "channel_profile_id",
+            "comparison_kind",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_PK, Identity(always=False), primary_key=True)
+    pref_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    channel_profile_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    comparison_kind: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    prompt_context: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    chosen_ref: Mapped[str] = mapped_column(String(256), nullable=False)
+    chosen_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    rejected_ref: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    rejected_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    rating_1_to_5: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reason_tags_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    reason_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    elo_delta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    labeled_by: Mapped[str] = mapped_column(String(128), nullable=False, default="owner")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+
+
+class BeatRetentionCurve(Base):
+    """Per-beat retention cliff attribution aligned from YouTube 100-bin / IG curves (U22)."""
+
+    __tablename__ = "beat_retention_curves"
+    __table_args__ = (
+        UniqueConstraint(
+            "episode_id",
+            "platform",
+            "window",
+            "beat_id",
+            name="uq_beat_retention_ep_plat_win_beat",
+        ),
+        Index("ix_beat_retention_ep_cliff", "episode_id", "cliff_tag"),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_PK, Identity(always=False), primary_key=True)
+    episode_id: Mapped[str] = mapped_column(
+        String(128),
+        ForeignKey("episodes.episode_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    platform: Mapped[str] = mapped_column(String(32), nullable=False)
+    window: Mapped[str] = mapped_column(String(16), nullable=False)
+    beat_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    beat_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    start_s: Mapped[float] = mapped_column(Float, nullable=False)
+    end_s: Mapped[float] = mapped_column(Float, nullable=False)
+    retention_start_ratio: Mapped[float] = mapped_column(Float, nullable=False)
+    retention_end_ratio: Mapped[float] = mapped_column(Float, nullable=False)
+    drop_velocity_per_s: Mapped[float] = mapped_column(Float, nullable=False)
+    relative_perf_avg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cliff_tag: Mapped[str] = mapped_column(String(32), nullable=False, default="stable", index=True)
+    visual_grammar: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    registry_block_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
