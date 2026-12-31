@@ -703,7 +703,13 @@ def _normalize_beats_from_llm(
             continue
         narration = str(item.get("narration") or "").strip()
         if idx == 0 and selected_hook and selected_hook.strip():
-            narration = selected_hook.strip()
+            hook_clean = selected_hook.strip()
+            hook_lower = hook_clean.lower()
+            is_generic_stub = "in one 60-second breakdown" in hook_lower or (
+                "most people get " in hook_lower and " backwards" in hook_lower
+            )
+            if not is_generic_stub or len(narration) < 12:
+                narration = hook_clean
         if len(narration) < 6:
             continue
 
@@ -971,16 +977,16 @@ class CinemaWritersRoom:
 
         style_art_guides: dict[StudioStyleId, str] = {
             "zack_3d": (
-                "Clean 3D Pixar/Zack D. Films clinical studio cutaway render, soft global "
-                "illumination, glossy cutaway mechanism, crisp depth of field"
+                "Clean 3D Pixar-grade clinical studio cutaway render, soft global illumination, "
+                "glossy translucent anatomical/mechanical cutaway, crisp depth of field"
             ),
             "fern_mystery": (
-                "Moody Fern/LEMMiNO 3D cinematic documentary diorama, volumetric fog spotlight, "
-                "dark obsidian shadows, warm amber key light, atmospheric realism"
+                "Moody dark 3D noir documentary diorama, volumetric overhead spotlight, "
+                "atmospheric mist, obsidian shadows, warm amber key light, Unreal Engine 5 realism"
             ),
             "kurzgesagt_visual": (
-                "Vibrant Kurzgesagt flat-shaded vector cosmos illustration, glowing neon planetary "
-                "rings, layered paper depth, bold color contrast"
+                "Vibrant flat-shaded geometric vector cosmos illustration, glowing neon planetary "
+                "rings, layered papercraft depth, bold color contrast"
             ),
             "cinematic_thriller": (
                 "Anamorphic 35mm animated thriller film still, dramatic teal-and-amber rim "
