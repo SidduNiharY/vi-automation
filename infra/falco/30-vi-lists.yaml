@@ -60,7 +60,7 @@
   items: [python]
 
 - list: vi_blender_programs
-  items: [python3, blender, ffmpeg, ffprobe]
+  items: [python3, blender, sd-cli, ffmpeg, ffprobe]
 
 - macro: vi_app_container
   condition: >
