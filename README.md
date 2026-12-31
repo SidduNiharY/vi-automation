@@ -90,6 +90,7 @@ vi-automation/
 ├── 04_Upgrades_ZeroCost_and_Tier2.md            # U1–U10 $0 upgrades, Higgsfield Tier 2, G1–G6 resilience
 ├── 05_Upgrades_Local_SLM_Studio_Quality.md      # U11–U17 TUF-first local SLM quality, multi-voice, 60fps & VRAM plan
 ├── 06_Upgrades_Concept_Studio_Harness_and_Self_Improving_RL.md  # U18–U24 Harness, Concept Studio UI, Storage & 3-Layer RL
+├── 07_Upgrades_Creator_UI_Live_Jarvis_Fixes_and_Model_Provisioning.md  # U25–U31 Plain-English Light/Dark UI, Live jarvis Wiring, Model Pull & Playwright E2E
 ├── AGENTS.md                                    # Coding-agent invariants & MCP/skills allowlists
 ├── compose.yaml · compose.dev.yaml              # 19 hardened `name: vi` services (`10.250.20.0/24`)
 ├── config/profiles/                             # 3 Global English starter channel profiles
