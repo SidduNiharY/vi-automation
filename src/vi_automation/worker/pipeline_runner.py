@@ -162,14 +162,18 @@ def _extract_selected_hook(job: GenerationJob) -> tuple[str, str]:
     if candidates and idx is not None and 0 <= idx < len(candidates):
         chosen = candidates[idx]
         if isinstance(chosen, dict):
-            text = str(chosen.get("text") or chosen.get("hook") or "").strip()
+            text = str(
+                chosen.get("hook_text") or chosen.get("text") or chosen.get("hook") or ""
+            ).strip()
             archetype = str(chosen.get("archetype") or "contrarian_stat").strip()
             if text:
                 return text, archetype
     if candidates:
         first = candidates[0]
         if isinstance(first, dict):
-            text = str(first.get("text") or first.get("hook") or "").strip()
+            text = str(
+                first.get("hook_text") or first.get("text") or first.get("hook") or ""
+            ).strip()
             archetype = str(first.get("archetype") or "contrarian_stat").strip()
             if text:
                 return text, archetype
@@ -520,10 +524,44 @@ class LivePipelineStageRunner:
             state.setdefault("viral_critic_score", int(doc.get("viral_critic_score") or 85))
             state.setdefault("viral_critic_report", dict(doc.get("viral_critic_report") or {}))
 
-        # Apply any owner overrides edited during preview approval
+        # Apply optional owner beat narration edits without clobbering 3D/audio choreography
         overrides = job.owner_overrides_json or {}
-        if isinstance(overrides.get("beats"), list) and overrides["beats"]:
-            state["beats"] = list(overrides["beats"])
+        if (
+            overrides.get("beats_edited") is True
+            and isinstance(overrides.get("beats"), list)
+            and overrides["beats"]
+        ):
+            existing_beats = list(state.get("beats") or [])
+            by_id = {
+                str(b.get("beat_id") or b.get("beatId") or f"beat-{i + 1:02d}"): i
+                for i, b in enumerate(existing_beats)
+                if isinstance(b, dict)
+            }
+            for idx, item in enumerate(overrides["beats"]):
+                if not isinstance(item, dict):
+                    continue
+                bid = str(item.get("beat_id") or item.get("beatId") or f"beat-{idx + 1:02d}")
+                narration = str(item.get("narration") or "").strip()
+                if bid in by_id and narration:
+                    patched = dict(existing_beats[by_id[bid]])
+                    patched["beat_id"] = bid
+                    patched["narration"] = narration[:420]
+                    existing_beats[by_id[bid]] = patched
+            state["beats"] = existing_beats
+
+        # Guarantee every hydrated beat has canonical snake_case beat_id
+        normalized_beats: list[dict[str, Any]] = []
+        for idx, b in enumerate(state.get("beats") or []):
+            if not isinstance(b, dict):
+                continue
+            item = dict(b)
+            item["beat_id"] = str(
+                item.get("beat_id") or item.get("beatId") or f"beat-{idx + 1:02d}"
+            )
+            if "speaker_id" not in item and "speakerId" in item:
+                item["speaker_id"] = str(item["speakerId"])
+            normalized_beats.append(item)
+        state["beats"] = normalized_beats
 
         timing_path = bundle_dir / "beats_timing.json"
         if timing_path.is_file():
@@ -559,9 +597,13 @@ class LivePipelineStageRunner:
             notes=notes,
         )
 
-        # Apply optional owner beat overrides while re-running Viral Critic cleanly
+        # Apply optional owner beat overrides only when the owner explicitly edited the script
         overrides = job.owner_overrides_json or {}
-        if isinstance(overrides.get("beats"), list) and overrides["beats"]:
+        if (
+            overrides.get("beats_edited") is True
+            and isinstance(overrides.get("beats"), list)
+            and overrides["beats"]
+        ):
             override_beats: list[CinemaBeat] = []
             for idx, item in enumerate(overrides["beats"]):
                 if not isinstance(item, dict):
@@ -582,9 +624,13 @@ class LivePipelineStageRunner:
                 )
                 override_beats.append(
                     CinemaBeat(
-                        beat_id=str(item.get("beat_id") or f"beat-{idx + 1:02d}"),
+                        beat_id=str(
+                            item.get("beat_id") or item.get("beatId") or f"beat-{idx + 1:02d}"
+                        ),
                         act=item.get("act", "escalation"),
-                        speaker_id=str(item.get("speaker_id") or "narrator"),
+                        speaker_id=str(
+                            item.get("speaker_id") or item.get("speakerId") or "narrator"
+                        ),
                         emotion=str(item.get("emotion") or "intense"),
                         narration=narration[:420],
                         on_screen_caption=str(

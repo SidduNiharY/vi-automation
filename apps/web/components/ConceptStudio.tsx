@@ -345,6 +345,7 @@ export function ConceptStudio({
   const [beats, setBeats] = useState<EditableStoryBeatDraft[]>(() =>
     buildStarterBeats(initialConcepts[0]?.title ?? "your topic"),
   );
+  const [scriptEdited, setScriptEdited] = useState<boolean>(false);
 
   // Step 4: Generation & Live Progress Polling
   const [activeJob, setActiveJob] = useState<GenerationJobSummary | null>(
@@ -648,7 +649,16 @@ export function ConceptStudio({
           })),
           selected_hook_idx: selectedHookIdx,
           owner_overrides: {
-            beats,
+            ...(scriptEdited
+              ? {
+                  beats_edited: true,
+                  beats: beats.map((b) => ({
+                    beat_id: b.beatId,
+                    speaker_id: b.speakerId,
+                    narration: b.narration,
+                  })),
+                }
+              : {}),
             implicit_rejected_hook_indices: rejectedIndices,
           },
         }),
@@ -716,8 +726,17 @@ export function ConceptStudio({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             owner_overrides: {
-              beats,
               studio_style: activeJob.studioStyle ?? recipe.studioStyle,
+              ...(scriptEdited
+                ? {
+                    beats_edited: true,
+                    beats: beats.map((b) => ({
+                      beat_id: b.beatId,
+                      speaker_id: b.speakerId,
+                      narration: b.narration,
+                    })),
+                  }
+                : {}),
             },
           }),
         },
@@ -1503,6 +1522,7 @@ export function ConceptStudio({
                     value={beat.narration}
                     onChange={(e) => {
                       const nextVal = e.target.value;
+                      setScriptEdited(true);
                       setBeats((prev) =>
                         prev.map((row, rowIdx) =>
                           rowIdx === idx ? { ...row, narration: nextVal } : row,
