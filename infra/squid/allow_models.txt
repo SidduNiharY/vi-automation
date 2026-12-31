@@ -2,9 +2,10 @@
 # Strictly bound to src_model_pull ONLY; zero runtime containers may reach these hosts.
 # Covers HuggingFace Hub + XetHub CAS redirects, GitHub release blobs, and Ollama Registry / R2.
 
-# HuggingFace Hub & LFS / XetHub CAS
+# HuggingFace Hub & LFS / XetHub CAS / CDN mirrors
 huggingface.co
 hf.co
+.cdn.hf.co
 cdn-lfs.huggingface.co
 cdn-lfs-us-1.huggingface.co
 cdn-lfs-eu-1.huggingface.co
