@@ -1,19 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   BookOpen,
   CheckCircle2,
-  Cpu,
+  ChevronDown,
   Flame,
-  Layers,
-  Lock,
+  Loader2,
+  Mic,
+  Monitor,
   Play,
-  Radio,
+  Smartphone,
   Sparkles,
+  Users,
   Wand2,
 } from "lucide-react";
 import type {
@@ -33,90 +36,123 @@ interface ConceptStudioProps {
   inGpuBlackout: boolean;
 }
 
-const SOURCE_TABS: {
-  id: ConceptSourceKind;
+type WizardStep = 1 | 2 | 3 | 4;
+
+const WIZARD_STEPS: { step: WizardStep; title: string; shortLabel: string }[] = [
+  { step: 1, title: "Pick Your Topic", shortLabel: "1. Topic" },
+  { step: 2, title: "Style & Format", shortLabel: "2. Format" },
+  { step: 3, title: "Pick Opening Hook", shortLabel: "3. Hook" },
+  { step: 4, title: "Generate & Watch", shortLabel: "4. Create" },
+];
+
+const SUGGESTION_GROUPS: {
+  id: Exclude<ConceptSourceKind, "custom_prompt">;
   label: string;
+  helper: string;
   icon: typeof Flame;
 }[] = [
-  { id: "cluster", label: "Trending Clusters", icon: Flame },
-  { id: "techradar_vault", label: "TechRadar Vault", icon: BookOpen },
-  { id: "lore_bible", label: "Sci-Fi Lore", icon: Sparkles },
-  { id: "custom_prompt", label: "Custom Prompt & URL", icon: Wand2 },
+  {
+    id: "cluster",
+    label: "Trending Ideas",
+    helper: "Popular stories found automatically",
+    icon: Flame,
+  },
+  {
+    id: "techradar_vault",
+    label: "Your Tech Notes",
+    helper: "Verified topics from your personal notes",
+    icon: BookOpen,
+  },
+  {
+    id: "lore_bible",
+    label: "Story Ideas",
+    helper: "Original short-story chapters",
+    icon: Sparkles,
+  },
 ];
 
-const PIPELINE_STAGES: { id: string; label: string }[] = [
-  { id: "script_compile", label: "5-Pass Script" },
-  { id: "voice_align", label: "Voice + Align" },
-  { id: "art_depth", label: "Art + 2.5D" },
-  { id: "music", label: "Music + Foley" },
-  { id: "render_60fps", label: "60fps Render" },
-  { id: "qa_vlm", label: "QA + VLM" },
-  { id: "review_ready", label: "Review Ready" },
+const PROGRESS_STAGES: { id: string; label: string }[] = [
+  { id: "script_compile", label: "Writing Script" },
+  { id: "voice_align", label: "Recording Voices" },
+  { id: "art_depth", label: "Creating Visuals" },
+  { id: "music", label: "Adding Music" },
+  { id: "render_60fps", label: "Rendering 60fps Video" },
+  { id: "qa_vlm", label: "Quality Check" },
 ];
 
-function buildDefaultHookCandidates(title: string): HookCandidateOption[] {
+const HOOK_STYLE_LABELS: Record<string, string> = {
+  contrarian_stat: "Surprising Fact",
+  mystery_reveal: "Curiosity Opener",
+  before_after_benchmark: "Before & After",
+  direct_challenge: "Bold Challenge",
+  visual_paradox: "Unexpected Question",
+};
+
+function buildStarterHooks(topic: string): HookCandidateOption[] {
+  const cleanTopic = topic.trim() || "this story";
   return [
     {
       index: 0,
       archetype: "contrarian_stat",
-      hookText: `90% of AI video pipelines leak secrets or crawl on CPU — ${title} flips that rule in 45 seconds.`,
+      hookText: `Most people get ${cleanTopic} completely backwards — here is what actually happens in the first 3 seconds.`,
       judgeScore: 9.2,
-      rationale: "Sharp numeric tension + immediate concrete stakes inside 1.5s.",
+      rationale: "Fast surprise that grabs attention immediately.",
     },
     {
       index: 1,
       archetype: "mystery_reveal",
-      hookText: `There is one hidden architectural line behind ${title} that most engineers overlook.`,
-      judgeScore: 8.8,
-      rationale: "Strong curiosity gap suited for Shorts retention.",
+      hookText: `There is one hidden detail inside ${cleanTopic} that almost nobody notices until it is too late.`,
+      judgeScore: 8.9,
+      rationale: "Opens a curiosity loop that keeps viewers watching.",
     },
     {
       index: 2,
       archetype: "before_after_benchmark",
-      hookText: `Before this switch, renders stuttered at 24fps. Watch what changed with ${title}.`,
-      judgeScore: 8.5,
-      rationale: "Clear contrast framing ideal for Archify morphs.",
+      hookText: `Watch how one simple change turned ${cleanTopic} from slow and fragile into smooth 60fps.`,
+      judgeScore: 8.6,
+      rationale: "Clear contrast between old and new results.",
     },
     {
       index: 3,
       archetype: "direct_challenge",
-      hookText: `Stop running untrusted scripts on host networks — here is how ${title} isolates every byte.`,
-      judgeScore: 8.3,
-      rationale: "Imperative opener with punchy cadence.",
+      hookText: `Stop guessing how ${cleanTopic} works — let's break down the real mechanism step by step.`,
+      judgeScore: 8.4,
+      rationale: "Direct, confident opening line for short videos.",
     },
     {
       index: 4,
       archetype: "visual_paradox",
-      hookText: `How does a 6 GB laptop outperform a noisy cloud cluster on ${title}?`,
-      judgeScore: 8.6,
-      rationale: "Hardware paradox drives high rewatch & save rates.",
+      hookText: `How can something as tiny as ${cleanTopic} outperform setups ten times its size?`,
+      judgeScore: 8.7,
+      rationale: "Strong question that encourages rewatches and saves.",
     },
   ];
 }
 
-function buildDefaultBeats(title: string): EditableStoryBeatDraft[] {
+function buildStarterBeats(topic: string): EditableStoryBeatDraft[] {
+  const cleanTopic = topic.trim() || "this story";
   return [
     {
-      beatId: "b0_hook",
-      narration: `Every second counts in ${title}: zero filler, instant visual proof on frame zero.`,
+      beatId: "Scene 1 · Opening",
+      narration: `Let's jump straight into ${cleanTopic} — no fluff, just the real breakthrough right up front.`,
       speakerId: "narrator",
       visualGrammar: "parallax_25d",
       registryBlockId: "frame-glitch-title",
       sfxCueType: "low_hit",
     },
     {
-      beatId: "b1_mechanism",
+      beatId: "Scene 2 · The Twist",
       narration:
-        "Wait — why not let the renderer call the internet directly? Because one poisoned SVG would escape the sandbox.",
+        "Wait — why does this matter more than the usual approach? Because one hidden bottleneck changes everything.",
       speakerId: "challenger",
       visualGrammar: "archify_choreography",
       registryBlockId: "frame-data-chart-nyt",
       sfxCueType: "whoosh",
     },
     {
-      beatId: "b2_payoff",
+      beatId: "Scene 3 · Payoff",
       narration:
-        "Locking network_mode to none and sealing every export with SHA-256 turns a laptop into a studio.",
+        "Put those pieces together and you get a faster, cleaner result anyone can understand in under a minute.",
       speakerId: "narrator",
       visualGrammar: "hyperframes_kinetic",
       registryBlockId: "frame-macos-notification",
@@ -125,21 +161,38 @@ function buildDefaultBeats(title: string): EditableStoryBeatDraft[] {
   ];
 }
 
+function stageIndexOf(stageId: string, status: GenerationJobSummary["status"]): number {
+  if (status === "review_ready" || stageId === "review_ready") {
+    return PROGRESS_STAGES.length;
+  }
+  const idx = PROGRESS_STAGES.findIndex((s) => s.id === stageId);
+  return idx >= 0 ? idx : 0;
+}
+
 export function ConceptStudio({
   initialConcepts,
   initialJobs,
   allowCloudAi,
   inGpuBlackout,
 }: ConceptStudioProps) {
-  const [activeTab, setActiveTab] = useState<ConceptSourceKind>("cluster");
-  const [concepts, setConcepts] = useState<ConceptCard[]>(initialConcepts);
+  const [step, setStep] = useState<WizardStep>(1);
+
+  // Step 1: Topic
+  const [topicText, setTopicText] = useState<string>(
+    initialConcepts[0]?.title ?? "",
+  );
+  const [sourceLink, setSourceLink] = useState<string>("");
+  const [topicNotes, setTopicNotes] = useState<string>("");
+  const [selectedSourceKind, setSelectedSourceKind] =
+    useState<ConceptSourceKind>(initialConcepts[0]?.sourceKind ?? "custom_prompt");
   const [selectedConceptId, setSelectedConceptId] = useState<string>(
     initialConcepts[0]?.conceptId ?? "",
   );
-  const [customTitle, setCustomTitle] = useState<string>("");
-  const [customNotes, setCustomNotes] = useState<string>("");
-  const [customUrls, setCustomUrls] = useState<string>("");
+  const [suggestionFilter, setSuggestionFilter] = useState<
+    Exclude<ConceptSourceKind, "custom_prompt">
+  >("cluster");
 
+  // Step 2: Style & Format
   const [recipe, setRecipe] = useState<GenerationRecipe>({
     channelProfileId:
       initialConcepts[0]?.channelProfileId ?? "tech_ai_explainers",
@@ -150,31 +203,101 @@ export function ConceptStudio({
     seamlessLoop: true,
   });
 
+  // Step 3: Opening Hook + Optional Script Edit
   const [hookCandidates, setHookCandidates] = useState<HookCandidateOption[]>(
-    () => buildDefaultHookCandidates(initialConcepts[0]?.title ?? "this episode"),
+    () => buildStarterHooks(initialConcepts[0]?.title ?? "your topic"),
   );
   const [selectedHookIdx, setSelectedHookIdx] = useState<number>(0);
+  const [hookSourceLabel, setHookSourceLabel] = useState<string | null>(null);
   const [beats, setBeats] = useState<EditableStoryBeatDraft[]>(() =>
-    buildDefaultBeats(initialConcepts[0]?.title ?? "this episode"),
+    buildStarterBeats(initialConcepts[0]?.title ?? "your topic"),
   );
-  const [jobs, setJobs] = useState<GenerationJobSummary[]>(initialJobs);
+
+  // Step 4: Generation & Live Progress Polling
+  const [activeJob, setActiveJob] = useState<GenerationJobSummary | null>(null);
+  const [recentJobs, setRecentJobs] =
+    useState<GenerationJobSummary[]>(initialJobs);
   const [isBusy, setIsBusy] = useState<boolean>(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
-  const filteredConcepts = concepts.filter((c) => c.sourceKind === activeTab);
-  const activeConcept =
-    concepts.find((c) => c.conceptId === selectedConceptId) ??
-    filteredConcepts[0] ??
-    null;
+  const effectiveTitle = topicText.trim() || "My New Studio Video";
 
-  const effectiveTitle =
-    activeTab === "custom_prompt"
-      ? customTitle.trim() || "Custom Studio Concept"
-      : activeConcept?.title ?? "Untitled Concept";
+  const filteredSuggestions = initialConcepts.filter(
+    (c) => c.sourceKind === suggestionFilter,
+  );
 
-  function handleSelectConcept(card: ConceptCard) {
+  // Live poll GET /api/v1/jobs/{job_id} every 2.5s while a job is queued/running
+  useEffect(() => {
+    if (
+      !activeJob ||
+      activeJob.status === "review_ready" ||
+      activeJob.status === "failed" ||
+      activeJob.status === "cancelled"
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const jobId = activeJob.jobId;
+
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(
+          `/api/v1/jobs/${encodeURIComponent(jobId)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          job_id?: string;
+          episode_id?: string | null;
+          status?: GenerationJobSummary["status"];
+          current_stage?: string;
+          error_message?: string | null;
+        };
+        if (cancelled) return;
+
+        setActiveJob((prev) => {
+          if (!prev || prev.jobId !== jobId) return prev;
+          return {
+            ...prev,
+            episodeId: data.episode_id ?? prev.episodeId,
+            status: data.status ?? prev.status,
+            currentStage: data.current_stage ?? prev.currentStage,
+          };
+        });
+        setRecentJobs((prev) =>
+          prev.map((row) =>
+            row.jobId === jobId
+              ? {
+                  ...row,
+                  episodeId: data.episode_id ?? row.episodeId,
+                  status: data.status ?? row.status,
+                  currentStage: data.current_stage ?? row.currentStage,
+                }
+              : row,
+          ),
+        );
+        if (data.status === "failed" && data.error_message) {
+          setErrorNotice(data.error_message);
+        }
+      } catch {
+        // Keep polling gracefully on transient network blips
+      }
+    }, 2500);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeJob]);
+
+  function handlePickSuggestion(card: ConceptCard) {
     setSelectedConceptId(card.conceptId);
+    setSelectedSourceKind(card.sourceKind);
+    setTopicText(card.title);
+    setTopicNotes(card.summary);
+    setSourceLink(card.sourceUrls[0] ?? "");
     setRecipe((prev) => ({
       ...prev,
       channelProfileId: card.channelProfileId,
@@ -185,75 +308,39 @@ export function ConceptStudio({
             ? "amber-cinema"
             : "cobalt-studio",
     }));
-    setHookCandidates(buildDefaultHookCandidates(card.title));
+    setHookCandidates(buildStarterHooks(card.title));
     setSelectedHookIdx(0);
-    setBeats(buildDefaultBeats(card.title));
-    setStatusNotice(null);
+    setBeats(buildStarterBeats(card.title));
     setErrorNotice(null);
+    setStatusNotice(null);
   }
 
-  async function handleSubmitCustomConcept() {
-    if (customTitle.trim().length < 4) {
-      setErrorNotice("Enter a concept title of at least 4 characters.");
+  function handleNextStep() {
+    setErrorNotice(null);
+    if (step === 1 && topicText.trim().length < 3) {
+      setErrorNotice("Please enter a short video topic or pick one of the ideas below.");
       return;
     }
-    setIsBusy(true);
-    setErrorNotice(null);
-    setStatusNotice(null);
-    const urls = customUrls
-      .split(/\s+/)
-      .map((u) => u.trim())
-      .filter((u) => u.length > 0);
-    try {
-      const res = await fetch("/api/v1/concepts/custom", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          channel_profile_id: recipe.channelProfileId,
-          title: customTitle.trim(),
-          notes: customNotes.trim(),
-          source_urls: urls,
-        }),
-      });
-      const data = (await res.json()) as {
-        concept_id?: string;
-        detail?: string;
-      };
-      if (!res.ok) {
-        setErrorNotice(
-          data.detail ?? `Custom concept submission failed (HTTP ${res.status}).`,
-        );
-        return;
+    if (step === 2) {
+      // Refresh starter hooks to match current topic before entering Step 3
+      if (!hookSourceLabel) {
+        setHookCandidates(buildStarterHooks(effectiveTitle));
+        setBeats(buildStarterBeats(effectiveTitle));
       }
-      const created: ConceptCard = {
-        conceptId: data.concept_id ?? `custom-${Date.now()}`,
-        sourceKind: "custom_prompt",
-        channelProfileId: recipe.channelProfileId,
-        title: customTitle.trim(),
-        summary:
-          customNotes.trim() ||
-          "Queued for vi-fetcher -> vi-squid -> vi-intake-parser verification.",
-        sourceCount: Math.max(1, urls.length),
-        freshnessLabel: "Queued Intake",
-        predictedReward: 0.85,
-        sourceUrls: urls,
-        tags: ["custom", "intake-queued"],
-      };
-      setConcepts((prev) => [created, ...prev]);
-      setSelectedConceptId(created.conceptId);
-      setHookCandidates(buildDefaultHookCandidates(created.title));
-      setBeats(buildDefaultBeats(created.title));
-      setStatusNotice(
-        "Custom concept queued cleanly. URLs are never fetched by vi-web or vi-api (VSEC-06).",
-      );
-    } catch {
-      setErrorNotice("Could not reach vi-api to register custom concept.");
-    } finally {
-      setIsBusy(false);
+    }
+    if (step < 4) {
+      setStep((prev) => (prev + 1) as WizardStep);
     }
   }
 
-  async function handleGenerateHookTournament() {
+  function handleBackStep() {
+    setErrorNotice(null);
+    if (step > 1) {
+      setStep((prev) => (prev - 1) as WizardStep);
+    }
+  }
+
+  async function handleGenerateHooks() {
     setIsBusy(true);
     setErrorNotice(null);
     setStatusNotice(null);
@@ -263,12 +350,15 @@ export function ConceptStudio({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           channel_profile_id: recipe.channelProfileId,
-          source_kind: activeTab,
+          source_kind: selectedSourceKind,
           concept_title: effectiveTitle,
+          notes: topicNotes.trim(),
+          target_format: recipe.targetFormat,
           recipe,
         }),
       });
       const data = (await res.json()) as {
+        hook_source?: string;
         hook_candidates?: {
           index: number;
           archetype: string;
@@ -278,7 +368,11 @@ export function ConceptStudio({
         }[];
         detail?: string;
       };
-      if (res.ok && Array.isArray(data.hook_candidates) && data.hook_candidates.length > 0) {
+      if (
+        res.ok &&
+        Array.isArray(data.hook_candidates) &&
+        data.hook_candidates.length > 0
+      ) {
         setHookCandidates(
           data.hook_candidates.map((item) => ({
             index: item.index,
@@ -289,52 +383,58 @@ export function ConceptStudio({
           })),
         );
         setSelectedHookIdx(0);
+        const isLocalAi = data.hook_source?.startsWith("ollama");
+        setHookSourceLabel(
+          isLocalAi ? "Written by your local AI" : "Ready-to-use starter hooks",
+        );
         setStatusNotice(
-          "Best-of-5 cross-family hook tournament refreshed from vi-api.",
+          isLocalAi
+            ? "Fresh opening hooks generated locally on jarvis. Pick your favorite!"
+            : "5 opening hooks are ready. Pick the one that sounds strongest!",
         );
       } else {
-        setHookCandidates(buildDefaultHookCandidates(effectiveTitle));
+        setHookCandidates(buildStarterHooks(effectiveTitle));
         setSelectedHookIdx(0);
+        setHookSourceLabel("Starter hooks");
         setStatusNotice(
-          data.detail ??
-            "Loaded local Best-of-5 hook tournament preview (ready to pick).",
+          data.detail ?? "Loaded 5 starter opening hooks tailored to your topic.",
         );
       }
     } catch {
-      setHookCandidates(buildDefaultHookCandidates(effectiveTitle));
+      setHookCandidates(buildStarterHooks(effectiveTitle));
       setSelectedHookIdx(0);
-      setStatusNotice(
-        "Loaded offline Best-of-5 hook tournament candidates.",
-      );
+      setHookSourceLabel("Offline starter hooks");
+      setStatusNotice("Loaded 5 offline opening hooks tailored to your topic.");
     } finally {
       setIsBusy(false);
     }
   }
 
-  async function handleLaunchGenerationJob() {
+  async function handleCreateVideo() {
     setIsBusy(true);
     setErrorNotice(null);
     setStatusNotice(null);
+
     const rejectedIndices = hookCandidates
       .filter((h) => h.index !== selectedHookIdx)
       .map((h) => h.index);
+    const urls = sourceLink
+      .split(/\s+/)
+      .map((u) => u.trim())
+      .filter(Boolean);
+
     try {
       const res = await fetch("/api/v1/jobs/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           channel_profile_id: recipe.channelProfileId,
-          source_kind: activeTab,
+          source_kind: selectedSourceKind,
           concept_title: effectiveTitle,
           concept_payload: {
-            concept_id: activeConcept?.conceptId ?? "custom",
-            source_urls:
-              activeTab === "custom_prompt"
-                ? customUrls
-                    .split(/\s+/)
-                    .map((u) => u.trim())
-                    .filter(Boolean)
-                : activeConcept?.sourceUrls ?? [],
+            concept_id: selectedConceptId || "custom",
+            notes: topicNotes.trim(),
+            source_urls: urls,
           },
           recipe,
           hook_candidates: hookCandidates.map((h) => ({
@@ -361,502 +461,865 @@ export function ConceptStudio({
       };
       if (!res.ok || !data.job_id) {
         setErrorNotice(
-          data.detail ?? `Could not launch generation job (HTTP ${res.status}).`,
+          data.detail ?? `Could not start video creation (HTTP ${res.status}).`,
         );
         return;
       }
 
-      const newJob: GenerationJobSummary = {
+      const createdJob: GenerationJobSummary = {
         jobId: data.job_id,
         episodeId: data.episode_id ?? null,
         channelProfileId: recipe.channelProfileId,
-        sourceKind: activeTab,
+        sourceKind: selectedSourceKind,
         conceptTitle: effectiveTitle,
         status: data.status ?? "queued",
         currentStage: data.current_stage ?? "script_compile",
         selectedHookIdx,
         createdAtIso: data.created_at ?? new Date().toISOString(),
       };
-      setJobs((prev) => [newJob, ...prev]);
+      setActiveJob(createdJob);
+      setRecentJobs((prev) => [createdJob, ...prev]);
       setStatusNotice(
-        `Queued ${newJob.jobId} (logged ${rejectedIndices.length} implicit pairwise hook preferences for RL).`,
+        "Your video is now being created! Stay on this page to watch live progress.",
       );
     } catch {
-      setErrorNotice("Network error queueing generation job to vi-api.");
+      setErrorNotice("Could not reach the studio backend to start your video.");
     } finally {
       setIsBusy(false);
     }
   }
 
+  const completedStages = activeJob
+    ? stageIndexOf(activeJob.currentStage, activeJob.status)
+    : 0;
+
   return (
-    <div className="space-y-8" data-testid="concept-studio-workbench">
-      {/* Step 1: 4-Tab Concept Discovery */}
-      <section aria-labelledby="step1-heading" className="studio-card p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <span className="text-xs font-medium text-amber-400">Step 1 of 4</span>
-            <h2 id="step1-heading" className="text-base font-semibold text-zinc-100">
-              Discover or Enter a Concept
-            </h2>
-          </div>
-          <div
-            role="tablist"
-            aria-label="Concept discovery sources"
-            className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-studio-bg p-1 border border-white/[0.08]"
-          >
-            {SOURCE_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const isSelected = tab.id === activeTab;
-              return (
+    <div className="space-y-6" data-testid="concept-studio-workbench">
+      {/* 4-Step Progress Bar */}
+      <nav
+        aria-label="Video creation steps"
+        className="studio-card p-3 sm:p-4"
+      >
+        <ol className="grid grid-cols-4 gap-2">
+          {WIZARD_STEPS.map((item) => {
+            const isCurrent = item.step === step;
+            const isDone = item.step < step;
+            return (
+              <li key={item.step}>
                 <button
-                  key={tab.id}
                   type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => {
+                    if (item.step <= step || topicText.trim().length >= 3) {
+                      setStep(item.step);
+                    }
+                  }}
+                  aria-current={isCurrent ? "step" : undefined}
+                  data-testid={`wizard-step-tab-${item.step}`}
                   className={
-                    isSelected
-                      ? "inline-flex items-center gap-1.5 rounded-lg bg-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-50"
-                      : "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200"
+                    isCurrent
+                      ? "w-full rounded-xl bg-studio-accent/15 border border-studio-accent/45 px-2.5 py-2 text-left transition-colors"
+                      : isDone
+                        ? "w-full rounded-xl bg-studio-safe-bg/10 border border-studio-safe-border/30 px-2.5 py-2 text-left transition-colors"
+                        : "w-full rounded-xl bg-studio-elevated border border-studio-border px-2.5 py-2 text-left text-studio-muted hover:text-studio-ink transition-colors"
                   }
                 >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{tab.label}</span>
+                  <span className="block text-[11px] font-semibold text-studio-ink truncate">
+                    {item.shortLabel}
+                  </span>
+                  <span className="hidden sm:block text-[11px] text-studio-muted truncate">
+                    {item.title}
+                  </span>
                 </button>
-              );
-            })}
-          </div>
-        </div>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
 
-        {activeTab === "custom_prompt" ? (
-          <div className="studio-subcard p-4 space-y-4">
+      {/* STEP 1: Pick Your Topic */}
+      {step === 1 && (
+        <section
+          aria-labelledby="wizard-step-1-heading"
+          data-testid="wizard-step-1"
+          className="studio-card p-6 space-y-6"
+        >
+          <div className="space-y-1">
+            <span className="text-xs font-semibold text-studio-accent-text">
+              Step 1 of 4
+            </span>
+            <h2
+              id="wizard-step-1-heading"
+              className="text-lg font-semibold text-studio-ink"
+            >
+              Pick Your Topic
+            </h2>
+            <p className="text-xs text-studio-muted">
+              Type any idea or paste an article link below, or click one of your
+              ready-to-use suggestions.
+            </p>
+          </div>
+
+          {/* Main Prompt Input Right at the Top */}
+          <div className="studio-subcard p-4 sm:p-5 space-y-4">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-semibold text-studio-ink block">
+                What should your video be about?
+              </span>
+              <span className="text-xs text-studio-muted block">
+                Keep it simple — one sentence or headline works best.
+              </span>
+              <input
+                type="text"
+                data-testid="topic-input"
+                value={topicText}
+                onChange={(e) => {
+                  setTopicText(e.target.value);
+                  setSelectedSourceKind("custom_prompt");
+                  setHookSourceLabel(null);
+                }}
+                placeholder="e.g., How a 6 GB laptop renders 60fps AI videos for free"
+                className="studio-input"
+              />
+            </label>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <label className="block space-y-1.5 text-xs">
-                <span className="text-zinc-300 font-medium">Concept Title / Thesis</span>
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-studio-ink block">
+                  Optional Article Link
+                </span>
+                <span className="text-[11px] text-studio-muted block">
+                  Paste a reference URL if you want facts checked automatically
+                </span>
                 <input
-                  type="text"
-                  value={customTitle}
-                  onChange={(e) => setCustomTitle(e.target.value)}
-                  placeholder="e.g., How PostgreSQL pgvector HNSW Indexes Scale on 16 GB RAM"
-                  className="w-full rounded-xl border border-white/[0.1] bg-studio-bg px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  type="url"
+                  value={sourceLink}
+                  onChange={(e) => setSourceLink(e.target.value)}
+                  placeholder="https://example.com/article"
+                  className="studio-input text-xs py-2"
                 />
               </label>
-              <label className="block space-y-1.5 text-xs">
-                <span className="text-zinc-300 font-medium">
-                  Primary Source URLs (optional · verified by vi-fetcher + Squid)
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-studio-ink block">
+                  Extra Notes (Optional)
+                </span>
+                <span className="text-[11px] text-studio-muted block">
+                  Mention any key point, joke, or angle you want included
                 </span>
                 <input
                   type="text"
-                  value={customUrls}
-                  onChange={(e) => setCustomUrls(e.target.value)}
-                  placeholder="https://arxiv.org/abs/... https://github.com/..."
-                  className="w-full rounded-xl border border-white/[0.1] bg-studio-bg px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  value={topicNotes}
+                  onChange={(e) => setTopicNotes(e.target.value)}
+                  placeholder="Focus on practical takeaways and clear visuals"
+                  className="studio-input text-xs py-2"
                 />
               </label>
             </div>
-            <label className="block space-y-1.5 text-xs">
-              <span className="text-zinc-300 font-medium">Editorial Angle / Notes</span>
-              <textarea
-                rows={2}
-                value={customNotes}
-                onChange={(e) => setCustomNotes(e.target.value)}
-                placeholder="Key technical claim, visual metaphor, or target audience takeaway..."
-                className="w-full rounded-xl border border-white/[0.1] bg-studio-bg px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-              />
-            </label>
+          </div>
+
+          {/* Clickable Inspiration Cards Underneath */}
+          <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] text-zinc-400">
-                VSEC-06: vi-web and vi-api never fetch URLs directly — dispatched through vi-squid &amp; vi-intake-parser.
-              </span>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={handleSubmitCustomConcept}
-                className="rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+              <div>
+                <h3 className="text-sm font-semibold text-studio-ink">
+                  Need inspiration? Pick an idea
+                </h3>
+                <p className="text-xs text-studio-muted">
+                  Clicking any card fills in your topic automatically
+                </p>
+              </div>
+              <div
+                role="tablist"
+                aria-label="Topic idea categories"
+                className="inline-flex flex-wrap gap-1 rounded-xl bg-studio-elevated p-1 border border-studio-border"
               >
-                Queue Custom Concept
-              </button>
+                {SUGGESTION_GROUPS.map((group) => {
+                  const Icon = group.icon;
+                  const active = suggestionFilter === group.id;
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSuggestionFilter(group.id)}
+                      className={
+                        active
+                          ? "inline-flex items-center gap-1.5 rounded-lg bg-studio-panel border border-studio-border px-3 py-1.5 text-xs font-semibold text-studio-ink shadow-sm"
+                          : "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-studio-muted hover:text-studio-ink"
+                      }
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{group.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {filteredSuggestions.map((card) => {
+                const isSelected =
+                  card.conceptId === selectedConceptId &&
+                  topicText === card.title;
+                return (
+                  <button
+                    key={card.conceptId}
+                    type="button"
+                    onClick={() => handlePickSuggestion(card)}
+                    className={
+                      isSelected
+                        ? "text-left rounded-2xl border-2 border-studio-accent bg-studio-accent/10 p-4 space-y-2 transition-all"
+                        : "text-left rounded-2xl border border-studio-border bg-studio-elevated p-4 hover:bg-studio-hover space-y-2 transition-all"
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium text-studio-accent-text">
+                        {card.freshnessLabel}
+                      </span>
+                      {isSelected && (
+                        <CheckCircle2
+                          className="h-4 w-4 text-studio-accent-text shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <p className="text-sm font-semibold text-studio-ink leading-snug">
+                      {card.title}
+                    </p>
+                    <p className="text-xs text-studio-muted line-clamp-2 leading-relaxed">
+                      {card.summary}
+                    </p>
+                  </button>
+                );
+              })}
+              {filteredSuggestions.length === 0 && (
+                <div className="md:col-span-2 lg:col-span-3 studio-subcard p-5 text-xs text-studio-muted">
+                  No saved ideas in this category yet — type your own topic in
+                  the box above!
+                </div>
+              )}
             </div>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {filteredConcepts.map((card) => {
-              const isSelected = card.conceptId === activeConcept?.conceptId;
+        </section>
+      )}
+
+      {/* STEP 2: Style & Format */}
+      {step === 2 && (
+        <section
+          aria-labelledby="wizard-step-2-heading"
+          data-testid="wizard-step-2"
+          className="studio-card p-6 space-y-6"
+        >
+          <div className="space-y-1">
+            <span className="text-xs font-semibold text-studio-accent-text">
+              Step 2 of 4
+            </span>
+            <h2
+              id="wizard-step-2-heading"
+              className="text-lg font-semibold text-studio-ink"
+            >
+              Choose Style &amp; Format
+            </h2>
+            <p className="text-xs text-studio-muted">
+              Pick whether you want a vertical Short/Reel or a full widescreen
+              YouTube video, plus your voice style.
+            </p>
+          </div>
+
+          {/* Video Format Cards */}
+          <div className="space-y-2.5">
+            <div>
+              <h3 className="text-sm font-semibold text-studio-ink">
+                Video Format
+              </h3>
+              <p className="text-xs text-studio-muted">
+                Choose the screen shape for where you plan to post
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                {
+                  id: "short_9x16" as const,
+                  title: "Short / Reel (9:16)",
+                  desc: "Vertical 45–60s video for YouTube Shorts and Instagram Reels",
+                  icon: Smartphone,
+                },
+                {
+                  id: "long_16x9" as const,
+                  title: "Full Video (16:9)",
+                  desc: "Widescreen 6–10 minute deep-dive for YouTube",
+                  icon: Monitor,
+                },
+                {
+                  id: "long_plus_3_shorts" as const,
+                  title: "Full Video + 3 Shorts",
+                  desc: "One widescreen episode plus 3 vertical highlight clips",
+                  icon: Sparkles,
+                },
+              ].map((opt) => {
+                const Icon = opt.icon;
+                const active = recipe.targetFormat === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`format-card-${opt.id}`}
+                    onClick={() =>
+                      setRecipe((prev) => ({ ...prev, targetFormat: opt.id }))
+                    }
+                    className={
+                      active
+                        ? "text-left rounded-2xl border-2 border-studio-accent bg-studio-accent/10 p-4 space-y-2"
+                        : "text-left rounded-2xl border border-studio-border bg-studio-elevated p-4 hover:bg-studio-hover space-y-2"
+                    }
+                  >
+                    <div className="flex items-center justify-between">
+                      <Icon
+                        className="h-5 w-5 text-studio-accent-text"
+                        aria-hidden="true"
+                      />
+                      {active && (
+                        <CheckCircle2
+                          className="h-4 w-4 text-studio-accent-text"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <p className="text-sm font-semibold text-studio-ink">
+                      {opt.title}
+                    </p>
+                    <p className="text-xs text-studio-muted">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Channel Style */}
+          <div className="space-y-2.5">
+            <div>
+              <h3 className="text-sm font-semibold text-studio-ink">
+                Channel Style
+              </h3>
+              <p className="text-xs text-studio-muted">
+                Sets the visual look, pacing, and tone for your audience
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                {
+                  id: "tech_ai_explainers" as ChannelProfileId,
+                  title: "Tech & AI Explainers",
+                  desc: "Crisp diagrams, charts, and modern studio visuals",
+                  kit: "cobalt-studio" as const,
+                },
+                {
+                  id: "history_psych_stories" as ChannelProfileId,
+                  title: "History & Psychology",
+                  desc: "Warm archival storytelling with dramatic pacing",
+                  kit: "warm-archival" as const,
+                },
+                {
+                  id: "scifi_original_shorts" as ChannelProfileId,
+                  title: "Original Sci-Fi Stories",
+                  desc: "Cinematic amber scenes and serialized short fiction",
+                  kit: "amber-cinema" as const,
+                },
+              ].map((ch) => {
+                const active = recipe.channelProfileId === ch.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      setRecipe((prev) => ({
+                        ...prev,
+                        channelProfileId: ch.id,
+                        styleKit: ch.kit,
+                      }))
+                    }
+                    className={
+                      active
+                        ? "text-left rounded-2xl border-2 border-studio-accent bg-studio-accent/10 p-4 space-y-1.5"
+                        : "text-left rounded-2xl border border-studio-border bg-studio-elevated p-4 hover:bg-studio-hover space-y-1.5"
+                    }
+                  >
+                    <p className="text-sm font-semibold text-studio-ink">
+                      {ch.title}
+                    </p>
+                    <p className="text-xs text-studio-muted">{ch.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Voice Style */}
+          <div className="space-y-2.5">
+            <div>
+              <h3 className="text-sm font-semibold text-studio-ink">
+                Voice Style
+              </h3>
+              <p className="text-xs text-studio-muted">
+                Two voices debating keeps viewers engaged longer than a single
+                monologue
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                {
+                  id: "multi_speaker_cast" as const,
+                  title: "Multi-Speaker Cast",
+                  desc: "Main host + curious co-host trading quick back-and-forth lines",
+                  icon: Users,
+                },
+                {
+                  id: "blended_solo_narrator" as const,
+                  title: "Solo Narrator",
+                  desc: "One calm, clear storyteller from opening to finale",
+                  icon: Mic,
+                },
+              ].map((voice) => {
+                const Icon = voice.icon;
+                const active = recipe.voiceCast === voice.id;
+                return (
+                  <button
+                    key={voice.id}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`voice-card-${voice.id}`}
+                    onClick={() =>
+                      setRecipe((prev) => ({ ...prev, voiceCast: voice.id }))
+                    }
+                    className={
+                      active
+                        ? "text-left rounded-2xl border-2 border-studio-accent bg-studio-accent/10 p-4 flex items-start gap-3"
+                        : "text-left rounded-2xl border border-studio-border bg-studio-elevated p-4 hover:bg-studio-hover flex items-start gap-3"
+                    }
+                  >
+                    <Icon
+                      className="h-5 w-5 text-studio-accent-text shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-studio-ink">
+                        {voice.title}
+                      </p>
+                      <p className="text-xs text-studio-muted">{voice.desc}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* STEP 3: Pick Opening Hook */}
+      {step === 3 && (
+        <section
+          aria-labelledby="wizard-step-3-heading"
+          data-testid="wizard-step-3"
+          className="studio-card p-6 space-y-6"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="space-y-1">
+              <span className="text-xs font-semibold text-studio-accent-text">
+                Step 3 of 4
+              </span>
+              <h2
+                id="wizard-step-3-heading"
+                className="text-lg font-semibold text-studio-ink"
+              >
+                Pick Your Opening Hook
+              </h2>
+              <p className="text-xs text-studio-muted">
+                AI writes 5 catchy first lines so you can pick the one that best
+                stops people from scrolling.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={isBusy}
+              data-testid="btn-generate-hooks"
+              onClick={handleGenerateHooks}
+              className="studio-btn-secondary shrink-0 text-xs py-2.5 px-4"
+            >
+              {isBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Wand2 className="h-4 w-4 text-studio-accent-text" aria-hidden="true" />
+              )}
+              <span>Generate 5 Opening Hooks</span>
+            </button>
+          </div>
+
+          {hookSourceLabel && (
+            <div className="studio-pill-safe w-fit">{hookSourceLabel}</div>
+          )}
+
+          {/* 5 Clear Clickable Hook Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {hookCandidates.map((candidate) => {
+              const isPicked = candidate.index === selectedHookIdx;
+              const styleLabel =
+                HOOK_STYLE_LABELS[candidate.archetype] ?? "Opening Hook";
               return (
                 <button
-                  key={card.conceptId}
+                  key={candidate.index}
                   type="button"
-                  onClick={() => handleSelectConcept(card)}
+                  aria-pressed={isPicked}
+                  data-testid={`hook-candidate-${candidate.index}`}
+                  onClick={() => setSelectedHookIdx(candidate.index)}
                   className={
-                    isSelected
-                      ? "text-left rounded-2xl border border-amber-400/50 bg-studio-elevated p-4 ring-1 ring-amber-400/20 space-y-2.5 transition-all"
-                      : "text-left rounded-2xl border border-white/[0.07] bg-studio-elevated/50 p-4 hover:border-white/[0.15] space-y-2.5 transition-all"
+                    isPicked
+                      ? "text-left rounded-2xl border-2 border-studio-accent bg-studio-accent/10 p-4 space-y-2 transition-all"
+                      : "text-left rounded-2xl border border-studio-border bg-studio-elevated p-4 hover:bg-studio-hover space-y-2 transition-all"
                   }
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-mono text-amber-300">
-                      E[R] {(card.predictedReward * 100).toFixed(0)}%
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-studio-accent-text">
+                      Option {candidate.index + 1} · {styleLabel}
                     </span>
-                    <span className="text-zinc-400">
-                      {card.sourceCount} src · {card.freshnessLabel}
-                    </span>
+                    {isPicked && (
+                      <CheckCircle2
+                        className="h-4 w-4 text-studio-accent-text shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
                   </div>
-                  <p className="text-sm font-semibold text-zinc-100 leading-snug">
-                    {card.title}
+                  <p className="text-sm font-medium text-studio-ink leading-relaxed">
+                    &ldquo;{candidate.hookText}&rdquo;
                   </p>
-                  <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">
-                    {card.summary}
+                  <p className="text-xs text-studio-muted">
+                    {candidate.rationale}
                   </p>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {card.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-md bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-zinc-300"
-                      >
-                        #{tag}
-                      </span>
-                    ))}
-                  </div>
                 </button>
               );
             })}
           </div>
-        )}
-      </section>
 
-      {/* Step 2: Production Recipe */}
-      <section aria-labelledby="step2-heading" className="studio-card p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="text-xs font-medium text-amber-400">Step 2 of 4</span>
-            <h2 id="step2-heading" className="text-base font-semibold text-zinc-100">
-              Configure Production Recipe
+          {/* Collapsed Edit Script (Optional) Disclosure */}
+          <details
+            data-testid="edit-script-disclosure"
+            className="studio-subcard p-4 group"
+          >
+            <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-studio-ink">
+              <span>Edit Script (Optional)</span>
+              <ChevronDown
+                className="h-4 w-4 text-studio-muted transition-transform group-open:rotate-180"
+                aria-hidden="true"
+              />
+            </summary>
+            <p className="text-xs text-studio-muted mt-1.5 mb-3">
+              Want to tweak what the narrator says? Edit any scene below before
+              creating your video.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {beats.map((beat, idx) => (
+                <div
+                  key={beat.beatId}
+                  className="rounded-xl border border-studio-border bg-studio-panel p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-studio-ink">
+                      {beat.beatId}
+                    </span>
+                    <span className="text-[11px] text-studio-muted capitalize">
+                      {beat.speakerId}
+                    </span>
+                  </div>
+                  <textarea
+                    aria-label={`Script lines for ${beat.beatId}`}
+                    rows={3}
+                    value={beat.narration}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setBeats((prev) =>
+                        prev.map((row, rowIdx) =>
+                          rowIdx === idx ? { ...row, narration: nextVal } : row,
+                        ),
+                      );
+                    }}
+                    className="studio-input text-xs py-2"
+                  />
+                </div>
+              ))}
+            </div>
+          </details>
+        </section>
+      )}
+
+      {/* STEP 4: Generate & Watch Progress */}
+      {step === 4 && (
+        <section
+          aria-labelledby="wizard-step-4-heading"
+          data-testid="wizard-step-4"
+          className="studio-card p-6 space-y-6"
+        >
+          <div className="space-y-1">
+            <span className="text-xs font-semibold text-studio-accent-text">
+              Step 4 of 4
+            </span>
+            <h2
+              id="wizard-step-4-heading"
+              className="text-lg font-semibold text-studio-ink"
+            >
+              Create Video &amp; Watch Progress
             </h2>
-          </div>
-          <span className="studio-pill">
-            <Layers className="h-3 w-3 text-amber-400" aria-hidden="true" />
-            Rotation Ledger Cooldown Enforced
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 text-xs">
-          <label className="studio-subcard p-3 space-y-1.5 block">
-            <span className="text-zinc-400 font-medium block">Channel Profile</span>
-            <select
-              value={recipe.channelProfileId}
-              onChange={(e) =>
-                setRecipe((prev) => ({
-                  ...prev,
-                  channelProfileId: e.target.value as ChannelProfileId,
-                }))
-              }
-              className="w-full rounded-lg border border-white/[0.1] bg-studio-bg px-2.5 py-1.5 text-xs text-zinc-100"
-            >
-              <option value="tech_ai_explainers">Tech &amp; AI Explainers</option>
-              <option value="history_psych_stories">History &amp; Psych Stories</option>
-              <option value="scifi_original_shorts">Sci-Fi Original Shorts</option>
-            </select>
-          </label>
-
-          <label className="studio-subcard p-3 space-y-1.5 block">
-            <span className="text-zinc-400 font-medium block">Target Format</span>
-            <select
-              value={recipe.targetFormat}
-              onChange={(e) =>
-                setRecipe((prev) => ({
-                  ...prev,
-                  targetFormat: e.target.value as GenerationRecipe["targetFormat"],
-                }))
-              }
-              className="w-full rounded-lg border border-white/[0.1] bg-studio-bg px-2.5 py-1.5 text-xs text-zinc-100"
-            >
-              <option value="short_9x16">9:16 Short / Reel (60fps)</option>
-              <option value="long_16x9">16:9 Long-Form (6–12m)</option>
-              <option value="long_plus_3_shorts">16:9 + 3 Derived Shorts</option>
-            </select>
-          </label>
-
-          <label className="studio-subcard p-3 space-y-1.5 block">
-            <span className="text-zinc-400 font-medium block">Style DNA / LUT</span>
-            <select
-              value={recipe.styleKit}
-              onChange={(e) =>
-                setRecipe((prev) => ({
-                  ...prev,
-                  styleKit: e.target.value as GenerationRecipe["styleKit"],
-                }))
-              }
-              className="w-full rounded-lg border border-white/[0.1] bg-studio-bg px-2.5 py-1.5 text-xs text-zinc-100"
-            >
-              <option value="cobalt-studio">Cobalt Studio</option>
-              <option value="warm-archival">Warm Archival</option>
-              <option value="amber-cinema">Amber Cinema</option>
-              <option value="neutral-studio">Neutral Studio</option>
-            </select>
-          </label>
-
-          <label className="studio-subcard p-3 space-y-1.5 block">
-            <span className="text-zinc-400 font-medium block">Voice Cast (U14)</span>
-            <select
-              value={recipe.voiceCast}
-              onChange={(e) =>
-                setRecipe((prev) => ({
-                  ...prev,
-                  voiceCast: e.target.value as GenerationRecipe["voiceCast"],
-                }))
-              }
-              className="w-full rounded-lg border border-white/[0.1] bg-studio-bg px-2.5 py-1.5 text-xs text-zinc-100"
-            >
-              <option value="multi_speaker_cast">Multi-Speaker Cast (Apache 2.0)</option>
-              <option value="blended_solo_narrator">Blended Solo Narrator</option>
-            </select>
-          </label>
-
-          <div className="studio-subcard p-3 space-y-1.5">
-            <span className="text-zinc-400 font-medium block">Compute Tier (VSEC-28)</span>
-            <button
-              type="button"
-              disabled={!allowCloudAi}
-              onClick={() =>
-                setRecipe((prev) => ({
-                  ...prev,
-                  tierMode:
-                    prev.tierMode === "free_local"
-                      ? "pro_monetized"
-                      : "free_local",
-                }))
-              }
-              className="w-full inline-flex items-center justify-between rounded-lg border border-white/[0.1] bg-studio-bg px-2.5 py-1.5 text-xs text-zinc-200 disabled:opacity-65"
-            >
-              <span>
-                {recipe.tierMode === "pro_monetized" && allowCloudAi
-                  ? "Tier 2 · Cloud Hero"
-                  : "Tier 1 · Local ($0)"}
-              </span>
-              {!allowCloudAi && (
-                <Lock className="h-3 w-3 text-emerald-400" aria-label="Locked to Tier 1" />
-              )}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Step 3: Best-of-5 Hook Tournament Picker & Editable Beat Storyboard */}
-      <section aria-labelledby="step3-heading" className="studio-card p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <span className="text-xs font-medium text-amber-400">Step 3 of 4</span>
-            <h2 id="step3-heading" className="text-base font-semibold text-zinc-100">
-              Best-of-5 Hook Picker &amp; Editable Storyboard
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Selecting 1 hook automatically logs 4 implicit pairwise preferences into vi.human_preferences for RL.
+            <p className="text-xs text-studio-muted">
+              Review your choices below, then click Create Video to start
+              writing, voicing, and rendering at 60fps.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={handleGenerateHookTournament}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-studio-elevated px-3.5 py-2 text-xs font-medium text-zinc-100 hover:bg-studio-hover disabled:opacity-50"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-            <span>Run Pass 1+2 Hook Tournament</span>
-          </button>
-        </div>
 
-        {/* 5 Hook Candidates */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-          {hookCandidates.map((candidate) => {
-            const isPicked = candidate.index === selectedHookIdx;
-            return (
-              <button
-                key={candidate.index}
-                type="button"
-                aria-pressed={isPicked}
-                data-testid={`hook-candidate-${candidate.index}`}
-                onClick={() => setSelectedHookIdx(candidate.index)}
-                className={
-                  isPicked
-                    ? "text-left rounded-2xl border border-amber-400/55 bg-amber-500/[0.08] p-3.5 space-y-2 transition-all"
-                    : "text-left rounded-2xl border border-white/[0.07] bg-studio-elevated/60 p-3.5 hover:border-white/[0.15] space-y-2 transition-all"
-                }
-              >
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-mono text-amber-300">
-                    #{candidate.index + 1} · {candidate.judgeScore.toFixed(1)}/10
-                  </span>
-                  {isPicked && (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                  )}
-                </div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
-                  {candidate.archetype.replace(/_/g, " ")}
-                </div>
-                <p className="text-xs text-zinc-100 leading-relaxed">
-                  {candidate.hookText}
-                </p>
-                <p className="text-[11px] text-zinc-400 border-t border-white/[0.06] pt-2">
-                  {candidate.rationale}
-                </p>
-              </button>
-            );
-          })}
-        </div>
+          {/* Clean Choice Summary */}
+          <div className="studio-subcard p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div>
+              <span className="text-studio-muted block">Topic</span>
+              <span className="font-semibold text-studio-ink">
+                {effectiveTitle}
+              </span>
+            </div>
+            <div>
+              <span className="text-studio-muted block">Format &amp; Voice</span>
+              <span className="font-semibold text-studio-ink">
+                {recipe.targetFormat === "short_9x16"
+                  ? "Short / Reel (9:16)"
+                  : recipe.targetFormat === "long_16x9"
+                    ? "Full Video (16:9)"
+                    : "Full Video + 3 Shorts"}{" "}
+                ·{" "}
+                {recipe.voiceCast === "multi_speaker_cast"
+                  ? "Multi-Speaker Cast"
+                  : "Solo Narrator"}
+              </span>
+            </div>
+            <div>
+              <span className="text-studio-muted block">AI Mode</span>
+              <span className="font-semibold text-studio-safe-text">
+                {allowCloudAi && recipe.tierMode === "pro_monetized"
+                  ? "Cloud AI Mode"
+                  : "Free Local AI ($0)"}
+              </span>
+            </div>
+          </div>
 
-        {/* Editable Beat Storyboard */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-zinc-200">
-              Editable Story Beats ({beats.length})
-            </span>
-            <span className="text-zinc-400">
-              Curated hyperframes-registry blocks · Audio-first 60fps timing
+          {inGpuBlackout && (
+            <div className="rounded-xl border border-studio-accent/35 bg-studio-accent/10 p-3.5 text-xs text-studio-ink flex items-center gap-2.5">
+              <AlertTriangle
+                className="h-4 w-4 text-studio-accent-text shrink-0"
+                aria-hidden="true"
+              />
+              <span>
+                Quiet GPU hours are active right now (01:00–05:00 IST). Your
+                video will queue safely and render automatically right afterward.
+              </span>
+            </div>
+          )}
+
+          {/* Big Create Video CTA */}
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={isBusy}
+              data-testid="btn-launch-generation"
+              onClick={handleCreateVideo}
+              className="studio-btn-primary px-6 py-3 text-sm"
+            >
+              {isBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Play className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>Create Video</span>
+            </button>
+            <span className="text-xs text-studio-muted">
+              Nothing is published automatically — you always watch and approve
+              first.
             </span>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {beats.map((beat, idx) => (
-              <div key={beat.beatId} className="studio-subcard p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between text-[11px] font-mono">
-                  <span className="text-amber-300">{beat.beatId}</span>
-                  <span className="text-zinc-400">
-                    {beat.speakerId} · {beat.sfxCueType}
-                  </span>
+
+          {/* Live 6-Stage Plain-English Progress Tracker */}
+          {activeJob && (
+            <div
+              data-testid="live-job-progress"
+              className="studio-subcard p-5 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-studio-ink">
+                    {activeJob.status === "review_ready"
+                      ? "Your video is ready!"
+                      : activeJob.status === "failed"
+                        ? "Video creation paused"
+                        : "Creating your video..."}
+                  </h3>
+                  <p className="text-xs text-studio-muted">
+                    {activeJob.conceptTitle}
+                  </p>
                 </div>
-                <textarea
-                  aria-label={`Narration for ${beat.beatId}`}
-                  rows={3}
-                  value={beat.narration}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setBeats((prev) =>
-                      prev.map((row, rowIdx) =>
-                        rowIdx === idx ? { ...row, narration: nextVal } : row,
-                      ),
-                    );
-                  }}
-                  className="w-full rounded-lg border border-white/[0.08] bg-studio-bg px-2.5 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                />
-                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-                  <span>{beat.visualGrammar}</span>
-                  <span className="text-cyan-300">{beat.registryBlockId}</span>
-                </div>
+
+                {activeJob.status === "review_ready" && (
+                  <Link
+                    href={
+                      activeJob.episodeId
+                        ? `/review?episode=${encodeURIComponent(activeJob.episodeId)}`
+                        : "/review"
+                    }
+                    data-testid="btn-watch-video"
+                    className="studio-btn-primary py-2 px-4 text-xs"
+                  >
+                    <span>Watch Video</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                )}
               </div>
-            ))}
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
-          <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <Cpu className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-            <span>
-              {inGpuBlackout
-                ? "TUF GPU Blackout active (01:00–05:00 IST) — job queues safely for 05:15 IST."
-                : "Sequential 6 GB VRAM Handoff ready (<= 5.0 GB peak · VSEC-40 compliant)."}
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={isBusy}
-            data-testid="btn-launch-generation"
-            onClick={handleLaunchGenerationJob}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Launch 60fps Generation Job</span>
-          </button>
-        </div>
-
-        {statusNotice && (
-          <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3 text-xs text-emerald-200 flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{statusNotice}</span>
-          </div>
-        )}
-        {errorNotice && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-400/35 bg-rose-500/10 p-3 text-xs text-rose-200 flex items-center gap-2"
-          >
-            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{errorNotice}</span>
-          </div>
-        )}
-      </section>
-
-      {/* Step 4: Live Generation Queue & Stage Telemetry */}
-      <section aria-labelledby="step4-heading" className="studio-card p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="text-xs font-medium text-amber-400">Step 4 of 4</span>
-            <h2 id="step4-heading" className="text-base font-semibold text-zinc-100">
-              Live Generation Queue &amp; Stage Checkpoints
-            </h2>
-          </div>
-          <span className="studio-pill">
-            <Radio className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-            vi.generation_jobs ({jobs.length})
-          </span>
-        </div>
-
-        <div className="space-y-3">
-          {jobs.map((job) => {
-            const activeStageIdx = Math.max(
-              0,
-              PIPELINE_STAGES.findIndex((s) => s.id === job.currentStage),
-            );
-            return (
-              <div key={job.jobId} className="studio-subcard p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="font-mono text-amber-300">{job.jobId}</span>
-                      <span className="rounded-full bg-white/[0.07] px-2 py-0.5 text-[11px] text-zinc-200">
-                        {job.status}
-                      </span>
-                      <span className="font-mono text-[11px] text-zinc-400">
-                        {job.channelProfileId}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium text-zinc-100 mt-1">
-                      {job.conceptTitle}
-                    </p>
-                  </div>
-                  {job.status === "review_ready" && (
-                    <Link
-                      href="/review"
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25"
+              <ol className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                {PROGRESS_STAGES.map((stage, idx) => {
+                  const isComplete = idx < completedStages;
+                  const isActive =
+                    idx === completedStages &&
+                    activeJob.status !== "review_ready" &&
+                    activeJob.status !== "failed";
+                  return (
+                    <li
+                      key={stage.id}
+                      className={
+                        isComplete
+                          ? "rounded-xl border border-studio-safe-border/35 bg-studio-safe-bg/10 p-2.5 text-xs"
+                          : isActive
+                            ? "rounded-xl border border-studio-accent/45 bg-studio-accent/10 p-2.5 text-xs"
+                            : "rounded-xl border border-studio-border bg-studio-panel p-2.5 text-xs text-studio-muted"
+                      }
                     >
-                      <span>Open in Review</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
+                      <div className="flex items-center gap-1.5 font-medium text-studio-ink">
+                        {isComplete ? (
+                          <CheckCircle2
+                            className="h-3.5 w-3.5 text-studio-safe-text shrink-0"
+                            aria-hidden="true"
+                          />
+                        ) : isActive ? (
+                          <Loader2
+                            className="h-3.5 w-3.5 text-studio-accent-text animate-spin shrink-0"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <span className="h-2 w-2 rounded-full bg-studio-border shrink-0" />
+                        )}
+                        <span className="leading-tight">{stage.label}</span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-7 gap-1.5">
-                  {PIPELINE_STAGES.map((stage, sIdx) => {
-                    const done = sIdx < activeStageIdx || job.status === "review_ready";
-                    const current = sIdx === activeStageIdx && job.status !== "review_ready";
-                    return (
-                      <div
-                        key={stage.id}
+          {/* Recent Runs List */}
+          {recentJobs.length > 0 && (
+            <div className="space-y-2.5 pt-2 border-t border-studio-border">
+              <h3 className="text-xs font-semibold text-studio-muted">
+                Recent Runs
+              </h3>
+              <div className="space-y-2">
+                {recentJobs.slice(0, 4).map((job) => (
+                  <div
+                    key={job.jobId}
+                    className="studio-subcard px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="font-medium text-studio-ink">
+                      {job.conceptTitle}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
                         className={
-                          done
-                            ? "rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2 py-1.5 text-center font-mono text-[10px] text-emerald-200"
-                            : current
-                              ? "rounded-lg border border-amber-400/45 bg-amber-500/15 px-2 py-1.5 text-center font-mono text-[10px] text-amber-200"
-                              : "rounded-lg border border-white/[0.06] bg-studio-bg px-2 py-1.5 text-center font-mono text-[10px] text-zinc-500"
+                          job.status === "review_ready"
+                            ? "studio-pill-safe"
+                            : job.status === "failed"
+                              ? "studio-pill-danger"
+                              : "studio-pill-accent"
                         }
                       >
-                        {stage.label}
-                      </div>
-                    );
-                  })}
-                </div>
+                        {job.status === "review_ready"
+                          ? "Ready to Watch"
+                          : job.status === "failed"
+                            ? "Needs Attention"
+                            : "Generating"}
+                      </span>
+                      {job.status === "review_ready" && (
+                        <Link
+                          href={
+                            job.episodeId
+                              ? `/review?episode=${encodeURIComponent(job.episodeId)}`
+                              : "/review"
+                          }
+                          className="font-semibold text-studio-accent-text hover:underline"
+                        >
+                          Watch Video
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-            );
-          })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Notices */}
+      {statusNotice && (
+        <div className="rounded-xl border border-studio-safe-border/35 bg-studio-safe-bg/10 p-3.5 text-xs text-studio-safe-text flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{statusNotice}</span>
         </div>
-      </section>
+      )}
+      {errorNotice && (
+        <div
+          role="alert"
+          className="rounded-xl border border-studio-danger-border/35 bg-studio-danger-bg/10 p-3.5 text-xs text-studio-danger-text flex items-center gap-2"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{errorNotice}</span>
+        </div>
+      )}
+
+      {/* Back / Next Footer Controls */}
+      <div className="flex items-center justify-between gap-3">
+        <button
+          type="button"
+          disabled={step === 1}
+          data-testid="wizard-btn-back"
+          onClick={handleBackStep}
+          className="studio-btn-secondary"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Back</span>
+        </button>
+
+        {step < 4 ? (
+          <button
+            type="button"
+            data-testid="wizard-btn-next"
+            onClick={handleNextStep}
+            className="studio-btn-primary"
+          >
+            <span>Next Step</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : (
+          <Link href="/review" className="studio-btn-secondary">
+            <span>Go to Videos</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        )}
+      </div>
     </div>
   );
 }

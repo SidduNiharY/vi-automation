@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
+import { ThemeProvider } from "@/components/ThemeProvider";
 import { CSP_NONCE_HEADER } from "@/lib/security/constants";
 import "./globals.css";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "V&I Automation Studio · Hardened Review & Analytics BFF",
+  title: "V&I Studio · Local AI Video Creator",
   description:
-    "Local-first dual-tier AI storytelling video production, QA approval, and monetization optimizer.",
+    "Create, preview, rate, and publish 60fps YouTube and Instagram videos from your private local studio.",
   robots: {
     index: false,
     follow: false,
@@ -25,8 +26,15 @@ export default async function RootLayout({
   const nonce = hdrs.get(CSP_NONCE_HEADER) ?? undefined;
 
   return (
-    <html lang="en" className="dark" data-csp-nonce={nonce ? "active" : "static"}>
-      <body className="min-h-screen font-sans">{children}</body>
+    <html
+      lang="en"
+      data-theme="dark"
+      className="dark"
+      data-csp-nonce={nonce ? "active" : "static"}
+    >
+      <body className="min-h-screen font-sans">
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
     </html>
   );
 }

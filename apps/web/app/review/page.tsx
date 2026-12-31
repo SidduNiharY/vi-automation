@@ -1,41 +1,45 @@
-import { headers } from "next/headers";
-import { Clapperboard } from "lucide-react";
-import { ReviewWorkbench } from "@/components/ReviewWorkbench";
 import { StudioShell } from "@/components/StudioShell";
-import { getStudioSnapshot } from "@/lib/bff/studio-data";
-import { VERIFIED_OWNER_HEADER } from "@/lib/security/constants";
+import { ReviewWorkbench } from "@/components/ReviewWorkbench";
+import {
+  fetchLiveEpisodes,
+  fetchLiveOverview,
+  resolveOwnerLogin,
+} from "@/lib/bff/server-client";
 
-export default async function ReviewPage() {
-  const hdrs = await headers();
-  const ownerLogin =
-    hdrs.get(VERIFIED_OWNER_HEADER) ??
-    hdrs.get("tailscale-user-login") ??
-    "owner@tailnet";
-  const snapshot = getStudioSnapshot();
+interface ReviewPageProps {
+  searchParams?: Promise<{ episode?: string }>;
+}
+
+export default async function ReviewPage({ searchParams }: ReviewPageProps) {
+  const ownerLogin = await resolveOwnerLogin();
+  const resolvedParams = searchParams ? await searchParams : {};
+  const [overview, episodesResult] = await Promise.all([
+    fetchLiveOverview(ownerLogin),
+    fetchLiveEpisodes(ownerLogin),
+  ]);
 
   return (
     <StudioShell
-      activeNav="review"
-      tierMode={snapshot.tierMode}
-      allowCloudAi={snapshot.allowCloudAi}
+      activeNav="videos"
+      tierMode={overview.tierMode}
+      allowCloudAi={overview.allowCloudAi}
       ownerLogin={ownerLogin}
     >
-      <div className="space-y-8">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-medium text-amber-400">
-            <Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Review &amp; Approval</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
-            Episode Workbench
+      <div className="space-y-6">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-studio-ink">
+            Videos
           </h1>
-          <p className="text-sm text-zinc-400 max-w-2xl">
-            Preview 9:16 vertical and 16:9 widescreen masters, inspect automated QA
-            and license checks, then confirm release with a single-use owner ticket.
+          <p className="text-sm text-studio-muted max-w-2xl">
+            Watch your finished videos, rate them to help the AI improve, and
+            approve when you are ready to save or schedule an upload.
           </p>
         </div>
 
-        <ReviewWorkbench initialCandidates={snapshot.reviewQueue} />
+        <ReviewWorkbench
+          initialCandidates={episodesResult.episodes}
+          initialSelectedEpisodeId={resolvedParams.episode}
+        />
       </div>
     </StudioShell>
   );

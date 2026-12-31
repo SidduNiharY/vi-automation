@@ -56,6 +56,9 @@
 - list: vi_cloud_ai_programs
   items: [python]
 
+- list: vi_model_pull_programs
+  items: [python]
+
 - macro: vi_app_container
   condition: >
     (container.name startswith "vi-" and not (

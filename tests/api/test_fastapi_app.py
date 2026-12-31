@@ -3,14 +3,30 @@
 from __future__ import annotations
 
 import hashlib
+import json
+from collections import namedtuple
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from vi_automation.api import ApiState, create_api_app
-from vi_automation.db.models import GenerationJob, HumanPreference, LoreEntry, StoryCluster
+from vi_automation.db.models import (
+    BeatRetentionCurve,
+    ConfirmationTicketRow,
+    Episode,
+    EpisodeMetricsSnapshotRow,
+    EpisodeTrajectory,
+    GenerationJob,
+    HumanPreference,
+    LoreEntry,
+    MediaAssetLedger,
+    StoryCluster,
+    TemplatePerformanceScoreRow,
+)
 from vi_automation.db.session import create_sync_engine, init_db_schema
 
 WEB_TOKEN = "web-bff-service-token-0123456789abcdef"
@@ -397,3 +413,651 @@ async def test_media_streaming_206_partial_content_416_404_and_400_traversal(
         assert (
             await client.get("/v1/media/ep-stream-01/long_16x9_proxy", headers=headers)
         ).status_code == 404
+
+
+_FakeDiskUsage = namedtuple("_FakeDiskUsage", ["total", "used", "free"])
+
+
+class _FakeOllamaTransport:
+    """Deterministic async fake for local Ollama `/api/tags` and `/api/chat`."""
+
+    def __init__(
+        self,
+        *,
+        tags_response: dict[str, Any] | None = None,
+        chat_response: dict[str, Any] | None = None,
+        fail_tags: Exception | None = None,
+        fail_chat: Exception | None = None,
+    ) -> None:
+        self.tags_response = tags_response or {"models": []}
+        self.chat_response = chat_response or {}
+        self.fail_tags = fail_tags
+        self.fail_chat = fail_chat
+        self.chat_calls: list[dict[str, Any]] = []
+        self.tag_calls: int = 0
+
+    async def get_json(self, path: str, *, timeout_s: float) -> dict[str, Any]:
+        self.tag_calls += 1
+        if self.fail_tags is not None:
+            raise self.fail_tags
+        return self.tags_response
+
+    async def post_json(
+        self, path: str, payload: dict[str, Any], *, timeout_s: float
+    ) -> dict[str, Any]:
+        self.chat_calls.append({"path": path, "payload": payload, "timeout_s": timeout_s})
+        if self.fail_chat is not None:
+            raise self.fail_chat
+        return self.chat_response
+
+
+def _make_empty_db_app(
+    tmp_path: Path,
+    *,
+    ollama_base_url: str | None = None,
+    ollama_client: Any = None,
+    blackout_active: bool = False,
+):
+    engine = create_sync_engine("sqlite:///:memory:")
+    init_db_schema(engine)
+    session_factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    review_out = tmp_path / "review-out"
+    review_out.mkdir(parents=True, exist_ok=True)
+    status_dir = tmp_path / "status"
+    status_dir.mkdir(parents=True, exist_ok=True)
+    state = ApiState(
+        web_service_token=WEB_TOKEN,
+        mac_service_token=MAC_TOKEN,
+        ticket_signing_secret="fastapi-ticket-hmac-signing-secret-key",
+        allow_cloud_ai=False,
+        profiles_dir=Path("config/profiles"),
+        mac_uploads_dir=tmp_path / "mac-uploads",
+        review_out_dir=review_out,
+        model_catalog_path=Path("config/model_catalog.yaml"),
+        status_dir=status_dir,
+        allow_cloud_ai_path=Path("infra/squid/allow_cloud_ai.txt"),
+        ollama_base_url=ollama_base_url,
+        ollama_client=ollama_client,
+        disk_usage_fn=lambda _p: _FakeDiskUsage(
+            total=167 * (1024**3),
+            used=60 * (1024**3),
+            free=107 * (1024**3),
+        ),
+        blackout_checker=lambda: blackout_active,
+        session_factory=session_factory,
+    )
+    return create_api_app(state), state
+
+
+async def test_live_db_overview_episodes_media_availability_and_starter_concepts(
+    tmp_path: Path,
+) -> None:
+    app, state = _make_empty_db_app(tmp_path, blackout_active=False)
+    transport = httpx.ASGITransport(app=app)
+    headers = {"X-Service-Token": WEB_TOKEN}
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://vi-api") as client:
+        # Empty DB returns [] for /v1/episodes (never fake episodes)
+        ep_empty = await client.get("/v1/episodes", headers=headers)
+        assert ep_empty.status_code == 200
+        assert ep_empty.json() == {"episodes": []}
+
+        # Empty DB returns 4 starter concept cards covering cluster, techradar_vault, lore_bible
+        concepts_empty = await client.get("/v1/concepts", headers=headers)
+        assert concepts_empty.status_code == 200
+        starter_cards = concepts_empty.json()["concepts"]
+        assert len(starter_cards) == 4
+        assert all(card["is_starter"] is True for card in starter_cards)
+        assert {"cluster", "techradar_vault", "lore_bible"} <= {
+            card["source_kind"] for card in starter_cards
+        }
+
+        # Overview telemetry on empty DB
+        ov_empty = await client.get("/v1/overview", headers=headers)
+        assert ov_empty.status_code == 200
+        ov_body = ov_empty.json()
+        assert ov_body["queued_episodes"] == 0
+        assert ov_body["active_jobs_count"] == 0
+        assert ov_body["episodes"] == []
+        assert ov_body["recent_jobs"] == []
+        assert ov_body["nvme_free_gb"] == 107.0
+        assert ov_body["nvme_total_gb"] == 167.0
+        assert ov_body["nvme_hard_stop_gb"] == 25
+        assert ov_body["gpu_blackout_active"] is False
+
+    # Seed real Episode + MediaAssetLedger + GenerationJob and real media files + symlink
+    assert state.session_factory is not None
+    with state.session_factory() as session:
+        ep = Episode(
+            episode_id="ep-live-001",
+            channel_profile_id="tech_ai_explainers",
+            title="Live 60fps Local Pipeline Demo",
+            status="awaiting_ticket",
+            narrative_archetype="explainer",
+            hook_archetype="contrarian_stat",
+            story_spec_json={
+                "artifact_sha256": SAMPLE_SHA,
+                "formats": ["short_9x16"],
+                "visual_grammars": ["kinetic_headline", "archify_diagram"],
+                "qa_layers": {"audio_lufs": True, "safe_zone": True},
+            },
+            contains_realistic_synthetic_media=False,
+        )
+        session.add(ep)
+        session.flush()
+        session.add(
+            MediaAssetLedger(
+                asset_id="asset-live-01",
+                episode_id=ep.id,
+                asset_sha256="a" * 64,
+                source_platform="local_kokoro",
+                license_code="Apache-2.0",
+                commercial_cleared=True,
+                attribution_line="Kokoro-82M Apache-2.0",
+            )
+        )
+        session.add(
+            GenerationJob(
+                job_id="job-live-001",
+                episode_id="ep-live-001",
+                channel_profile_id="tech_ai_explainers",
+                source_kind="cluster",
+                concept_title="Live 60fps Local Pipeline Demo",
+                status="running",
+                current_stage="render_60fps",
+            )
+        )
+        session.commit()
+
+    ep_dir = state.review_out_dir / "ep-live-001"
+    ep_dir.mkdir(parents=True, exist_ok=True)
+    (ep_dir / "short_9x16_proxy.mp4").write_bytes(b"mp4-proxy-bytes")
+    (ep_dir / "review-beats.jpg").write_bytes(b"jpg-beats-bytes")
+    outside = tmp_path / "secret.bin"
+    outside.write_bytes(b"nope")
+    (ep_dir / "review-phone.jpg").symlink_to(outside)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://vi-api") as client:
+        ep_res = await client.get("/v1/episodes", headers=headers)
+        assert ep_res.status_code == 200
+        eps = ep_res.json()["episodes"]
+        assert len(eps) == 1
+        row = eps[0]
+        assert row["episode_id"] == "ep-live-001"
+        assert row["stage"] == "awaiting_ticket"
+        assert row["artifact_sha256"] == SAMPLE_SHA
+        assert row["formats"] == ["short_9x16"]
+        assert row["visual_grammars"] == ["kinetic_headline", "archify_diagram"]
+        assert row["qa_layers"] == {"audio_lufs": True, "safe_zone": True}
+        assert len(row["license_ledger"]) == 1
+        assert row["synthetic_media_disclosure"] is False
+        assert row["media_availability"] == {
+            "short_9x16_proxy": True,
+            "long_16x9_proxy": False,
+            "short_9x16_master": False,
+            "review_beats": True,
+            "review_phone": False,
+        }
+
+        ov_res = await client.get("/api/v1/overview", headers=headers)
+        assert ov_res.status_code == 200
+        ov = ov_res.json()
+        assert ov["queued_episodes"] == 1
+        assert ov["active_jobs_count"] == 1
+        assert len(ov["episodes"]) == 1
+        assert len(ov["recent_jobs"]) == 1
+        assert ov["recent_jobs"][0]["job_id"] == "job-live-001"
+
+
+async def test_live_db_ticket_mint_and_redeem_updates_episode_stage_and_blocks_tamper(
+    tmp_path: Path,
+) -> None:
+    app, state = _make_empty_db_app(tmp_path)
+    assert state.session_factory is not None
+    with state.session_factory() as session:
+        session.add(
+            Episode(
+                episode_id="ep-db-ticket-01",
+                channel_profile_id="tech_ai_explainers",
+                title="DB Ticket Seal Verification",
+                status="awaiting_ticket",
+                narrative_archetype="explainer",
+                hook_archetype="contrarian_stat",
+                story_spec_json={"artifact_sha256": SAMPLE_SHA},
+            )
+        )
+        session.commit()
+
+    transport = httpx.ASGITransport(app=app)
+    headers = {
+        "X-Service-Token": WEB_TOKEN,
+        "X-Verified-Owner": "siddu@tailnet.ts.net",
+    }
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://vi-api") as client:
+        # Wrong SHA-256 against DB Episode is rejected (409)
+        bad_mint = await client.post(
+            "/v1/tickets/mint",
+            headers=headers,
+            json={
+                "episode_id": "ep-db-ticket-01",
+                "artifact_sha256": "b" * 64,
+                "platform": "youtube_short",
+                "action": "approve_draft",
+            },
+        )
+        assert bad_mint.status_code == 409
+
+        # Mint + redeem approve_draft -> Episode.status becomes approved_draft
+        mint_draft = await client.post(
+            "/v1/tickets/mint",
+            headers=headers,
+            json={
+                "episode_id": "ep-db-ticket-01",
+                "artifact_sha256": SAMPLE_SHA,
+                "platform": "youtube_short",
+                "action": "approve_draft",
+            },
+        )
+        assert mint_draft.status_code == 201
+        tkt_id = mint_draft.json()["ticket_id"]
+
+        redeem_draft = await client.post(
+            "/v1/tickets/redeem",
+            headers=headers,
+            json={
+                "ticket_id": tkt_id,
+                "episode_id": "ep-db-ticket-01",
+                "artifact_sha256": SAMPLE_SHA,
+                "action": "approve_draft",
+            },
+        )
+        assert redeem_draft.status_code == 200
+        body = redeem_draft.json()
+        assert body["new_stage"] == "approved_draft"
+        assert body["status"] == "approved"
+        assert body["ticket_id"] == tkt_id
+        assert body["episode_id"] == "ep-db-ticket-01"
+        assert body["receipt_id"].startswith("rcpt_")
+
+        # Replay fails with 409
+        replay = await client.post(
+            "/v1/tickets/redeem",
+            headers=headers,
+            json={
+                "ticket_id": tkt_id,
+                "episode_id": "ep-db-ticket-01",
+                "artifact_sha256": SAMPLE_SHA,
+                "action": "approve_draft",
+            },
+        )
+        assert replay.status_code == 409
+
+        # Reject action updates Episode.status to rejected
+        mint_rej = await client.post(
+            "/v1/tickets/mint",
+            headers=headers,
+            json={
+                "episode_id": "ep-db-ticket-01",
+                "artifact_sha256": SAMPLE_SHA,
+                "platform": "youtube_short",
+                "action": "reject",
+            },
+        )
+        assert mint_rej.status_code == 201
+        redeem_rej = await client.post(
+            "/v1/tickets/redeem",
+            headers=headers,
+            json={
+                "ticket_id": mint_rej.json()["ticket_id"],
+                "episode_id": "ep-db-ticket-01",
+                "artifact_sha256": SAMPLE_SHA,
+                "action": "reject",
+            },
+        )
+        assert redeem_rej.status_code == 200
+        assert redeem_rej.json()["new_stage"] == "rejected"
+
+    with state.session_factory() as session:
+        ep_row = session.scalar(select(Episode).where(Episode.episode_id == "ep-db-ticket-01"))
+        tkt_row = session.scalar(
+            select(ConfirmationTicketRow).where(ConfirmationTicketRow.ticket_id == tkt_id)
+        )
+        assert ep_row is not None and ep_row.status == "rejected"
+        assert tkt_row is not None and tkt_row.consumed is True
+
+
+async def test_live_db_analytics_rl_progress_and_feedback_tags(tmp_path: Path) -> None:
+    app, state = _make_empty_db_app(tmp_path)
+    assert state.session_factory is not None
+    now = datetime.now(UTC)
+    with state.session_factory() as session:
+        session.add(
+            Episode(
+                episode_id="ep-rl-01",
+                channel_profile_id="tech_ai_explainers",
+                title="RL Analytics Episode",
+                status="approved_draft",
+                narrative_archetype="explainer",
+                hook_archetype="contrarian_stat",
+            )
+        )
+        session.flush()
+        session.add(
+            EpisodeMetricsSnapshotRow(
+                snapshot_id="snap-rl-01",
+                episode_id="ep-rl-01",
+                platform="youtube_short",
+                window="24h",
+                views=4200,
+                average_view_percentage=84.5,
+                captured_at=now,
+            )
+        )
+        session.add(
+            TemplatePerformanceScoreRow(
+                profile_id="tech_ai_explainers",
+                visual_grammar_key="kinetic_headline+archify",
+                hook_archetype="contrarian_stat",
+                alpha=4.0,
+                beta=1.5,
+                ewma_reward=0.78,
+                sample_count=5,
+                updated_at=now,
+            )
+        )
+        session.add(
+            EpisodeTrajectory(
+                episode_id="ep-rl-01",
+                channel_profile_id="tech_ai_explainers",
+                policy_version="v1",
+                proxy_reward_scalar=0.81,
+            )
+        )
+        session.add(
+            BeatRetentionCurve(
+                episode_id="ep-rl-01",
+                platform="youtube_short",
+                window="24h",
+                beat_id="beat-01",
+                beat_index=0,
+                start_s=0.0,
+                end_s=3.5,
+                retention_start_ratio=1.0,
+                retention_end_ratio=0.91,
+                drop_velocity_per_s=0.025,
+                cliff_tag="stable",
+            )
+        )
+        session.add_all(
+            [
+                HumanPreference(
+                    pref_id="pref-rl-1",
+                    channel_profile_id="tech_ai_explainers",
+                    comparison_kind="single_rating",
+                    chosen_ref="ep-rl-01:primary",
+                    rating_1_to_5=5,
+                    reason_tags_json=["banger_keep", "strong_hook"],
+                ),
+                HumanPreference(
+                    pref_id="pref-rl-2",
+                    channel_profile_id="tech_ai_explainers",
+                    comparison_kind="single_rating",
+                    chosen_ref="ep-rl-01:primary",
+                    rating_1_to_5=4,
+                    reason_tags_json=["banger_keep"],
+                ),
+            ]
+        )
+        session.commit()
+
+    transport = httpx.ASGITransport(app=app)
+    headers = {"X-Service-Token": WEB_TOKEN}
+    async with httpx.AsyncClient(transport=transport, base_url="http://vi-api") as client:
+        res = await client.get("/v1/analytics", headers=headers)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["human_preferences_count"] == 2
+        assert body["trajectories_count"] == 1
+        assert body["retention_curves_count"] == 1
+        assert len(body["snapshots"]) == 1
+        assert len(body["template_scores"]) == 1
+        rl = body["rl_progress"]
+        assert rl["ratings_collected"] == 2
+        assert rl["gepa_target"] == 25
+        assert rl["orpo_target"] == 100
+        assert rl["layer1_active"] is True
+        assert rl["layer2_ready"] is False
+        assert rl["layer3_ready"] is False
+        assert rl["recent_feedback_tags"] == {"banger_keep": 2, "strong_hook": 1}
+
+
+async def test_models_inventory_and_security_endpoints_merge_catalog_and_ollama_probe(
+    tmp_path: Path,
+) -> None:
+    fake_ollama = _FakeOllamaTransport(
+        tags_response={
+            "models": [
+                {"name": "qwen3.5:4b"},
+                {"name": "bge-m3:latest"},
+            ]
+        }
+    )
+    app, state = _make_empty_db_app(
+        tmp_path,
+        ollama_base_url="http://techradar-ollama-guard-1:11435",
+        ollama_client=fake_ollama,
+        blackout_active=False,
+    )
+    (state.status_dir / "models_inventory.json").write_text(
+        json.dumps(
+            {
+                "updated_at": datetime.now(UTC).isoformat(),
+                "models_dir": "/opt/models",
+                "models": [
+                    {
+                        "id": "kokoro-82m-v1.0-onnx",
+                        "installed": True,
+                        "files": [
+                            {"rel_path": "kokoro-82m-v1.0-onnx/kokoro-v1.0.onnx", "present": True},
+                            {"rel_path": "kokoro-82m-v1.0-onnx/voices-v1.0.bin", "present": True},
+                        ],
+                    },
+                    {
+                        "id": "faster-whisper-small-en",
+                        "installed": False,
+                        "files": [
+                            {"rel_path": "faster-whisper-small-en/model.bin", "present": False},
+                        ],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    transport = httpx.ASGITransport(app=app)
+    headers = {"X-Service-Token": WEB_TOKEN}
+    async with httpx.AsyncClient(transport=transport, base_url="http://vi-api") as client:
+        res = await client.get("/v1/models", headers=headers)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["ollama_connected"] is True
+        assert body["ollama_url_configured"] is True
+        by_id = {m["id"]: m for m in body["models"]}
+        assert by_id["qwen3.5:4b"]["installed"] is True
+        assert by_id["qwen3.5:4b"]["status"] == "available_in_ollama"
+        assert by_id["bge-m3:latest"]["status"] == "available_in_ollama"
+        assert by_id["gemma4:e2b-it-qat"]["installed"] is False
+        assert by_id["gemma4:e2b-it-qat"]["status"] == "not_installed"
+        assert by_id["kokoro-82m-v1.0-onnx"]["installed"] is True
+        assert by_id["kokoro-82m-v1.0-onnx"]["status"] == "installed"
+        assert by_id["faster-whisper-small-en"]["installed"] is False
+        assert by_id["faster-whisper-small-en"]["status"] == "not_installed"
+
+        sec_res = await client.get("/api/v1/security", headers=headers)
+        assert sec_res.status_code == 200
+        sec = sec_res.json()
+        assert sec["nvme_free_gb"] == 107.0
+        assert sec["gpu_blackout_active"] is False
+        assert sec["ollama_connected"] is True
+        assert sec["allow_cloud_ai_domains_count"] == 0
+
+    # Fail-soft when Ollama times out
+    offline_ollama = _FakeOllamaTransport(fail_tags=TimeoutError("ollama offline"))
+    app_offline, _ = _make_empty_db_app(
+        tmp_path / "offline",
+        ollama_base_url="http://127.0.0.1:11435",
+        ollama_client=offline_ollama,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_offline), base_url="http://vi-api"
+    ) as client:
+        res_off = await client.get("/api/v1/models", headers=headers)
+        assert res_off.status_code == 200
+        assert res_off.json()["ollama_connected"] is False
+        assert res_off.json()["ollama_url_configured"] is True
+
+
+async def test_dynamic_ollama_hook_generation_and_fallback_paths(tmp_path: Path) -> None:
+    valid_hooks_json = json.dumps(
+        {
+            "hooks": [
+                {
+                    "archetype": "contrarian_stat",
+                    "hook_text": (
+                        "92% of local AI stacks leak VRAM before beat two — fix it cleanly."
+                    ),
+                    "judge_score": 9.4,
+                    "rationale": "Sharp quantitative contrast in 1.4 seconds.",
+                },
+                {
+                    "archetype": "mystery_reveal",
+                    "hook_text": "One hidden socket rule keeps this 6 GB GPU running at 60fps.",
+                    "judge_score": 8.9,
+                    "rationale": "Opens an immediate technical mystery.",
+                },
+                {
+                    "archetype": "before_after_benchmark",
+                    "hook_text": "From 14 FPS stutters to locked 60fps — watch the exact handoff.",
+                    "judge_score": 8.8,
+                    "rationale": "Concrete before/after visual payoff.",
+                },
+                {
+                    "archetype": "direct_challenge",
+                    "hook_text": (
+                        "Stop running heavy cloud renderers when one laptop GPU beats them."
+                    ),
+                    "judge_score": 8.5,
+                    "rationale": "Direct challenge to default creator habits.",
+                },
+                {
+                    "archetype": "visual_paradox",
+                    "hook_text": (
+                        "How does an offline browser container beat a $200/month video API?"
+                    ),
+                    "judge_score": 9.0,
+                    "rationale": "High-contrast paradox encourages saves.",
+                },
+            ]
+        }
+    )
+
+    fake_ok = _FakeOllamaTransport(
+        chat_response={"message": {"role": "assistant", "content": valid_hooks_json}}
+    )
+    app_ok, state_ok = _make_empty_db_app(
+        tmp_path / "ok",
+        ollama_base_url="http://techradar-ollama-guard-1:11435",
+        ollama_client=fake_ok,
+        blackout_active=False,
+    )
+    headers = {
+        "X-Service-Token": WEB_TOKEN,
+        "X-Verified-Owner": "siddu@tailnet.ts.net",
+    }
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_ok), base_url="http://vi-api"
+    ) as client:
+        res = await client.post(
+            "/v1/jobs/preview-hooks",
+            headers=headers,
+            json={
+                "channel_profile_id": "tech_ai_explainers",
+                "source_kind": "custom_prompt",
+                "concept_title": "Sequential RTX 3060 VRAM Handoff",
+                "notes": "Highlight keep_alive: 0 and <500 MiB NVML check.",
+                "target_format": "short_9x16",
+            },
+        )
+        assert res.status_code == 201
+        body = res.json()
+        assert body["hook_source"] == "ollama:qwen3.5:4b"
+        assert len(body["hook_candidates"]) == 5
+        assert body["hook_candidates"][0]["hook_text"].startswith("92% of local AI stacks")
+        assert len(fake_ok.chat_calls) == 1
+        sent = fake_ok.chat_calls[0]["payload"]
+        assert sent["model"] == "qwen3.5:4b"
+        assert sent["stream"] is False
+        assert sent["format"] == "json"
+        assert sent["think"] is False
+        assert sent["keep_alive"] == 0
+
+    assert state_ok.session_factory is not None
+    with state_ok.session_factory() as session:
+        job_row = session.scalar(
+            select(GenerationJob).where(GenerationJob.job_id == body["job_id"])
+        )
+        assert job_row is not None
+        assert len(job_row.hook_candidates_json) == 5
+
+    # Timeout / malformed Ollama output falls back cleanly
+    fake_timeout = _FakeOllamaTransport(fail_chat=TimeoutError("timed out"))
+    app_fallback, _ = _make_empty_db_app(
+        tmp_path / "timeout",
+        ollama_base_url="http://127.0.0.1:11435",
+        ollama_client=fake_timeout,
+        blackout_active=False,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_fallback), base_url="http://vi-api"
+    ) as client:
+        res_fb = await client.post(
+            "/v1/jobs/preview-hooks",
+            headers=headers,
+            json={
+                "channel_profile_id": "tech_ai_explainers",
+                "source_kind": "cluster",
+                "concept_title": "Timeout Resilience Test",
+            },
+        )
+        assert res_fb.status_code == 201
+        assert res_fb.json()["hook_source"] == "deterministic_fallback"
+        assert len(res_fb.json()["hook_candidates"]) == 5
+
+    # VSEC-40 GPU blackout skips Ollama entirely and falls back immediately
+    fake_blackout = _FakeOllamaTransport(
+        chat_response={"message": {"role": "assistant", "content": valid_hooks_json}}
+    )
+    app_blackout, _ = _make_empty_db_app(
+        tmp_path / "blackout",
+        ollama_base_url="http://127.0.0.1:11435",
+        ollama_client=fake_blackout,
+        blackout_active=True,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_blackout), base_url="http://vi-api"
+    ) as client:
+        res_bo = await client.post(
+            "/v1/jobs/preview-hooks",
+            headers=headers,
+            json={
+                "channel_profile_id": "tech_ai_explainers",
+                "source_kind": "cluster",
+                "concept_title": "Blackout Guardrail Test",
+            },
+        )
+        assert res_bo.status_code == 201
+        assert res_bo.json()["hook_source"] == "deterministic_fallback"
+        assert len(fake_blackout.chat_calls) == 0

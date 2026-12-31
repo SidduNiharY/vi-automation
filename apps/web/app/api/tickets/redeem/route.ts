@@ -103,6 +103,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         receipt_id?: string;
         ticket_id?: string;
         episode_id?: string;
+        new_stage?: string;
         status?: string;
         consumed_at?: string;
         receiptId?: string;
@@ -113,6 +114,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       };
       const mappedStage =
         data.newStage ??
+        data.new_stage ??
         (data.status === "rejected"
           ? "rejected"
           : parsed.data.action === "approve_scheduled"

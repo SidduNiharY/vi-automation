@@ -1,0 +1,21 @@
+# vi-model-pull (10.250.20.16) — Ephemeral model provisioning allowlist (U25, VSEC-05, VSEC-19, VSEC-39).
+# Strictly bound to src_model_pull ONLY; zero runtime containers may reach these hosts.
+# Covers HuggingFace Hub + XetHub CAS redirects, GitHub release blobs, and Ollama Registry / R2.
+
+# HuggingFace Hub & LFS / XetHub CAS
+huggingface.co
+hf.co
+cdn-lfs.huggingface.co
+cdn-lfs-us-1.huggingface.co
+cdn-lfs-eu-1.huggingface.co
+.xethub.hf.co
+
+# GitHub Releases (e.g., official Kokoro ONNX v1.0 release assets)
+github.com
+objects.githubusercontent.com
+release-assets.githubusercontent.com
+
+# Ollama Registry & Cloudflare R2 blob redirects
+registry.ollama.ai
+ollama.com
+.r2.cloudflarestorage.com

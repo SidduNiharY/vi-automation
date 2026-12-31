@@ -1,0 +1,116 @@
+# Curated RTX 3060 (6 GB VRAM) commercial-safe model catalog (U25, VSEC-19, VSEC-39).
+# Consumed by scripts/pull_models.py (ephemeral vi-model-pull profile) and vi-api GET /v1/models.
+version: 1
+
+models:
+  - id: qwen3.5:4b
+    display_name: "Qwen 3.5 (4B)"
+    role: "Story Director, Hooks & Script"
+    backend: ollama
+    license: Apache-2.0
+    size_gb: 3.3
+    vram_fit: "100% VRAM (6 GB)"
+    required: true
+    files: []
+
+  - id: gemma4:e2b-it-qat
+    display_name: "Gemma 4 (E2B QAT)"
+    role: "Multimodal Visual QA Judge"
+    backend: ollama
+    license: Apache-2.0
+    size_gb: 4.3
+    vram_fit: "100% VRAM (6 GB)"
+    required: true
+    files: []
+
+  - id: bge-m3:latest
+    display_name: "BGE-M3 Embeddings"
+    role: "Asset Cache & Topic Similarity"
+    backend: ollama
+    license: MIT
+    size_gb: 1.2
+    vram_fit: "100% VRAM (6 GB)"
+    required: true
+    files: []
+
+  - id: gemma4:e4b-it-qat
+    display_name: "Gemma 4 (E4B QAT)"
+    role: "Optional Upgraded Director"
+    backend: ollama
+    license: Apache-2.0
+    size_gb: 6.1
+    vram_fit: "Split (~90% VRAM)"
+    required: false
+    files: []
+
+  - id: kokoro-82m-v1.0-onnx
+    display_name: "Kokoro-82M v1.0 (ONNX)"
+    role: "Multi-Speaker Studio Voice"
+    backend: onnx
+    license: Apache-2.0
+    size_gb: 0.35
+    vram_fit: "CPU / <0.5 GB VRAM"
+    required: true
+    files:
+      - url: "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx"
+        rel_path: "kokoro-82m-v1.0-onnx/kokoro-v1.0.onnx"
+        sha256: null
+        format: onnx
+      - url: "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin"
+        rel_path: "kokoro-82m-v1.0-onnx/voices-v1.0.bin"
+        sha256: null
+        format: npz-bin
+
+  - id: faster-whisper-small-en
+    display_name: "Faster-Whisper Small (EN)"
+    role: "Word-Level Audio Alignment"
+    backend: ctranslate2
+    license: MIT
+    size_gb: 0.49
+    vram_fit: "CPU / <1 GB VRAM"
+    required: true
+    files:
+      - url: "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/config.json"
+        rel_path: "faster-whisper-small-en/config.json"
+        sha256: null
+        format: json
+      - url: "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/tokenizer.json"
+        rel_path: "faster-whisper-small-en/tokenizer.json"
+        sha256: null
+        format: json
+      - url: "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/vocabulary.txt"
+        rel_path: "faster-whisper-small-en/vocabulary.txt"
+        sha256: null
+        format: txt
+      - url: "https://huggingface.co/Systran/faster-whisper-small.en/resolve/main/model.bin"
+        rel_path: "faster-whisper-small-en/model.bin"
+        sha256: null
+        format: ct2-bin
+
+  - id: depth-anything-v2-small-onnx
+    display_name: "Depth Anything V2 Small"
+    role: "2.5D Parallax Depth Maps"
+    backend: onnx
+    license: Apache-2.0
+    size_gb: 0.10
+    vram_fit: "CPU / <0.5 GB VRAM"
+    required: false
+    files:
+      - url: "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx"
+        rel_path: "depth-anything-v2-small-onnx/model.onnx"
+        sha256: null
+        format: onnx
+
+  - id: z-image-turbo-q4-k-m
+    display_name: "Z-Image-Turbo (Q4_K_M GGUF)"
+    role: "Optional Local Hero Art"
+    backend: gguf
+    license: Apache-2.0
+    size_gb: 4.2
+    vram_fit: "Q4_K_M + offload (6 GB)"
+    required: false
+    files:
+      - url: "https://huggingface.co/unsloth/Z-Image-Turbo-GGUF/resolve/main/z-image-turbo-Q4_K_M.gguf"
+        rel_path: "z-image-turbo-q4-k-m/z-image-turbo-Q4_K_M.gguf"
+        sha256: null
+        format: gguf

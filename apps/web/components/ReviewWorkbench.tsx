@@ -1,18 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   AlertTriangle,
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Eye,
   EyeOff,
-  FileCheck2,
-  Fingerprint,
+  Film,
   Image as ImageIcon,
   Monitor,
+  PlusCircle,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -20,14 +22,20 @@ import {
   ThumbsUp,
   XCircle,
 } from "lucide-react";
+import type { LiveEpisode } from "@/lib/bff/server-client";
 import type {
   PipelineStage,
   ReviewCandidate,
   TicketAction,
 } from "@/lib/bff/studio-data";
 
+export type ReviewWorkbenchCandidate = ReviewCandidate & {
+  mediaAvailability?: LiveEpisode["mediaAvailability"];
+};
+
 interface ReviewWorkbenchProps {
-  initialCandidates: ReviewCandidate[];
+  initialCandidates: ReviewWorkbenchCandidate[];
+  initialSelectedEpisodeId?: string;
 }
 
 interface ArmedTicketState {
@@ -46,65 +54,81 @@ interface RedeemedReceiptState {
   consumedAtIso: string;
 }
 
-const ACTION_LABELS: Record<TicketAction, string> = {
-  approve_draft: "Approve Draft (Private / Outbox)",
-  approve_scheduled: "Approve Scheduled (Jittered Window)",
-  reject: "Reject & Quarantine Export",
-};
-
-const STAGE_LABELS: Record<PipelineStage, string> = {
-  intake_verified: "Intake Verified",
-  story_compiled: "Story Compiled",
-  audio_aligned: "Audio Synced",
-  rendered: "Rendered",
-  qa_passed: "QA Passed",
-  awaiting_ticket: "Ready",
-  approved_draft: "Approved Draft",
+const STAGE_BADGES: Record<PipelineStage, string> = {
+  intake_verified: "Preparing",
+  story_compiled: "Script Ready",
+  audio_aligned: "Voice Ready",
+  rendered: "Ready to Review",
+  qa_passed: "Ready to Review",
+  awaiting_ticket: "Ready to Review",
+  approved_draft: "Saved as Draft",
   approved_scheduled: "Scheduled",
   rejected: "Rejected",
 };
 
-const FEEDBACK_REASON_TAGS = [
-  "weak_hook",
-  "slow_pacing",
-  "caption_overlap",
-  "visual_mismatch",
-  "robotic_voice",
-  "audio_mix",
-  "banger_keep",
-] as const;
+const ACTION_CONFIRM_COPY: Record<
+  TicketAction,
+  { heading: string; detail: string; button: string }
+> = {
+  approve_draft: {
+    heading: "Save this video as a private YouTube Draft?",
+    detail:
+      "It will stay private in your YouTube Studio drafts so you can make final tweaks before going public.",
+    button: "Yes, Confirm Upload",
+  },
+  approve_scheduled: {
+    heading: "Schedule this video for automatic posting?",
+    detail:
+      "It will be queued for your channel's next safe posting time window.",
+    button: "Yes, Confirm Upload",
+  },
+  reject: {
+    heading: "Reject and discard this video?",
+    detail:
+      "This render will be discarded and permanently blocked from uploading.",
+    button: "Yes, Reject Video",
+  },
+};
 
-function formatGrammar(raw: string): string {
-  return raw
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
+const PLAIN_FEEDBACK_CHIPS: { tag: string; label: string }[] = [
+  { tag: "banger_keep", label: "Great video!" },
+  { tag: "weak_hook", label: "Weak opening" },
+  { tag: "slow_pacing", label: "Too slow" },
+  { tag: "caption_overlap", label: "Captions overlap" },
+  { tag: "robotic_voice", label: "Fix voice" },
+  { tag: "visual_mismatch", label: "Visuals off" },
+];
 
-export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
+export function ReviewWorkbench({
+  initialCandidates,
+  initialSelectedEpisodeId,
+}: ReviewWorkbenchProps) {
   const [candidates, setCandidates] =
-    useState<ReviewCandidate[]>(initialCandidates);
+    useState<ReviewWorkbenchCandidate[]>(initialCandidates);
+  const initialMatch = initialSelectedEpisodeId
+    ? initialCandidates.find((ep) => ep.episodeId === initialSelectedEpisodeId)
+    : undefined;
   const [selectedId, setSelectedId] = useState<string>(
-    initialCandidates[0]?.episodeId ?? "",
+    initialMatch?.episodeId ?? initialCandidates[0]?.episodeId ?? "",
   );
-  const [aspectMode, setAspectMode] = useState<"16:9" | "9:16">("9:16");
-  const [showSafeZone, setShowSafeZone] = useState<boolean>(true);
-  const [showContactSheet, setShowContactSheet] = useState<boolean>(false);
+  const [aspectMode, setAspectMode] = useState<"9:16" | "16:9">("9:16");
+  const [showSafeZone, setShowSafeZone] = useState<boolean>(false);
   const [copiedSha, setCopiedSha] = useState<boolean>(false);
   const [armedTicket, setArmedTicket] = useState<ArmedTicketState | null>(null);
   const [receipt, setReceipt] = useState<RedeemedReceiptState | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState<boolean>(false);
 
-  // RL Signal & Pairwise A/B Feedback state (U20 / U22 / U24)
-  const [feedbackMode, setFeedbackMode] = useState<"single_rating" | "pairwise_ab">(
-    "single_rating",
-  );
+  // Help AI Improve (RL Feedback) state
+  const [feedbackMode, setFeedbackMode] = useState<
+    "single_rating" | "pairwise_ab"
+  >("single_rating");
   const [rating1To5, setRating1To5] = useState<number>(5);
   const [thumbs, setThumbs] = useState<"up" | "down" | null>(null);
   const [selectedReasons, setSelectedReasons] = useState<string[]>([]);
-  const [pairwiseWinner, setPairwiseWinner] = useState<"variant_a" | "variant_b">(
-    "variant_a",
-  );
+  const [pairwiseWinner, setPairwiseWinner] = useState<
+    "variant_a" | "variant_b"
+  >("variant_a");
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
   const active =
@@ -112,13 +136,63 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
 
   if (!active) {
     return (
-      <section className="studio-card p-8 text-center">
-        <p className="text-sm text-zinc-400">
-          No rendered episodes awaiting review in the outbox.
-        </p>
+      <section
+        data-testid="review-empty-state"
+        className="studio-card p-8 sm:p-12 text-center space-y-5"
+      >
+        <div className="mx-auto h-14 w-14 rounded-2xl bg-studio-accent/15 border border-studio-accent/30 flex items-center justify-center text-studio-accent-text">
+          <Film className="h-7 w-7" aria-hidden="true" />
+        </div>
+        <div className="space-y-1.5 max-w-md mx-auto">
+          <h2 className="text-lg font-semibold text-studio-ink">
+            No finished videos yet
+          </h2>
+          <p className="text-sm text-studio-muted leading-relaxed">
+            Once you create a video, it will appear right here so you can watch
+            it, rate it, and approve it for YouTube or Instagram.
+          </p>
+        </div>
+        <div>
+          <Link
+            href="/create"
+            data-testid="review-empty-create-btn"
+            className="studio-btn-primary px-5 py-3"
+          >
+            <PlusCircle className="h-4 w-4" aria-hidden="true" />
+            <span>Create Your First Video</span>
+          </Link>
+        </div>
       </section>
     );
   }
+
+  const availability = active.mediaAvailability ?? {
+    short_9x16_proxy: false,
+    long_16x9_proxy: false,
+    short_9x16_master: false,
+    review_beats: false,
+    review_phone: false,
+  };
+
+  const hasSelectedVideo =
+    aspectMode === "9:16"
+      ? availability.short_9x16_proxy
+      : availability.long_16x9_proxy;
+
+  const mediaBase = `/api/media/${encodeURIComponent(active.episodeId)}`;
+  const videoSrc =
+    aspectMode === "16:9"
+      ? `${mediaBase}/long_16x9_proxy`
+      : `${mediaBase}/short_9x16_proxy`;
+  const posterSrc =
+    aspectMode === "16:9"
+      ? availability.review_beats
+        ? `${mediaBase}/review_beats`
+        : undefined
+      : availability.review_phone
+        ? `${mediaBase}/review_phone`
+        : undefined;
+  const beatsContactSheetSrc = `${mediaBase}/review_beats`;
 
   async function handleCopySha() {
     if (!active || typeof navigator === "undefined" || !navigator.clipboard) {
@@ -158,7 +232,8 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
       };
       if (!res.ok || !payload.ticketId || !payload.expiresAtIso) {
         setStatusMessage(
-          payload.detail ?? `Ticket mint failed with HTTP ${res.status}`,
+          payload.detail ??
+            `Could not prepare confirmation (HTTP ${res.status}).`,
         );
         return;
       }
@@ -170,7 +245,7 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
         expiresAtIso: payload.expiresAtIso,
       });
     } catch {
-      setStatusMessage("Network error communicating with vi-web BFF.");
+      setStatusMessage("Could not reach the studio server. Please try again.");
     } finally {
       setIsBusy(false);
     }
@@ -201,7 +276,8 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
       };
       if (!res.ok || !payload.receiptId || !payload.newStage) {
         setStatusMessage(
-          payload.detail ?? `Ticket redemption rejected (HTTP ${res.status})`,
+          payload.detail ??
+            `Approval could not be completed (HTTP ${res.status}).`,
         );
         return;
       }
@@ -223,7 +299,7 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
       });
       setArmedTicket(null);
     } catch {
-      setStatusMessage("Network error redeeming confirmation ticket.");
+      setStatusMessage("Could not complete approval. Please try again.");
     } finally {
       setIsBusy(false);
     }
@@ -235,7 +311,7 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
     );
   }
 
-  async function handleSubmitRlFeedback() {
+  async function handleSubmitFeedback() {
     if (!active) return;
     setIsBusy(true);
     setFeedbackNotice(null);
@@ -266,122 +342,113 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
       const data = (await res.json()) as { pref_id?: string; detail?: string };
       if (!res.ok) {
         setFeedbackNotice(
-          data.detail ?? `Could not save RL feedback (HTTP ${res.status}).`,
+          data.detail ?? `Could not save your rating (HTTP ${res.status}).`,
         );
         return;
       }
       setFeedbackNotice(
-        `Saved RL preference ${data.pref_id ?? "ok"} into vi.human_preferences.`,
+        "Thanks! Your rating has been saved and will help improve your next videos.",
       );
     } catch {
-      setFeedbackNotice("Network error saving RL preference feedback.");
+      setFeedbackNotice("Could not save your rating right now. Please try again.");
     } finally {
       setIsBusy(false);
     }
   }
 
   const passedQaCount = active.qaLayers.filter((l) => l.passed).length;
-  const mediaBase = `/api/media/${encodeURIComponent(active.episodeId)}`;
-  const videoSrc =
-    aspectMode === "16:9"
-      ? `${mediaBase}/long_16x9_proxy`
-      : `${mediaBase}/short_9x16_proxy`;
-  const beatsContactSheetSrc = `${mediaBase}/review_beats`;
-  const phoneContactSheetSrc = `${mediaBase}/review_phone`;
 
   return (
-    <div className="space-y-8">
-      {/* Compact Episode Switcher */}
-      <section aria-labelledby="inbox-heading" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2
-            id="inbox-heading"
-            className="text-sm font-medium text-zinc-300"
-          >
-            Outbox Queue ({candidates.length})
-          </h2>
-          <span className="text-xs text-zinc-400">
-            Select an episode to preview and sign off
-          </span>
-        </div>
+    <div className="space-y-6">
+      {/* Video Selector Strip (when multiple episodes exist) */}
+      {candidates.length > 1 && (
+        <section aria-labelledby="video-list-heading" className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2
+              id="video-list-heading"
+              className="text-xs font-semibold text-studio-muted"
+            >
+              Choose a Video ({candidates.length})
+            </h2>
+          </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {candidates.map((ep) => {
-            const isSelected = ep.episodeId === active.episodeId;
-            return (
-              <button
-                key={ep.episodeId}
-                type="button"
-                onClick={() => {
-                  setSelectedId(ep.episodeId);
-                  setArmedTicket(null);
-                  setReceipt(null);
-                  setStatusMessage(null);
-                }}
-                className={
-                  isSelected
-                    ? "text-left rounded-2xl border border-amber-400/50 bg-studio-panel p-4 shadow-panel ring-1 ring-amber-400/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                    : "text-left rounded-2xl border border-white/[0.07] bg-studio-panel/60 p-4 hover:bg-studio-panel hover:border-white/[0.14] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                }
-              >
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-medium text-amber-400 truncate">
-                    {ep.profileLabel}
-                  </span>
-                  <span className="shrink-0 rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-zinc-200">
-                    {STAGE_LABELS[ep.stage]}
-                  </span>
-                </div>
-                <p className="text-sm font-medium text-zinc-100 line-clamp-2 leading-snug">
-                  {ep.title}
-                </p>
-                <div className="mt-3 flex items-center justify-between text-[11px] text-zinc-400 tabular-nums">
-                  <span>
-                    16:9 ({ep.formats.longForm16x9.durationSec}s) · 9:16 (
-                    {ep.formats.short9x16.durationSec}s)
-                  </span>
-                  <span className="font-mono">{ep.artifactSha256.slice(0, 8)}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {candidates.map((ep) => {
+              const isSelected = ep.episodeId === active.episodeId;
+              return (
+                <button
+                  key={ep.episodeId}
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(ep.episodeId);
+                    setArmedTicket(null);
+                    setReceipt(null);
+                    setStatusMessage(null);
+                    setFeedbackNotice(null);
+                  }}
+                  className={
+                    isSelected
+                      ? "text-left rounded-2xl border-2 border-studio-accent bg-studio-accent/10 p-4 space-y-1.5 transition-all"
+                      : "text-left rounded-2xl border border-studio-border bg-studio-panel p-4 hover:bg-studio-hover space-y-1.5 transition-all"
+                  }
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-studio-accent-text truncate">
+                      {ep.profileLabel}
+                    </span>
+                    <span className="studio-pill text-[11px] shrink-0">
+                      {STAGE_BADGES[ep.stage]}
+                    </span>
+                  </div>
+                  <p className="text-sm font-semibold text-studio-ink line-clamp-2 leading-snug">
+                    {ep.title}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
-      {/* Main Split: Studio Preview Stage (7 cols) + Approval & Trust Panel (5 cols) */}
+      {/* Main Split View: Left Video Player (7 cols) + Right 2 Simple Cards (5 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Preview Stage */}
+        {/* LEFT: Video Player */}
         <section
           aria-labelledby="player-heading"
           className="lg:col-span-7 studio-card overflow-hidden"
         >
-          <div className="px-5 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2
-                id="player-heading"
-                className="text-sm font-semibold text-zinc-100"
-              >
-                Master Preview
-              </h2>
-              <p className="text-xs text-zinc-400">
-                Native multi-format composition · 60fps CFR
+          <div className="px-5 py-4 border-b border-studio-border flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  id="player-heading"
+                  className="text-sm font-semibold text-studio-ink truncate"
+                >
+                  {active.title}
+                </h2>
+                <span className="studio-pill-safe text-[11px]">
+                  {STAGE_BADGES[active.stage]}
+                </span>
+              </div>
+              <p className="text-xs text-studio-muted mt-0.5">
+                {active.profileLabel} · Smooth 60fps preview
               </p>
             </div>
 
-            {/* Segmented Aspect Ratio Switch */}
-            <div className="inline-flex items-center rounded-xl bg-studio-bg p-1 border border-white/[0.08]">
+            {/* Short (9:16) / Full (16:9) Switch */}
+            <div className="inline-flex items-center rounded-xl bg-studio-elevated p-1 border border-studio-border">
               <button
                 type="button"
                 onClick={() => setAspectMode("9:16")}
                 aria-pressed={aspectMode === "9:16"}
                 className={
                   aspectMode === "9:16"
-                    ? "inline-flex items-center gap-1.5 rounded-lg bg-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-50 transition-colors"
-                    : "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
+                    ? "inline-flex items-center gap-1.5 rounded-lg bg-studio-panel border border-studio-border px-3 py-1.5 text-xs font-semibold text-studio-ink shadow-sm"
+                    : "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-studio-muted hover:text-studio-ink"
                 }
               >
                 <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>9:16 Short</span>
+                <span>Short (9:16)</span>
               </button>
               <button
                 type="button"
@@ -389,223 +456,407 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
                 aria-pressed={aspectMode === "16:9"}
                 className={
                   aspectMode === "16:9"
-                    ? "inline-flex items-center gap-1.5 rounded-lg bg-white/[0.1] px-3 py-1.5 text-xs font-medium text-zinc-50 transition-colors"
-                    : "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
+                    ? "inline-flex items-center gap-1.5 rounded-lg bg-studio-panel border border-studio-border px-3 py-1.5 text-xs font-semibold text-studio-ink shadow-sm"
+                    : "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-studio-muted hover:text-studio-ink"
                 }
               >
                 <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>16:9 Long</span>
+                <span>Full (16:9)</span>
               </button>
             </div>
           </div>
 
-          {/* Real HTML5 Video Cinema Canvas (RFC 9110 206 Partial Content via /api/media/...) */}
-          <div className="p-6 bg-studio-bg/70 flex flex-col items-center justify-center min-h-[430px] gap-4">
-            {aspectMode === "16:9" ? (
-              <div
-                data-testid="studio-player-16x9"
-                className="w-full aspect-video rounded-xl border border-white/[0.1] bg-gradient-to-br from-zinc-900 via-zinc-950 to-black relative overflow-hidden flex flex-col justify-between"
-              >
-                <video
-                  data-testid="html5-video-player"
-                  aria-label="16:9 Long-Form episode preview player"
-                  controls
-                  playsInline
-                  preload="metadata"
-                  poster={beatsContactSheetSrc}
-                  src={videoSrc}
-                  className="w-full h-full object-contain bg-black"
+          {/* Video Stage */}
+          <div className="p-5 sm:p-6 bg-studio-elevated/60 flex flex-col items-center justify-center min-h-[380px] gap-4">
+            {hasSelectedVideo ? (
+              aspectMode === "16:9" ? (
+                <div
+                  data-testid="studio-player-16x9"
+                  className="w-full aspect-video rounded-xl border border-studio-border bg-black relative overflow-hidden"
                 >
-                  <track kind="captions" label="English" srcLang="en" default />
-                </video>
-                <div className="pointer-events-none absolute top-3 left-3 right-3 flex items-center justify-between text-[11px] font-mono text-zinc-200">
-                  <span className="rounded-md bg-black/70 px-2 py-0.5 border border-white/[0.1]">
-                    1920×1080 · 60fps · {active.formats.longForm16x9.lufs.toFixed(1)} LUFS
-                  </span>
-                  <span className="rounded-md bg-black/70 px-2 py-0.5 border border-white/[0.1]">
-                    {active.formats.longForm16x9.truePeakDbtp.toFixed(1)} dBTP
-                  </span>
+                  <video
+                    data-testid="html5-video-player"
+                    aria-label="Full widescreen video preview"
+                    controls
+                    playsInline
+                    preload="metadata"
+                    poster={posterSrc}
+                    src={videoSrc}
+                    className="w-full h-full object-contain bg-black"
+                  >
+                    <track kind="captions" label="English" srcLang="en" default />
+                  </video>
                 </div>
-              </div>
+              ) : (
+                <div
+                  data-testid="studio-player-9x16"
+                  className="w-64 sm:w-[276px] aspect-[9/16] rounded-[28px] border-2 border-studio-border bg-black relative overflow-hidden shadow-xl"
+                >
+                  <video
+                    data-testid="html5-video-player"
+                    aria-label="Short vertical video preview"
+                    controls
+                    playsInline
+                    preload="metadata"
+                    poster={posterSrc}
+                    src={videoSrc}
+                    className="w-full h-full object-cover bg-black"
+                  >
+                    <track kind="captions" label="English" srcLang="en" default />
+                  </video>
+
+                  {showSafeZone && (
+                    <div
+                      data-testid="vertical-safe-zone-guide"
+                      className="pointer-events-none absolute inset-x-3 top-14 bottom-24 rounded-xl border border-dashed border-emerald-400/80 bg-emerald-500/10 p-2.5 flex flex-col justify-between"
+                    >
+                      <span className="inline-block w-fit rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                        Phone Safe Zone
+                      </span>
+                      <span className="inline-block w-fit rounded bg-black/75 px-1.5 py-0.5 text-[10px] text-white">
+                        Captions clear of Like &amp; Share buttons
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )
             ) : (
               <div
-                data-testid="studio-player-9x16"
-                className="w-64 sm:w-[272px] aspect-[9/16] rounded-[28px] border-2 border-white/[0.14] bg-black relative overflow-hidden flex flex-col justify-between shadow-2xl"
+                data-testid="video-preview-unavailable"
+                className="w-full rounded-2xl border border-dashed border-studio-border bg-studio-panel p-8 text-center space-y-3"
               >
-                <video
-                  data-testid="html5-video-player"
-                  aria-label="9:16 Short and Reel preview player"
-                  controls
-                  playsInline
-                  preload="metadata"
-                  poster={phoneContactSheetSrc}
-                  src={videoSrc}
-                  className="w-full h-full object-cover bg-black"
-                >
-                  <track kind="captions" label="English" srcLang="en" default />
-                </video>
-
-                {showSafeZone && (
-                  <div
-                    data-testid="vertical-safe-zone-guide"
-                    className="pointer-events-none absolute inset-x-3 top-14 bottom-24 rounded-xl border border-dashed border-emerald-400/60 bg-emerald-500/[0.06] p-2.5 flex flex-col justify-between"
-                  >
-                    <span className="inline-block w-fit rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                      SAFE ZONE · y ≤ 1248px
-                    </span>
-                    <span className="inline-block w-fit rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
-                      Caption Y: {active.formats.short9x16.captionMaxY}px (Clear)
-                    </span>
-                  </div>
-                )}
+                <div className="mx-auto h-11 w-11 rounded-xl bg-studio-elevated flex items-center justify-center text-studio-muted">
+                  <Film className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="space-y-1 max-w-sm mx-auto">
+                  <p className="text-sm font-semibold text-studio-ink">
+                    {aspectMode === "9:16"
+                      ? "Short (9:16) preview unavailable"
+                      : "Full (16:9) preview unavailable"}
+                  </p>
+                  <p className="text-xs text-studio-muted">
+                    This format is still rendering or was not generated for this
+                    episode. Try switching formats or check back in a moment.
+                  </p>
+                </div>
               </div>
             )}
 
-            <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
-              <div className="flex flex-wrap gap-1.5">
-                {active.visualGrammars.map((vg) => (
-                  <span
-                    key={vg}
-                    className="rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] text-zinc-300"
-                  >
-                    {formatGrammar(vg)}
-                  </span>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowContactSheet((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-studio-elevated px-2.5 py-1 text-xs text-zinc-200 hover:bg-studio-hover"
-              >
-                <ImageIcon className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+            {/* Player Helper Bar */}
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-studio-safe-text font-medium">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
-                  {showContactSheet ? "Hide QA Contact Sheet" : "Expand QA Contact Sheet"}
+                  {passedQaCount}/{active.qaLayers.length} quality checks passed
                 </span>
-              </button>
+              </span>
+
+              {aspectMode === "9:16" && hasSelectedVideo && (
+                <button
+                  type="button"
+                  data-testid="btn-toggle-safe-zone"
+                  onClick={() => setShowSafeZone((prev) => !prev)}
+                  className="studio-btn-secondary py-1.5 px-3 text-xs"
+                >
+                  {showSafeZone ? (
+                    <>
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Hide Phone Safe-Zone</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Show Phone Safe-Zone</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
-            {showContactSheet && (
-              <div
-                data-testid="qa-contact-sheet-panel"
-                className="w-full studio-subcard p-3 space-y-2"
+            {/* Collapsible Scene Thumbnails */}
+            {availability.review_beats && (
+              <details
+                data-testid="scene-thumbnails-drawer"
+                className="w-full studio-subcard p-3.5 group"
               >
-                <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
-                  <span>review-beats.jpg (Authenticated Tailscale Proxy)</span>
-                  <span>{active.episodeId}</span>
+                <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-studio-ink">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ImageIcon
+                      className="h-3.5 w-3.5 text-studio-accent-text"
+                      aria-hidden="true"
+                    />
+                    <span>Scene Thumbnails</span>
+                  </span>
+                  <ChevronDown
+                    className="h-4 w-4 text-studio-muted transition-transform group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <div className="mt-3">
+                  <img
+                    src={beatsContactSheetSrc}
+                    alt={`Scene thumbnails for ${active.title}`}
+                    className="w-full rounded-xl border border-studio-border bg-black"
+                  />
                 </div>
-                <img
-                  src={beatsContactSheetSrc}
-                  alt={`QA beat contact sheet for ${active.title}`}
-                  className="w-full rounded-lg border border-white/[0.08] bg-black"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Stage Footer Bar */}
-          <div className="px-5 py-3.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{active.formats.short9x16.safeZoneStatus}</span>
-            </span>
-            {aspectMode === "9:16" && (
-              <button
-                type="button"
-                onClick={() => setShowSafeZone((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-studio-elevated px-2.5 py-1 text-xs text-zinc-200 hover:bg-studio-hover transition-colors"
-              >
-                {showSafeZone ? (
-                  <>
-                    <EyeOff className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
-                    <span>Hide Safe Zone</span>
-                  </>
-                ) : (
-                  <>
-                    <Eye className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
-                    <span>Show Safe Zone</span>
-                  </>
-                )}
-              </button>
+              </details>
             )}
           </div>
         </section>
 
-        {/* Right Column: Two-Step Approval + Seal + Disclosure */}
-        <section
-          aria-labelledby="ticket-heading"
-          className="lg:col-span-5 studio-card p-5 space-y-5"
-        >
-          <div>
-            <h2
-              id="ticket-heading"
-              className="text-sm font-semibold text-zinc-100"
-            >
-              Release &amp; Integrity Sign-Off
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Requires a single-use confirmation ticket + exact MP4 SHA-256 match
-            </p>
-          </div>
-
-          {/* Two-Step Approval Actions */}
-          <div className="studio-subcard p-4 space-y-3.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-zinc-200">
-                Step 1 · Choose Action
-              </span>
-              <span className="font-mono text-[11px] text-zinc-400">
-                Ticket TTL 60s
-              </span>
+        {/* RIGHT: 2 Simple Cards (1. Help AI Improve, 2. Approve & Publish) */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Card 1: Help AI Improve */}
+          <section
+            aria-labelledby="help-ai-heading"
+            data-testid="rl-feedback-bar"
+            className="studio-card p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2
+                  id="help-ai-heading"
+                  className="text-base font-semibold text-studio-ink flex items-center gap-2"
+                >
+                  <Sparkles
+                    className="h-4 w-4 text-studio-accent-text"
+                    aria-hidden="true"
+                  />
+                  <span>Help AI Improve</span>
+                </h2>
+                <p className="text-xs text-studio-muted mt-0.5">
+                  Your quick rating teaches the AI better hooks and pacing next
+                  time.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setFeedbackMode((m) =>
+                    m === "single_rating" ? "pairwise_ab" : "single_rating",
+                  )
+                }
+                className="text-xs font-medium text-studio-accent-text hover:underline shrink-0"
+              >
+                {feedbackMode === "single_rating"
+                  ? "Compare A vs B"
+                  : "Back to Rating"}
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {feedbackMode === "single_rating" ? (
+              <div className="space-y-3">
+                {/* Thumbs Up / Down + 1-5 Stars */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-pressed={thumbs === "up"}
+                      data-testid="btn-thumbs-up"
+                      onClick={() => {
+                        setThumbs("up");
+                        if (rating1To5 < 4) setRating1To5(5);
+                      }}
+                      className={
+                        thumbs === "up"
+                          ? "inline-flex items-center gap-1.5 rounded-xl border border-studio-safe-border/45 bg-studio-safe-bg/15 px-3 py-2 text-xs font-semibold text-studio-safe-text"
+                          : "inline-flex items-center gap-1.5 rounded-xl border border-studio-border bg-studio-elevated px-3 py-2 text-xs font-medium text-studio-ink hover:bg-studio-hover"
+                      }
+                    >
+                      <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Like</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={thumbs === "down"}
+                      data-testid="btn-thumbs-down"
+                      onClick={() => {
+                        setThumbs("down");
+                        if (rating1To5 > 2) setRating1To5(2);
+                      }}
+                      className={
+                        thumbs === "down"
+                          ? "inline-flex items-center gap-1.5 rounded-xl border border-studio-danger-border/45 bg-studio-danger-bg/15 px-3 py-2 text-xs font-semibold text-studio-danger-text"
+                          : "inline-flex items-center gap-1.5 rounded-xl border border-studio-border bg-studio-elevated px-3 py-2 text-xs font-medium text-studio-ink hover:bg-studio-hover"
+                      }
+                    >
+                      <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Needs Work</span>
+                    </button>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Star rating from 1 to 5"
+                    className="inline-flex items-center gap-1 rounded-xl border border-studio-border bg-studio-elevated p-1"
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        aria-pressed={rating1To5 === star}
+                        onClick={() => setRating1To5(star)}
+                        className={
+                          rating1To5 === star
+                            ? "rounded-lg bg-studio-accent text-studio-accent-ink px-2 py-1 text-xs font-semibold"
+                            : "rounded-lg px-2 py-1 text-xs font-medium text-studio-muted hover:text-studio-ink"
+                        }
+                      >
+                        {star}★
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={pairwiseWinner === "variant_a"}
+                  onClick={() => setPairwiseWinner("variant_a")}
+                  className={
+                    pairwiseWinner === "variant_a"
+                      ? "rounded-xl border-2 border-studio-accent bg-studio-accent/10 p-3 text-xs font-semibold text-studio-ink"
+                      : "rounded-xl border border-studio-border bg-studio-elevated p-3 text-xs font-medium text-studio-muted"
+                  }
+                >
+                  Version A is Better
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={pairwiseWinner === "variant_b"}
+                  onClick={() => setPairwiseWinner("variant_b")}
+                  className={
+                    pairwiseWinner === "variant_b"
+                      ? "rounded-xl border-2 border-studio-accent bg-studio-accent/10 p-3 text-xs font-semibold text-studio-ink"
+                      : "rounded-xl border border-studio-border bg-studio-elevated p-3 text-xs font-medium text-studio-muted"
+                  }
+                >
+                  Version B is Better
+                </button>
+              </div>
+            )}
+
+            {/* Plain-English Feedback Chips */}
+            <div className="flex flex-wrap gap-1.5">
+              {PLAIN_FEEDBACK_CHIPS.map((chip) => {
+                const activeChip = selectedReasons.includes(chip.tag);
+                return (
+                  <button
+                    key={chip.tag}
+                    type="button"
+                    aria-pressed={activeChip}
+                    onClick={() => toggleReasonTag(chip.tag)}
+                    className={
+                      activeChip
+                        ? "rounded-full border border-studio-accent bg-studio-accent/15 px-3 py-1 text-xs font-semibold text-studio-accent-text"
+                        : "rounded-full border border-studio-border bg-studio-elevated px-3 py-1 text-xs font-medium text-studio-muted hover:text-studio-ink"
+                    }
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={isBusy}
+              data-testid="btn-save-feedback"
+              onClick={handleSubmitFeedback}
+              className="w-full studio-btn-secondary py-2 text-xs"
+            >
+              Save Rating
+            </button>
+
+            {feedbackNotice && (
+              <div className="rounded-xl border border-studio-safe-border/35 bg-studio-safe-bg/10 p-3 text-xs text-studio-safe-text flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{feedbackNotice}</span>
+              </div>
+            )}
+          </section>
+
+          {/* Card 2: Approve & Publish */}
+          <section
+            aria-labelledby="approve-publish-heading"
+            className="studio-card p-5 space-y-4"
+          >
+            <div>
+              <h2
+                id="approve-publish-heading"
+                className="text-base font-semibold text-studio-ink flex items-center gap-2"
+              >
+                <ShieldCheck
+                  className="h-4 w-4 text-studio-safe-text"
+                  aria-hidden="true"
+                />
+                <span>Approve &amp; Publish</span>
+              </h2>
+              <p className="text-xs text-studio-muted mt-0.5">
+                Two-step confirmation protects your channels — nothing uploads
+                until you confirm.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
               <button
                 type="button"
                 disabled={isBusy}
                 data-testid="btn-approve-draft"
                 onClick={() => handleStepOneArmTicket("approve_draft")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="w-full studio-btn-primary py-2.5 text-xs justify-between px-4"
               >
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Approve Draft</span>
+                <span className="inline-flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Save as YouTube Draft</span>
+                </span>
+                <span className="text-[11px] opacity-85">Private</span>
               </button>
+
               <button
                 type="button"
                 disabled={isBusy}
                 data-testid="btn-approve-scheduled"
                 onClick={() => handleStepOneArmTicket("approve_scheduled")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-2.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="w-full studio-btn-secondary py-2.5 text-xs justify-between px-4"
               >
-                <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Approve Scheduled</span>
+                <span className="inline-flex items-center gap-2">
+                  <CalendarClock
+                    className="h-4 w-4 text-studio-accent-text"
+                    aria-hidden="true"
+                  />
+                  <span>Schedule Auto-Post</span>
+                </span>
+                <span className="text-[11px] text-studio-muted">Next slot</span>
               </button>
+
               <button
                 type="button"
                 disabled={isBusy}
                 data-testid="btn-reject"
                 onClick={() => handleStepOneArmTicket("reject")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="w-full inline-flex items-center justify-between rounded-xl border border-studio-danger-border/35 bg-studio-danger-bg/10 px-4 py-2.5 text-xs font-semibold text-studio-danger-text hover:bg-studio-danger-bg/20 disabled:opacity-50 transition-colors"
               >
-                <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Reject</span>
+                <span className="inline-flex items-center gap-2">
+                  <XCircle className="h-4 w-4" aria-hidden="true" />
+                  <span>Reject Video</span>
+                </span>
+                <span className="text-[11px] opacity-85">Discard</span>
               </button>
             </div>
 
+            {/* Step 2 Confirmation Drawer */}
             {armedTicket && (
               <div
                 data-testid="step-two-confirmation-box"
-                className="rounded-xl border border-amber-400/45 bg-studio-bg p-4 space-y-3"
+                className="rounded-xl border-2 border-studio-accent bg-studio-elevated p-4 space-y-3"
               >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-amber-300">
-                    Step 2 · Confirm Ticket
-                  </span>
-                  <span className="font-mono text-[11px] text-zinc-400">
-                    {armedTicket.ticketId}
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-200">
-                  {ACTION_LABELS[armedTicket.action]}
+                <p className="text-sm font-semibold text-studio-ink">
+                  {ACTION_CONFIRM_COPY[armedTicket.action].heading}
+                </p>
+                <p className="text-xs text-studio-muted">
+                  {ACTION_CONFIRM_COPY[armedTicket.action].detail}
                 </p>
                 <div className="flex items-center gap-2 pt-1">
                   <button
@@ -613,15 +864,15 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
                     disabled={isBusy}
                     data-testid="btn-confirm-ticket"
                     onClick={handleStepTwoRedeemTicket}
-                    className="flex-1 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                    className="flex-1 studio-btn-primary py-2 text-xs"
                   >
-                    Confirm &amp; Execute
+                    {ACTION_CONFIRM_COPY[armedTicket.action].button}
                   </button>
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => setArmedTicket(null)}
-                    className="rounded-lg border border-white/[0.1] bg-studio-elevated px-3 py-2 text-xs text-zinc-300 hover:bg-studio-hover"
+                    className="studio-btn-secondary py-2 px-3 text-xs"
                   >
                     Cancel
                   </button>
@@ -632,378 +883,153 @@ export function ReviewWorkbench({ initialCandidates }: ReviewWorkbenchProps) {
             {receipt && (
               <div
                 data-testid="ticket-receipt-banner"
-                className="rounded-xl border border-emerald-400/35 bg-emerald-500/10 p-3 text-xs text-emerald-200 space-y-1"
+                className="rounded-xl border border-studio-safe-border/35 bg-studio-safe-bg/10 p-3.5 text-xs text-studio-safe-text space-y-1"
               >
                 <div className="font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Committed: {receipt.receiptId}</span>
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Confirmed · Status: {STAGE_BADGES[receipt.newStage]}</span>
                 </div>
-                <div className="font-mono text-[11px] text-emerald-300/90">
-                  Ticket {receipt.ticketId} consumed · Stage: {STAGE_LABELS[receipt.newStage]}
-                </div>
+                <p className="text-[11px] opacity-90">
+                  Your single-use approval was verified and applied cleanly.
+                </p>
               </div>
             )}
 
             {statusMessage && (
               <div
                 role="alert"
-                className="rounded-xl border border-rose-400/40 bg-rose-500/10 p-3 text-xs text-rose-200 flex items-start gap-2"
+                className="rounded-xl border border-studio-danger-border/40 bg-studio-danger-bg/10 p-3 text-xs text-studio-danger-text flex items-start gap-2"
               >
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <AlertTriangle
+                  className="h-4 w-4 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
                 <span>{statusMessage}</span>
               </div>
             )}
-          </div>
 
-          {/* SHA-256 Seal */}
-          <div className="studio-subcard p-3.5 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
-                <Fingerprint className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                <span>MP4 SHA-256 Seal</span>
-              </span>
-              <button
-                type="button"
-                onClick={handleCopySha}
-                className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-100 transition-colors"
-              >
-                {copiedSha ? (
-                  <>
-                    <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-                    <span className="text-emerald-300">Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3" aria-hidden="true" />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <p
-              data-testid="artifact-sha256"
-              className="break-all font-mono text-[11px] text-zinc-400 leading-relaxed"
+            {/* Collapsible Security Details (SHA-256, Disclosure, QA Layers, License Ledger, Receipt) */}
+            <details
+              data-testid="security-details-drawer"
+              className="studio-subcard p-3.5 group"
             >
-              {active.artifactSha256}
-            </p>
-          </div>
+              <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-studio-muted hover:text-studio-ink">
+                <span>Security Details (File Seal, Licenses &amp; QA Checks)</span>
+                <ChevronDown
+                  className="h-4 w-4 transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
 
-          {/* Synthetic Media Disclosure */}
-          <div className="studio-subcard p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
-                <Sparkles className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
-                <span>AI Disclosure</span>
-              </span>
-              <span
-                data-testid="synthetic-disclosure-badge"
-                className={
-                  active.syntheticMediaDisclosure.containsRealisticSyntheticMedia
-                    ? "rounded-full bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 text-[11px] font-medium text-amber-300"
-                    : "rounded-full bg-emerald-500/15 border border-emerald-400/25 px-2 py-0.5 text-[11px] font-medium text-emerald-300"
-                }
-              >
-                {active.syntheticMediaDisclosure.containsRealisticSyntheticMedia
-                  ? "Disclosure Required"
-                  : "Stylized / Diagram"}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
-              <div className="rounded-lg bg-studio-bg py-2 px-1 border border-white/[0.05]">
-                <span className="text-zinc-400 block">YouTube</span>
-                <span className="font-mono text-zinc-100 font-medium">
-                  {active.syntheticMediaDisclosure.youtubeContainsSyntheticMedia ? "Flagged" : "Clear"}
-                </span>
-              </div>
-              <div className="rounded-lg bg-studio-bg py-2 px-1 border border-white/[0.05]">
-                <span className="text-zinc-400 block">Instagram</span>
-                <span className="font-mono text-zinc-100 font-medium">
-                  {active.syntheticMediaDisclosure.instagramIsAiGenerated ? "Flagged" : "Clear"}
-                </span>
-              </div>
-              <div className="rounded-lg bg-studio-bg py-2 px-1 border border-white/[0.05]">
-                <span className="text-zinc-400 block">C2PA</span>
-                <span className="font-mono text-emerald-300 font-medium">
-                  {active.syntheticMediaDisclosure.c2paMetadataPreserved ? "Intact" : "Missing"}
-                </span>
-              </div>
-            </div>
-            <p className="text-xs text-zinc-400 leading-relaxed">
-              {active.syntheticMediaDisclosure.rationale}
-            </p>
-          </div>
-        </section>
-      </div>
-
-      {/* RL Signal & Pairwise A/B Feedback Bar (U20 / U22 / U24) */}
-      <section
-        aria-labelledby="rl-feedback-heading"
-        data-testid="rl-feedback-bar"
-        className="studio-card p-5 space-y-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2
-              id="rl-feedback-heading"
-              className="text-sm font-semibold text-zinc-100"
-            >
-              RL Signal &amp; Pairwise A/B Feedback
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Logs human ratings, failure tags, or pairwise winners into vi.human_preferences for GEPA &amp; ORPO.
-            </p>
-          </div>
-          <div className="inline-flex rounded-xl bg-studio-bg p-1 border border-white/[0.08] text-xs">
-            <button
-              type="button"
-              onClick={() => setFeedbackMode("single_rating")}
-              aria-pressed={feedbackMode === "single_rating"}
-              className={
-                feedbackMode === "single_rating"
-                  ? "rounded-lg bg-white/[0.1] px-3 py-1 text-zinc-50 font-medium"
-                  : "rounded-lg px-3 py-1 text-zinc-400 hover:text-zinc-200"
-              }
-            >
-              Rating &amp; Tags
-            </button>
-            <button
-              type="button"
-              onClick={() => setFeedbackMode("pairwise_ab")}
-              aria-pressed={feedbackMode === "pairwise_ab"}
-              className={
-                feedbackMode === "pairwise_ab"
-                  ? "rounded-lg bg-white/[0.1] px-3 py-1 text-zinc-50 font-medium"
-                  : "rounded-lg px-3 py-1 text-zinc-400 hover:text-zinc-200"
-              }
-            >
-              Pairwise A vs B
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {feedbackMode === "single_rating" ? (
-            <>
-              <div className="inline-flex items-center gap-1 rounded-xl border border-white/[0.08] bg-studio-bg p-1">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    aria-pressed={rating1To5 === star}
-                    onClick={() => setRating1To5(star)}
-                    className={
-                      rating1To5 === star
-                        ? "rounded-lg bg-amber-500/20 border border-amber-400/40 px-2.5 py-1 font-mono text-xs text-amber-200"
-                        : "rounded-lg px-2.5 py-1 font-mono text-xs text-zinc-400 hover:text-zinc-100"
-                    }
-                  >
-                    {star}★
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                aria-pressed={thumbs === "up"}
-                onClick={() => setThumbs("up")}
-                className={
-                  thumbs === "up"
-                    ? "inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs text-emerald-200"
-                    : "inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-studio-bg px-3 py-1.5 text-xs text-zinc-300"
-                }
-              >
-                <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Keep</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={thumbs === "down"}
-                onClick={() => setThumbs("down")}
-                className={
-                  thumbs === "down"
-                    ? "inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-xs text-rose-200"
-                    : "inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-studio-bg px-3 py-1.5 text-xs text-zinc-300"
-                }
-              >
-                <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Revise</span>
-              </button>
-            </>
-          ) : (
-            <div className="inline-flex items-center gap-2 text-xs">
-              <button
-                type="button"
-                aria-pressed={pairwiseWinner === "variant_a"}
-                onClick={() => setPairwiseWinner("variant_a")}
-                className={
-                  pairwiseWinner === "variant_a"
-                    ? "rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-1.5 font-medium text-amber-200"
-                    : "rounded-xl border border-white/[0.08] bg-studio-bg px-3.5 py-1.5 text-zinc-300"
-                }
-              >
-                Pick Variant A (Primary Hook)
-              </button>
-              <button
-                type="button"
-                aria-pressed={pairwiseWinner === "variant_b"}
-                onClick={() => setPairwiseWinner("variant_b")}
-                className={
-                  pairwiseWinner === "variant_b"
-                    ? "rounded-xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-1.5 font-medium text-amber-200"
-                    : "rounded-xl border border-white/[0.08] bg-studio-bg px-3.5 py-1.5 text-zinc-300"
-                }
-              >
-                Pick Variant B (Batch Alternate)
-              </button>
-            </div>
-          )}
-
-          <div className="flex flex-wrap gap-1.5">
-            {FEEDBACK_REASON_TAGS.map((tag) => {
-              const activeTag = selectedReasons.includes(tag);
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  aria-pressed={activeTag}
-                  onClick={() => toggleReasonTag(tag)}
-                  className={
-                    activeTag
-                      ? "rounded-full border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] text-cyan-200"
-                      : "rounded-full border border-white/[0.08] bg-studio-bg px-2.5 py-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200"
-                  }
-                >
-                  {tag}
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            disabled={isBusy}
-            data-testid="btn-submit-rl-feedback"
-            onClick={handleSubmitRlFeedback}
-            className="ml-auto rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-          >
-            Log RL Feedback
-          </button>
-        </div>
-
-        {feedbackNotice && (
-          <p className="text-xs text-emerald-300 font-mono">{feedbackNotice}</p>
-        )}
-      </section>
-
-      {/* Automated QA Summary */}
-      <section aria-labelledby="qa-layers-heading" className="studio-card p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2
-              id="qa-layers-heading"
-              className="text-sm font-semibold text-zinc-100"
-            >
-              Automated Quality Checks
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Technical, audio loudness, safe-zone, and originality verification
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-400/20 px-2.5 py-1 text-xs font-medium text-emerald-300">
-            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {passedQaCount} / {active.qaLayers.length} Passed
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {active.qaLayers.map((layer) => (
-            <div
-              key={layer.gateId}
-              className="studio-subcard p-3.5 flex flex-col justify-between gap-2.5"
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] text-zinc-400">
-                    Layer {layer.layer}
-                  </span>
-                  {layer.passed ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-label="Pass" />
-                  ) : (
-                    <XCircle className="h-4 w-4 text-rose-400" aria-label="Fail" />
-                  )}
-                </div>
-                <h3 className="text-xs font-semibold text-zinc-100">
-                  {layer.title}
-                </h3>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  {layer.summary}
-                </p>
-              </div>
-              <p className="border-t border-white/[0.06] pt-2 font-mono text-[11px] text-zinc-300">
-                {layer.metrics}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Commercial License Ledger */}
-      <section aria-labelledby="license-ledger-heading" className="studio-card overflow-hidden">
-        <div className="px-6 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <FileCheck2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-            <div>
-              <h2
-                id="license-ledger-heading"
-                className="text-sm font-semibold text-zinc-100"
-              >
-                VSEC-39 Commercial License &amp; Attribution Ledger
-              </h2>
-              <p className="text-xs text-zinc-400">
-                100% cleared commercial assets · Zero Content ID claims
-              </p>
-            </div>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-400/20 px-2.5 py-1 text-xs font-medium text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            Monetization Safe
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-white/[0.06] text-zinc-400 bg-white/[0.015]">
-                <th className="py-3 pl-6 pr-4 font-medium">Role</th>
-                <th className="py-3 pr-4 font-medium">Engine / Source</th>
-                <th className="py-3 pr-4 font-medium">License</th>
-                <th className="py-3 pr-4 font-medium">SHA-256</th>
-                <th className="py-3 pr-6 font-medium">Attribution</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/[0.05] text-zinc-200">
-              {active.licenseLedger.map((row) => (
-                <tr key={row.assetId} className="hover:bg-white/[0.02] transition-colors">
-                  <td className="py-3 pl-6 pr-4 capitalize font-medium text-zinc-100">
-                    {row.role}
-                  </td>
-                  <td className="py-3 pr-4 text-zinc-300">{row.sourceOrModel}</td>
-                  <td className="py-3 pr-4">
-                    <span className="rounded-md bg-emerald-500/10 border border-emerald-400/20 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
-                      {row.licenseCode}
+              <div className="mt-3 pt-3 border-t border-studio-border space-y-3 text-xs">
+                {/* SHA-256 Fingerprint */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-studio-ink">
+                      Video File Seal (SHA-256)
                     </span>
-                  </td>
-                  <td className="py-3 pr-4 font-mono text-[11px] text-zinc-400">
-                    {row.sha256Prefix}…
-                  </td>
-                  <td className="py-3 pr-6 text-zinc-400">
-                    {row.attributionLine ?? "None required"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <button
+                      type="button"
+                      onClick={handleCopySha}
+                      className="inline-flex items-center gap-1 text-[11px] text-studio-muted hover:text-studio-ink"
+                    >
+                      {copiedSha ? (
+                        <>
+                          <Check className="h-3 w-3 text-studio-safe-text" aria-hidden="true" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <p
+                    data-testid="artifact-sha256"
+                    className="break-all font-mono text-[11px] text-studio-muted"
+                  >
+                    {active.artifactSha256}
+                  </p>
+                </div>
+
+                {/* AI Disclosure */}
+                <div className="space-y-1">
+                  <span className="font-medium text-studio-ink block">
+                    AI Content Disclosure
+                  </span>
+                  <p
+                    data-testid="synthetic-disclosure-badge"
+                    className="text-studio-muted"
+                  >
+                    {active.syntheticMediaDisclosure
+                      .containsRealisticSyntheticMedia
+                      ? "AI disclosure automatically enabled for YouTube & Instagram."
+                      : "Stylized diagrams and graphics — standard disclosure clear."}
+                  </p>
+                </div>
+
+                {/* QA Breakdown */}
+                <div className="space-y-1.5">
+                  <span className="font-medium text-studio-ink block">
+                    Automated Quality Checks
+                  </span>
+                  <ul className="space-y-1">
+                    {active.qaLayers.map((layer) => (
+                      <li
+                        key={layer.gateId}
+                        className="flex items-start justify-between gap-2 text-[11px]"
+                      >
+                        <span className="text-studio-muted">{layer.title}</span>
+                        <span
+                          className={
+                            layer.passed
+                              ? "text-studio-safe-text font-semibold shrink-0"
+                              : "text-studio-danger-text font-semibold shrink-0"
+                          }
+                        >
+                          {layer.passed ? "Pass" : "Fail"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Commercial License Ledger */}
+                {active.licenseLedger.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="font-medium text-studio-ink block">
+                      Commercial License Check
+                    </span>
+                    <ul className="space-y-1">
+                      {active.licenseLedger.map((row) => (
+                        <li
+                          key={row.assetId}
+                          className="flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="text-studio-muted truncate">
+                            {row.sourceOrModel}
+                          </span>
+                          <span className="font-mono text-studio-safe-text shrink-0">
+                            {row.licenseCode}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {receipt && (
+                  <div className="pt-2 border-t border-studio-border font-mono text-[11px] text-studio-muted">
+                    Receipt: {receipt.receiptId} · Ticket: {receipt.ticketId}
+                  </div>
+                )}
+              </div>
+            </details>
+          </section>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

@@ -7,6 +7,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ffmpeg \
         libsndfile1 \
+        espeak-ng \
+        espeak-ng-data \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall --yes --no-input pip \
     && mkdir -p /app /opt/models && chown -R 1000:1000 /app /opt/models

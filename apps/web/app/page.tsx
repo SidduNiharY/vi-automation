@@ -1,293 +1,393 @@
 import Link from "next/link";
-import { headers } from "next/headers";
 import {
   ArrowRight,
   CheckCircle2,
-  Cpu,
-  HardDrive,
-  Inbox,
+  ChevronDown,
+  Clock,
+  Film,
+  PlusCircle,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { StudioShell } from "@/components/StudioShell";
-import { getStudioSnapshot } from "@/lib/bff/studio-data";
-import { VERIFIED_OWNER_HEADER } from "@/lib/security/constants";
+import {
+  fetchLiveOverview,
+  resolveOwnerLogin,
+  type LiveEpisode,
+} from "@/lib/bff/server-client";
+import type { GenerationJobSummary } from "@/lib/bff/studio-data";
 
-const STAGE_LABELS: Record<string, string> = {
-  intake_verified: "Intake Verified",
-  story_compiled: "Story Ready",
-  audio_aligned: "Audio Synced",
-  rendered: "Rendered",
-  qa_passed: "QA Passed",
-  awaiting_ticket: "Ready to Approve",
-  approved_draft: "Approved (Draft)",
-  approved_scheduled: "Scheduled",
-  rejected: "Rejected",
+const EPISODE_STAGE_LABEL: Record<
+  string,
+  { text: string; tone: "safe" | "accent" | "muted" | "danger" }
+> = {
+  awaiting_ticket: { text: "Ready to Review", tone: "accent" },
+  qa_passed: { text: "Ready to Review", tone: "accent" },
+  rendered: { text: "Ready to Review", tone: "accent" },
+  approved_draft: { text: "Saved as Draft", tone: "safe" },
+  approved_scheduled: { text: "Scheduled", tone: "safe" },
+  rejected: { text: "Rejected", tone: "danger" },
+  intake_verified: { text: "In Progress", tone: "muted" },
+  story_compiled: { text: "In Progress", tone: "muted" },
+  audio_aligned: { text: "In Progress", tone: "muted" },
 };
 
-function formatGrammar(raw: string): string {
-  return raw
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+const JOB_STATUS_LABEL: Record<
+  GenerationJobSummary["status"],
+  { text: string; tone: "safe" | "accent" | "muted" | "danger" }
+> = {
+  queued: { text: "Generating", tone: "accent" },
+  awaiting_hook_pick: { text: "Pick Opening Hook", tone: "accent" },
+  running: { text: "Generating", tone: "accent" },
+  review_ready: { text: "Ready to Review", tone: "safe" },
+  failed: { text: "Needs Attention", tone: "danger" },
+  cancelled: { text: "Cancelled", tone: "muted" },
+};
+
+const STAGE_FRIENDLY: Record<string, string> = {
+  script_compile: "Writing Script",
+  voice_align: "Recording Voices",
+  art_depth: "Creating Visuals",
+  music: "Adding Music",
+  render_60fps: "Rendering 60fps Video",
+  qa_vlm: "Quality Check",
+  review_ready: "Ready to Watch",
+};
+
+function pillClass(tone: "safe" | "accent" | "muted" | "danger"): string {
+  switch (tone) {
+    case "safe":
+      return "studio-pill-safe";
+    case "accent":
+      return "studio-pill-accent";
+    case "danger":
+      return "studio-pill-danger";
+    default:
+      return "studio-pill";
+  }
 }
 
-export default async function OverviewPage() {
-  const hdrs = await headers();
-  const ownerLogin =
-    hdrs.get(VERIFIED_OWNER_HEADER) ??
-    hdrs.get("tailscale-user-login") ??
-    "owner@tailnet";
-  const snapshot = getStudioSnapshot();
+function formatDuration(ep: LiveEpisode): string {
+  const shortSec = ep.formats.short9x16.durationSec;
+  const longSec = ep.formats.longForm16x9.durationSec;
+  if (longSec > 0 && shortSec > 0) {
+    return `${shortSec}s Short · ${Math.round(longSec / 60)}m Full`;
+  }
+  if (longSec > 0) {
+    return `${Math.round(longSec / 60)}m Full Video`;
+  }
+  return `${shortSec || 45}s Short Video`;
+}
 
-  const diskUsedPct = Math.round(
-    ((snapshot.nvmeHealth.totalGb - snapshot.nvmeHealth.freeGb) /
-      snapshot.nvmeHealth.totalGb) *
-      100,
-  );
-  const diskBarBucket = Math.min(100, Math.max(10, Math.round(diskUsedPct / 10) * 10));
-  const diskWidthClass: Record<number, string> = {
-    10: "w-[10%]",
-    20: "w-[20%]",
-    30: "w-[30%]",
-    40: "w-[40%]",
-    50: "w-[50%]",
-    60: "w-[60%]",
-    70: "w-[70%]",
-    80: "w-[80%]",
-    90: "w-[90%]",
-    100: "w-full",
-  };
+export default async function HomePage() {
+  const ownerLogin = await resolveOwnerLogin();
+  const overview = await fetchLiveOverview(ownerLogin);
+
+  const hasContent =
+    overview.episodes.length > 0 || overview.recentJobs.length > 0;
 
   return (
     <StudioShell
-      activeNav="overview"
-      tierMode={snapshot.tierMode}
-      allowCloudAi={snapshot.allowCloudAi}
+      activeNav="home"
+      tierMode={overview.tierMode}
+      allowCloudAi={overview.allowCloudAi}
       ownerLogin={ownerLogin}
     >
       <div className="space-y-8">
-        {/* Clean Editorial Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 text-xs font-medium text-amber-400">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Production Overview</span>
+        {/* Welcome Hero */}
+        <section className="studio-card p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
+          <div className="space-y-2.5 max-w-xl">
+            <div className="inline-flex flex-wrap items-center gap-2">
+              <span
+                data-testid="home-safe-chip"
+                className="studio-pill-safe"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {overview.allowCloudAi
+                    ? "Cloud AI Enabled · All Safe"
+                    : "Free Local AI · $0 · All Safe"}
+                </span>
+              </span>
+              {overview.gpuBlackoutActive && (
+                <span className="studio-pill-accent">
+                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Quiet GPU Hours · Jobs Queue Automatically</span>
+                </span>
+              )}
             </div>
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
-              Video Studio
+
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-studio-ink">
+              Welcome to Your Video Studio
             </h1>
-            <p className="text-sm text-zinc-400 max-w-2xl">
-              Autonomous storytelling pipeline running on TUF{" "}
-              <span className="text-zinc-200 font-medium">jarvis</span> — compiling
-              16:9 YouTube and 9:16 Shorts &amp; Reels at $0 API cost.
+            <p className="text-sm text-studio-muted leading-relaxed">
+              Turn any idea into a 60fps YouTube video, Short, or Instagram Reel —
+              written, voiced, and rendered privately on your own computer.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-col sm:items-end gap-2 shrink-0">
             <Link
-              href="/review"
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              href="/create"
+              data-testid="home-create-cta"
+              className="studio-btn-primary px-5 py-3 text-sm"
             >
-              <span>Review Queue ({snapshot.reviewQueue.length})</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <PlusCircle className="h-4 w-4" aria-hidden="true" />
+              <span>Create New Video</span>
             </Link>
-            <Link
-              href="/security"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-studio-panel px-4 py-2.5 text-sm font-medium text-zinc-200 hover:bg-studio-elevated transition-colors"
-            >
-              <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-              <span>Security</span>
-            </Link>
-          </div>
-        </div>
-
-        {/* 4 Clean Operational KPI Cards */}
-        <section
-          aria-label="Operational health indicators"
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-        >
-          <div className="studio-card p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-zinc-400">
-                Inference Tier
-              </span>
-              <Sparkles className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-xl font-semibold tracking-tight text-zinc-50">
-                {snapshot.allowCloudAi ? "Tier 2 · Cloud" : "Local Free"}
-              </p>
-              <p className="mt-1 text-xs text-zinc-400">
-                {snapshot.allowCloudAi
-                  ? "Isolated cloud gateway active"
-                  : "$0 API spend · Cloud AI locked off"}
-              </p>
-            </div>
-          </div>
-
-          <div className="studio-card p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-zinc-400">
-                GPU Blackout
-              </span>
-              <Cpu className="h-4 w-4 text-zinc-400" aria-hidden="true" />
-            </div>
-            <div>
-              <p
-                data-testid="gpu-blackout-window"
-                className="text-xl font-semibold tracking-tight text-zinc-50 tabular-nums"
-              >
-                {snapshot.gpuStatus.hardBlackoutIst}
-              </p>
-              <p className="mt-1 text-xs text-zinc-400">
-                Render slot {snapshot.gpuStatus.primaryRenderWindowIst} · RTX 3060 safe
-              </p>
-            </div>
-          </div>
-
-          <div className="studio-card p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-zinc-400">
-                NVMe Headroom
-              </span>
-              <HardDrive className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-            </div>
-            <div className="space-y-2">
-              <p
-                data-testid="nvme-free-gb"
-                className="text-xl font-semibold tracking-tight text-zinc-50 tabular-nums"
-              >
-                {snapshot.nvmeHealth.freeGb.toFixed(0)} GB{" "}
-                <span className="text-sm font-normal text-zinc-400">
-                  / {snapshot.nvmeHealth.totalGb.toFixed(0)} GB
-                </span>
-              </p>
-              <div
-                role="progressbar"
-                aria-label="NVMe storage usage percentage"
-                aria-valuenow={diskUsedPct}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden"
-              >
-                <div
-                  className={`h-full rounded-full bg-emerald-400 ${diskWidthClass[diskBarBucket] ?? "w-[40%]"}`}
-                />
-              </div>
-              <p className="text-xs text-zinc-400">
-                Hard stop below {snapshot.nvmeHealth.hardStopThresholdGb} GB free
-              </p>
-            </div>
-          </div>
-
-          <div className="studio-card p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-zinc-400">
-                Approval Queue
-              </span>
-              <Inbox className="h-4 w-4 text-amber-400" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-xl font-semibold tracking-tight text-zinc-50 tabular-nums">
-                {snapshot.reviewQueue.length} Episodes
-              </p>
-              <p className="mt-1 text-xs text-zinc-400">
-                Single-use owner ticket + SHA-256 sealed
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Clean Production Queue */}
-        <section
-          aria-labelledby="pipeline-queue-heading"
-          className="studio-card overflow-hidden"
-        >
-          <div className="px-6 py-5 border-b border-white/[0.06] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div>
-              <h2
-                id="pipeline-queue-heading"
-                className="text-base font-semibold text-zinc-100"
-              >
-                Ready for Review
-              </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Multi-format renders across your 3 Global English channels
-              </p>
-            </div>
-            <span className="studio-pill font-mono text-[11px]">
-              Updated {snapshot.generatedAtIst}
+            <span className="text-xs text-studio-muted">
+              Guided 4-step creator · takes ~2 minutes
             </span>
           </div>
+        </section>
 
-          <div className="divide-y divide-white/[0.06]">
-            {snapshot.reviewQueue.map((ep) => (
-              <div
-                key={ep.episodeId}
-                className="px-6 py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-white/[0.02] transition-colors"
-              >
-                <div className="space-y-1.5 min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-medium text-amber-400">
-                      {ep.profileLabel}
-                    </span>
-                    <span className="text-zinc-600">·</span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-400/20 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                      {STAGE_LABELS[ep.stage] ?? ep.stage}
-                    </span>
-                  </div>
+        {/* Quick Summary Strip */}
+        <section
+          aria-label="Studio summary"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+        >
+          <div className="studio-card p-5 space-y-1">
+            <span className="text-xs font-medium text-studio-muted">
+              Videos Ready to Watch
+            </span>
+            <p className="text-2xl font-semibold text-studio-ink tabular-nums">
+              {overview.episodes.length}
+            </p>
+            <p className="text-xs text-studio-muted">
+              Preview and approve before anything is uploaded
+            </p>
+          </div>
 
-                  <h3 className="text-sm sm:text-base font-medium text-zinc-100 leading-snug">
-                    {ep.title}
-                  </h3>
+          <div className="studio-card p-5 space-y-1">
+            <span className="text-xs font-medium text-studio-muted">
+              Currently Generating
+            </span>
+            <p className="text-2xl font-semibold text-studio-ink tabular-nums">
+              {overview.activeJobsCount}
+            </p>
+            <p className="text-xs text-studio-muted">
+              Active local script, voice, and video renders
+            </p>
+          </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    {ep.visualGrammars.map((vg) => (
-                      <span
-                        key={vg}
-                        className="rounded-md bg-white/[0.04] border border-white/[0.07] px-2 py-0.5 text-[11px] text-zinc-300"
-                      >
-                        {formatGrammar(vg)}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-5 shrink-0">
-                  <div className="grid grid-cols-2 gap-4 text-xs tabular-nums">
-                    <div>
-                      <span className="text-zinc-400 block text-[11px]">
-                        Formats (60fps)
-                      </span>
-                      <span className="text-zinc-200 font-medium">
-                        16:9 ({ep.formats.longForm16x9.durationSec}s) · 9:16 (
-                        {ep.formats.short9x16.durationSec}s)
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-zinc-400 block text-[11px]">
-                        Audio / Safe-Zone
-                      </span>
-                      <span className="text-emerald-300 font-medium">
-                        {ep.formats.longForm16x9.lufs.toFixed(1)} LUFS ·{" "}
-                        {ep.formats.short9x16.captionMaxY}px
-                      </span>
-                    </div>
-                  </div>
-
-                  <Link
-                    href="/review"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-studio-elevated px-3.5 py-2 text-xs font-medium text-zinc-100 hover:bg-studio-hover hover:border-amber-400/40 transition-colors"
-                  >
-                    <span>Inspect</span>
-                    <ArrowRight className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                  </Link>
-                </div>
-              </div>
-            ))}
+          <div className="studio-card p-5 space-y-1">
+            <span className="text-xs font-medium text-studio-muted">
+              AI Mode &amp; Cost
+            </span>
+            <p className="text-2xl font-semibold text-studio-ink">
+              {overview.allowCloudAi ? "Cloud Mode" : "$0 Local"}
+            </p>
+            <p className="text-xs text-studio-muted">
+              {overview.allowCloudAi
+                ? "Optional paid cloud tools enabled in Settings"
+                : "Runs on your jarvis laptop — zero cloud bills"}
+            </p>
           </div>
         </section>
+
+        {/* Recent Videos & Active Jobs */}
+        <section aria-labelledby="recent-videos-heading" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2
+                id="recent-videos-heading"
+                className="text-base font-semibold text-studio-ink"
+              >
+                Your Recent Videos
+              </h2>
+              <p className="text-xs text-studio-muted mt-0.5">
+                Watch finished renders or check on videos currently being created
+              </p>
+            </div>
+            {overview.episodes.length > 0 && (
+              <Link
+                href="/review"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-studio-accent-text hover:underline"
+              >
+                <span>Open Videos</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+
+          {!hasContent ? (
+            <div
+              data-testid="home-empty-state"
+              className="studio-card p-8 sm:p-10 text-center space-y-4"
+            >
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-studio-accent/15 border border-studio-accent/30 flex items-center justify-center text-studio-accent-text">
+                <Film className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div className="space-y-1.5 max-w-md mx-auto">
+                <h3 className="text-base font-semibold text-studio-ink">
+                  No videos created yet
+                </h3>
+                <p className="text-sm text-studio-muted">
+                  Pick a topic or paste a link, choose your favorite opening hook,
+                  and let your studio render a 60fps video automatically.
+                </p>
+              </div>
+              <div>
+                <Link href="/create" className="studio-btn-primary">
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  <span>Create Your First Video</span>
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {overview.episodes.length > 0 && (
+                <div className="studio-card divide-y divide-studio-border overflow-hidden">
+                  {overview.episodes.map((ep) => {
+                    const badge = EPISODE_STAGE_LABEL[ep.stage] ?? {
+                      text: "Ready to Review",
+                      tone: "accent" as const,
+                    };
+                    return (
+                      <div
+                        key={ep.episodeId}
+                        className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 hover:bg-studio-hover/40 transition-colors"
+                      >
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={pillClass(badge.tone)}>
+                              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                              {badge.text}
+                            </span>
+                            <span className="text-xs text-studio-muted">
+                              {ep.profileLabel}
+                            </span>
+                          </div>
+                          <h3 className="text-sm sm:text-base font-semibold text-studio-ink leading-snug">
+                            {ep.title}
+                          </h3>
+                          <p className="text-xs text-studio-muted">
+                            {formatDuration(ep)} · 60fps smooth playback
+                          </p>
+                        </div>
+
+                        <Link
+                          href={`/review?episode=${encodeURIComponent(ep.episodeId)}`}
+                          className="studio-btn-secondary shrink-0 text-xs py-2 px-3.5"
+                        >
+                          <span>Watch &amp; Review</span>
+                          <ArrowRight className="h-3.5 w-3.5 text-studio-accent-text" aria-hidden="true" />
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {overview.recentJobs.length > 0 && (
+                <div className="studio-card overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-studio-border">
+                    <h3 className="text-xs font-semibold text-studio-ink">
+                      Recent Video Generation Runs
+                    </h3>
+                    <p className="text-xs text-studio-muted">
+                      Live progress of videos queued or rendered on jarvis
+                    </p>
+                  </div>
+                  <div className="divide-y divide-studio-border">
+                    {overview.recentJobs.slice(0, 6).map((job) => {
+                      const badge = JOB_STATUS_LABEL[job.status] ?? {
+                        text: "Generating",
+                        tone: "accent" as const,
+                      };
+                      const stageText =
+                        STAGE_FRIENDLY[job.currentStage] ?? "Processing";
+                      return (
+                        <div
+                          key={job.jobId}
+                          className="px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={pillClass(badge.tone)}>
+                                {badge.text}
+                              </span>
+                              <span className="text-xs text-studio-muted">
+                                Step: {stageText}
+                              </span>
+                            </div>
+                            <p className="text-sm font-medium text-studio-ink truncate">
+                              {job.conceptTitle}
+                            </p>
+                          </div>
+
+                          {job.episodeId && job.status === "review_ready" ? (
+                            <Link
+                              href={`/review?episode=${encodeURIComponent(job.episodeId)}`}
+                              className="studio-btn-secondary shrink-0 text-xs py-2 px-3"
+                            >
+                              <span>Watch Video</span>
+                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Link>
+                          ) : (
+                            <Link
+                              href="/create"
+                              className="text-xs font-medium text-studio-accent-text hover:underline shrink-0"
+                            >
+                              Open Creator
+                            </Link>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Collapsible Technical Details */}
+        <details className="studio-card p-5 group">
+          <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-studio-muted hover:text-studio-ink">
+            <span>Technical Details (Storage, GPU Schedule &amp; Connection)</span>
+            <ChevronDown
+              className="h-4 w-4 transition-transform group-open:rotate-180"
+              aria-hidden="true"
+            />
+          </summary>
+          <div className="mt-4 pt-4 border-t border-studio-border grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+            <div className="studio-subcard p-3.5 space-y-1">
+              <span className="text-studio-muted block">Free Storage Space</span>
+              <span
+                data-testid="nvme-free-gb"
+                className="font-semibold text-studio-ink tabular-nums"
+              >
+                {overview.nvmeFreeGb.toFixed(1)} GB free /{" "}
+                {overview.nvmeTotalGb.toFixed(0)} GB
+              </span>
+              <span className="text-[11px] text-studio-muted block">
+                Auto-pauses below {overview.nvmeHardStopGb} GB free
+              </span>
+            </div>
+            <div className="studio-subcard p-3.5 space-y-1">
+              <span className="text-studio-muted block">Quiet GPU Hours</span>
+              <span
+                data-testid="gpu-blackout-window"
+                className="font-semibold text-studio-ink tabular-nums"
+              >
+                01:00–05:00 IST
+              </span>
+              <span className="text-[11px] text-studio-muted block">
+                Shares GPU safely with TechRadarBrain
+              </span>
+            </div>
+            <div className="studio-subcard p-3.5 space-y-1">
+              <span className="text-studio-muted block">Studio Backend</span>
+              <span className="font-semibold text-studio-ink">
+                {overview.liveConnected ? "Connected to jarvis DB" : "Standalone preview"}
+              </span>
+              <span className="text-[11px] text-studio-muted block">
+                Public internet access: Disabled
+              </span>
+            </div>
+          </div>
+        </details>
       </div>
     </StudioShell>
   );

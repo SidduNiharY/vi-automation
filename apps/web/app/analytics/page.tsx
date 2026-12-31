@@ -1,362 +1,263 @@
-import { headers } from "next/headers";
-import { BarChart3, Brain, PlayCircle, Sparkles, TrendingUp } from "lucide-react";
+import {
+  ChevronDown,
+  PlayCircle,
+  Sparkles,
+  TrendingUp,
+} from "lucide-react";
 import { StudioAbWinnerForm } from "@/components/StudioAbWinnerForm";
 import { StudioShell } from "@/components/StudioShell";
-import { getStudioSnapshot } from "@/lib/bff/studio-data";
-import { VERIFIED_OWNER_HEADER } from "@/lib/security/constants";
+import {
+  fetchLiveAnalytics,
+  resolveOwnerLogin,
+} from "@/lib/bff/server-client";
 
-function buildCurvePoints(values: number[]): {
-  polyline: string;
-  area: string;
-  coords: { x: number; y: number; pct: number }[];
-} {
-  const width = 280;
-  const height = 72;
-  const padX = 10;
-  const padY = 8;
-  const usableW = width - padX * 2;
-  const usableH = height - padY * 2;
-  const step = values.length > 1 ? usableW / (values.length - 1) : usableW;
+const TAG_FRIENDLY: Record<string, string> = {
+  banger_keep: "Great video!",
+  weak_hook: "Weak opening",
+  slow_pacing: "Too slow",
+  caption_overlap: "Captions overlap",
+  robotic_voice: "Fix voice",
+  visual_mismatch: "Visuals off",
+  audio_mix: "Audio balance",
+};
 
-  const coords = values.map((pct, i) => ({
-    x: Math.round(padX + i * step),
-    y: Math.round(padY + usableH - (Math.max(0, Math.min(100, pct)) / 100) * usableH),
-    pct,
-  }));
+const WIDTH_BUCKET_CLASS: Record<number, string> = {
+  0: "w-0",
+  10: "w-[10%]",
+  20: "w-[20%]",
+  30: "w-[30%]",
+  40: "w-[40%]",
+  50: "w-[50%]",
+  60: "w-[60%]",
+  70: "w-[70%]",
+  80: "w-[80%]",
+  90: "w-[90%]",
+  100: "w-full",
+};
 
-  const polyline = coords.map((c) => `${c.x},${c.y}`).join(" ");
-  const first = coords[0];
-  const last = coords[coords.length - 1];
-  const area =
-    first && last
-      ? `${first.x},${height - padY} ${polyline} ${last.x},${height - padY}`
-      : "";
-
-  return { polyline, area, coords };
+function widthClassFor(current: number, target: number): string {
+  if (target <= 0 || current <= 0) return "w-0";
+  const pct = Math.min(100, Math.max(10, Math.round((current / target) * 10) * 10));
+  return WIDTH_BUCKET_CLASS[pct] ?? "w-[10%]";
 }
 
 export default async function AnalyticsPage() {
-  const hdrs = await headers();
-  const ownerLogin =
-    hdrs.get(VERIFIED_OWNER_HEADER) ??
-    hdrs.get("tailscale-user-login") ??
-    "owner@tailnet";
-  const snapshot = getStudioSnapshot();
+  const ownerLogin = await resolveOwnerLogin();
+  const data = await fetchLiveAnalytics(ownerLogin);
+  const { rlProgress } = data;
+  const tagEntries = Object.entries(rlProgress.recentFeedbackTags);
 
   return (
     <StudioShell
-      activeNav="analytics"
-      tierMode={snapshot.tierMode}
-      allowCloudAi={snapshot.allowCloudAi}
+      activeNav="performance"
+      tierMode={data.tierMode}
+      allowCloudAi={data.allowCloudAi}
       ownerLogin={ownerLogin}
     >
       <div className="space-y-8">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-medium text-amber-400">
-            <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Performance &amp; Learning</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
-            Retention &amp; Monetization
+        {/* Plain-English Header */}
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-studio-ink">
+            How Your Videos Are Doing
           </h1>
-          <p className="text-sm text-zinc-400 max-w-2xl">
-            Weekly YouTube and Instagram performance signals feeding the 80/20
-            Thompson Sampling hook &amp; style optimizer.
+          <p className="text-sm text-studio-muted max-w-2xl">
+            Track watch-through performance, see how your ratings teach the AI,
+            and log winning YouTube thumbnails.
           </p>
         </div>
 
-        {/* YouTube Retention & RPM Cards */}
-        <section aria-labelledby="yt-analytics-heading" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="yt-analytics-heading"
-              className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-100"
-            >
-              <PlayCircle className="h-4 w-4 text-rose-400" aria-hidden="true" />
-              <span>YouTube Performance (28-Day Rolling)</span>
-            </h2>
-            <span className="text-xs text-zinc-400">
-              Segmented by Long-Form vs. Shorts
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {snapshot.analytics.youtubeByContentType.map((segment) => {
-              const curve = buildCurvePoints(segment.retentionCurvePct);
-              return (
-                <div key={segment.contentType} className="studio-card p-5 space-y-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <span className="text-xs font-medium text-amber-400">
-                        {segment.contentType === "SHORTS" ? "9:16 Shorts" : "16:9 Long-Form"}
-                      </span>
-                      <h3 className="text-base font-semibold text-zinc-50 mt-0.5">
-                        {segment.label}
-                      </h3>
-                    </div>
-                    <div className="text-right tabular-nums">
-                      <div className="text-lg font-semibold text-emerald-300">
-                        ${segment.rpmUsd.toFixed(2)}{" "}
-                        <span className="text-xs font-normal text-zinc-400">RPM</span>
-                      </div>
-                      <div className="text-xs text-zinc-400">
-                        +{segment.subscribersGained.toLocaleString()} subs
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2.5 tabular-nums">
-                    <div className="studio-subcard p-3">
-                      <span className="text-[11px] text-zinc-400 block">Views</span>
-                      <span className="text-sm font-semibold text-zinc-100">
-                        {segment.views28d.toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="studio-subcard p-3">
-                      <span className="text-[11px] text-zinc-400 block">Avg View %</span>
-                      <span className="text-sm font-semibold text-amber-300">
-                        {segment.avgViewPercentage.toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="studio-subcard p-3">
-                      <span className="text-[11px] text-zinc-400 block">Avg Watch</span>
-                      <span className="text-sm font-semibold text-zinc-100">
-                        {segment.avgViewDurationSec}s
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Smooth SVG Retention Curve */}
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-[11px] text-zinc-400 tabular-nums">
-                      <span>Audience Retention</span>
-                      <span>100% → {segment.retentionCurvePct.at(-1)}%</span>
-                    </div>
-                    <svg
-                      role="img"
-                      aria-label={`${segment.label} audience retention curve`}
-                      viewBox="0 0 280 72"
-                      className="w-full h-20 rounded-xl bg-studio-bg border border-white/[0.06]"
-                    >
-                      <line
-                        x1="10"
-                        y1="22"
-                        x2="270"
-                        y2="22"
-                        className="stroke-white/[0.06]"
-                        strokeDasharray="3 3"
-                      />
-                      <line
-                        x1="10"
-                        y1="44"
-                        x2="270"
-                        y2="44"
-                        className="stroke-white/[0.06]"
-                        strokeDasharray="3 3"
-                      />
-                      <polygon
-                        points={curve.area}
-                        className="fill-amber-400/15"
-                      />
-                      <polyline
-                        fill="none"
-                        points={curve.polyline}
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="stroke-amber-400"
-                      />
-                      {curve.coords.map((pt, i) => (
-                        <circle
-                          key={`${segment.contentType}-pt-${i}`}
-                          cx={pt.x}
-                          cy={pt.y}
-                          r={i === curve.coords.length - 1 ? 3.5 : 2}
-                          className="fill-amber-300"
-                        />
-                      ))}
-                    </svg>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Instagram Reels Unified Insights */}
-        <section aria-labelledby="ig-insights-heading" className="studio-card overflow-hidden">
-          <div className="px-6 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+        {/* Visual AI Self-Improvement Progress */}
+        <section
+          aria-labelledby="ai-learning-heading"
+          data-testid="rl-status-strip"
+          className="studio-card p-6 space-y-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2
-                id="ig-insights-heading"
-                className="text-sm font-semibold text-zinc-100"
+                id="ai-learning-heading"
+                className="text-base font-semibold text-studio-ink flex items-center gap-2"
               >
-                Instagram Reels Insights
+                <Sparkles
+                  className="h-4 w-4 text-studio-accent-text"
+                  aria-hidden="true"
+                />
+                <span>AI Self-Improvement Progress</span>
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Unified views, 3-second skip rate, and save/share engagement
+              <p className="text-xs text-studio-muted mt-0.5">
+                Your ratings automatically teach the AI better hooks and pacing
+                over time.
               </p>
             </div>
-            <span className="studio-pill text-emerald-300 border-emerald-400/20 bg-emerald-500/10">
-              Active Graph v27 Metrics
+            <span className="studio-pill-safe tabular-nums">
+              {rlProgress.ratingsCollected} Ratings Collected
             </span>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
-              <thead>
-                <tr className="border-b border-white/[0.06] text-zinc-400 bg-white/[0.015]">
-                  <th className="py-3 pl-6 pr-4 font-medium">Reel</th>
-                  <th className="py-3 pr-4 font-medium">Views</th>
-                  <th className="py-3 pr-4 font-medium">Reach</th>
-                  <th className="py-3 pr-4 font-medium">3s Skip Rate</th>
-                  <th className="py-3 pr-4 font-medium">Avg Watch</th>
-                  <th className="py-3 pr-6 font-medium">Save + Share</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.05] text-zinc-200">
-                {snapshot.analytics.instagramReelsUnified.map((reel) => (
-                  <tr key={reel.episodeId} className="hover:bg-white/[0.02] transition-colors">
-                    <td className="py-3.5 pl-6 pr-4">
-                      <div className="font-medium text-zinc-100">{reel.title}</div>
-                      <div className="font-mono text-[11px] text-zinc-400 mt-0.5">
-                        {reel.episodeId}
-                      </div>
-                    </td>
-                    <td className="py-3.5 pr-4 font-semibold text-zinc-100">
-                      {reel.views.toLocaleString()}
-                    </td>
-                    <td className="py-3.5 pr-4 text-zinc-300">
-                      {reel.reach.toLocaleString()}
-                    </td>
-                    <td className="py-3.5 pr-4">
-                      <span className="rounded-md bg-amber-500/10 border border-amber-400/20 px-2 py-0.5 font-mono text-[11px] text-amber-300">
-                        {reel.reelsSkipRatePct.toFixed(1)}%
-                      </span>
-                    </td>
-                    <td className="py-3.5 pr-4 text-zinc-200">
-                      {reel.avgWatchTimeSec.toFixed(1)}s
-                    </td>
-                    <td className="py-3.5 pr-6 font-semibold text-emerald-300">
-                      {reel.saveShareRatePct.toFixed(1)}%
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Self-Improving RL Status (Layers 1–3) + Manual Studio A/B Winner Form */}
-        <section
-          aria-labelledby="rl-status-heading"
-          data-testid="rl-status-strip"
-          className="space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="rl-status-heading"
-              className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-100"
-            >
-              <Brain className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              <span>Self-Improving RL Status (Layers 1–3)</span>
-            </h2>
-            <span className="text-xs text-zinc-400">
-              Mandatory &gt;=20% exploration floor · HITL ticket always required
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="studio-card p-4 space-y-1.5">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-amber-400">
-                Layer 1 · Contextual Bandit
-              </span>
-              <p className="text-sm font-semibold text-zinc-100">
-                {snapshot.rlStatus.layer1BanditMode}
-              </p>
-              <p className="text-xs text-zinc-400">
-                {snapshot.rlStatus.layer1TrackedArms} arms ·{" "}
-                {snapshot.rlStatus.layer1ExplorationFloorPct}% explore floor +
-                beat-cliff attribution
-              </p>
-            </div>
-
-            <div className="studio-card p-4 space-y-1.5">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-300">
-                Layer 2 · Reflexion + GEPA
-              </span>
-              <p className="text-sm font-semibold text-zinc-100">
-                {snapshot.rlStatus.layer2GepaPolicyVersion} (
-                {snapshot.rlStatus.layer2LastEvalWinRatePct.toFixed(1)}% holdout)
-              </p>
-              <p className="text-xs text-zinc-400">
-                {snapshot.rlStatus.layer2ReflexionMemories} beat-cliff causal
-                critiques active in Pass 3/4
-              </p>
-            </div>
-
-            <div className="studio-card p-4 space-y-1.5">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-violet-300">
-                Layer 3 · 6 GB Offline QLoRA ORPO
-              </span>
-              <p className="text-sm font-semibold text-zinc-100">
-                {snapshot.rlStatus.layer3PreferencePairs} /{" "}
-                {snapshot.rlStatus.layer3OrpoThresholdPairs} Preference Pairs
-              </p>
-              <p className="text-xs text-zinc-400">
-                {snapshot.rlStatus.layer3ActiveModelTag}
-              </p>
-            </div>
-          </div>
-
-          <StudioAbWinnerForm />
-        </section>
-
-        {/* Weekly Bandit Rewards */}
-        <section aria-labelledby="bandit-heading" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="bandit-heading"
-              className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-100"
-            >
-              <TrendingUp className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              <span>Winning Hook &amp; Style Patterns (80/20 Bandit)</span>
-            </h2>
-            <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-              <Sparkles className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-              Promotes top exemplars weekly
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {snapshot.analytics.banditRewards.map((row) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Milestone 1: Smart Prompt Tuning (25 ratings) */}
+            <div className="studio-subcard p-4 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-studio-ink">
+                  Automatic Script &amp; Hook Tuning
+                </span>
+                <span
+                  data-testid="rl-gepa-progress"
+                  className="font-semibold text-studio-accent-text tabular-nums"
+                >
+                  {rlProgress.ratingsCollected} / {rlProgress.gepaTarget}
+                </span>
+              </div>
               <div
-                key={`${row.dimensionType}-${row.dimensionKey}`}
-                className="studio-card p-4 space-y-3"
+                role="progressbar"
+                aria-label="Ratings collected toward automatic script tuning"
+                aria-valuenow={Math.min(
+                  rlProgress.ratingsCollected,
+                  rlProgress.gepaTarget,
+                )}
+                aria-valuemin={0}
+                aria-valuemax={rlProgress.gepaTarget}
+                className="h-2 w-full rounded-full bg-studio-border overflow-hidden"
               >
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="uppercase tracking-wider text-zinc-400">
-                    {row.dimensionType.replace(/_/g, " ")}
+                <div
+                  className={`h-full rounded-full bg-studio-accent transition-all ${widthClassFor(
+                    rlProgress.ratingsCollected,
+                    rlProgress.gepaTarget,
+                  )}`}
+                />
+              </div>
+              <p className="text-xs text-studio-muted">
+                {rlProgress.layer2Ready
+                  ? "Ready! The studio has enough ratings to automatically refine prompts."
+                  : `Rate ${Math.max(0, rlProgress.gepaTarget - rlProgress.ratingsCollected)} more videos to unlock automatic prompt improvements.`}
+              </p>
+            </div>
+
+            {/* Milestone 2: Custom Local Model Training (100 ratings) */}
+            <div className="studio-subcard p-4 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-studio-ink">
+                  Personal Style Training (Local)
+                </span>
+                <span
+                  data-testid="rl-orpo-progress"
+                  className="font-semibold text-studio-safe-text tabular-nums"
+                >
+                  {rlProgress.ratingsCollected} / {rlProgress.orpoTarget}
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Ratings collected toward personal local AI training"
+                aria-valuenow={Math.min(
+                  rlProgress.ratingsCollected,
+                  rlProgress.orpoTarget,
+                )}
+                aria-valuemin={0}
+                aria-valuemax={rlProgress.orpoTarget}
+                className="h-2 w-full rounded-full bg-studio-border overflow-hidden"
+              >
+                <div
+                  className={`h-full rounded-full bg-studio-safe-text transition-all ${widthClassFor(
+                    rlProgress.ratingsCollected,
+                    rlProgress.orpoTarget,
+                  )}`}
+                />
+              </div>
+              <p className="text-xs text-studio-muted">
+                {rlProgress.layer3Ready
+                  ? "Ready! You have enough ratings to fine-tune your local story writer."
+                  : `Collect ${Math.max(0, rlProgress.orpoTarget - rlProgress.ratingsCollected)} more ratings to train a personalized local writer on jarvis.`}
+              </p>
+            </div>
+          </div>
+
+          {tagEntries.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-studio-border">
+              <span className="text-xs font-medium text-studio-muted block">
+                Most common notes you have shared:
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {tagEntries.map(([tag, count]) => (
+                  <span key={tag} className="studio-pill tabular-nums">
+                    <span>{TAG_FRIENDLY[tag] ?? tag.replace(/_/g, " ")}</span>
+                    <span className="font-semibold text-studio-ink">
+                      ×{count}
+                    </span>
                   </span>
-                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-zinc-200 font-medium">
-                    {row.allocationMode}
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Record YouTube A/B Winner Form */}
+        <StudioAbWinnerForm />
+
+        {/* Channel Performance Overview */}
+        <section aria-labelledby="channel-perf-heading" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2
+                id="channel-perf-heading"
+                className="text-base font-semibold text-studio-ink flex items-center gap-2"
+              >
+                <PlayCircle
+                  className="h-4 w-4 text-studio-accent-text"
+                  aria-hidden="true"
+                />
+                <span>YouTube &amp; Instagram Benchmarks</span>
+              </h2>
+              <p className="text-xs text-studio-muted mt-0.5">
+                {data.snapshotsCount > 0
+                  ? `${data.snapshotsCount} live performance snapshots synced from your channels.`
+                  : "Sample goals shown until your first published videos gather 48-hour metrics."}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {data.baseline.youtubeByContentType.map((segment) => (
+              <div key={segment.contentType} className="studio-card p-5 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-semibold text-studio-accent-text">
+                      {segment.contentType === "SHORTS"
+                        ? "Vertical Shorts (9:16)"
+                        : "Full YouTube Videos (16:9)"}
+                    </span>
+                    <h3 className="text-base font-semibold text-studio-ink mt-0.5">
+                      {segment.label}
+                    </h3>
+                  </div>
+                  <span className="studio-pill-safe tabular-nums">
+                    ${segment.rpmUsd.toFixed(2)} / 1k views
                   </span>
                 </div>
-                <p className="text-sm font-medium text-zinc-100 break-words">
-                  {row.dimensionKey.replace(/_/g, " ")}
-                </p>
-                <div className="grid grid-cols-2 gap-2 pt-1 text-xs tabular-nums border-t border-white/[0.06]">
-                  <div>
-                    <span className="text-zinc-400 block text-[11px]">Reward</span>
-                    <span className="text-emerald-300 font-semibold">
-                      {row.compositeReward.toFixed(2)}
+
+                <div className="grid grid-cols-3 gap-2.5 tabular-nums">
+                  <div className="studio-subcard p-3">
+                    <span className="text-[11px] text-studio-muted block">
+                      Views
+                    </span>
+                    <span className="text-sm font-semibold text-studio-ink">
+                      {segment.views28d.toLocaleString()}
                     </span>
                   </div>
-                  <div>
-                    <span className="text-zinc-400 block text-[11px]">Save / Share</span>
-                    <span className="text-zinc-100 font-semibold">
-                      {row.ewmaSaveSharePct.toFixed(1)}%{" "}
-                      <span className="text-zinc-400 font-normal">(n={row.sampleCount})</span>
+                  <div className="studio-subcard p-3">
+                    <span className="text-[11px] text-studio-muted block">
+                      Watched %
+                    </span>
+                    <span className="text-sm font-semibold text-studio-accent-text">
+                      {segment.avgViewPercentage.toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="studio-subcard p-3">
+                    <span className="text-[11px] text-studio-muted block">
+                      Avg Time
+                    </span>
+                    <span className="text-sm font-semibold text-studio-ink">
+                      {segment.avgViewDurationSec}s
                     </span>
                   </div>
                 </div>
@@ -364,6 +265,62 @@ export default async function AnalyticsPage() {
             ))}
           </div>
         </section>
+
+        {/* Collapsible Technical AI Learning Details Drawer */}
+        <details
+          data-testid="technical-rl-drawer"
+          className="studio-card p-5 group"
+        >
+          <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-studio-muted hover:text-studio-ink">
+            <span className="inline-flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-studio-accent-text" aria-hidden="true" />
+              <span>Technical AI Learning Details</span>
+            </span>
+            <ChevronDown
+              className="h-4 w-4 transition-transform group-open:rotate-180"
+              aria-hidden="true"
+            />
+          </summary>
+
+          <div className="mt-4 pt-4 border-t border-studio-border space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="studio-subcard p-3.5 space-y-1">
+                <span className="text-studio-muted block">
+                  Layer 1 · Hook &amp; Style Explorer
+                </span>
+                <span className="font-semibold text-studio-ink">
+                  {rlProgress.layer1Active ? "Active (80/20 split)" : "Idle"}
+                </span>
+                <span className="text-[11px] text-studio-muted block">
+                  Balances top-performing styles with 20% fresh experiments
+                </span>
+              </div>
+              <div className="studio-subcard p-3.5 space-y-1">
+                <span className="text-studio-muted block">
+                  Saved Video Trajectories
+                </span>
+                <span className="font-semibold text-studio-ink tabular-nums">
+                  {rlProgress.trajectoriesCount} episodes ·{" "}
+                  {rlProgress.retentionCurvesCount} retention curves
+                </span>
+                <span className="text-[11px] text-studio-muted block">
+                  Used to spot exact moments where viewers drop off
+                </span>
+              </div>
+              <div className="studio-subcard p-3.5 space-y-1">
+                <span className="text-studio-muted block">
+                  Human Approval Safeguard
+                </span>
+                <span className="font-semibold text-studio-safe-text">
+                  Always Required
+                </span>
+                <span className="text-[11px] text-studio-muted block">
+                  AI learning adjusts drafts only; never auto-publishes
+                </span>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
     </StudioShell>
   );

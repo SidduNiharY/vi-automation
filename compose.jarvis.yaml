@@ -1,0 +1,28 @@
+# Portable jarvis coexistence override attaching ONLY vi-worker and vi-api
+# to TechRadarBrain's private internal LLM guard network (zero outbound NAT,
+# zero edits to TechRadarBrain, VSEC-40 blackout + flock still enforced in code).
+#
+# Usage on jarvis:
+#   docker compose -f compose.yaml -f compose.jarvis.yaml --profile web up -d
+
+services:
+  vi-worker:
+    networks:
+      - vi_db
+      - vi_core
+      - techradar_edge_llm
+    environment:
+      VI_OLLAMA_BASE_URL: "http://techradar-ollama-guard-1:11435"
+
+  vi-api:
+    networks:
+      - vi_db
+      - vi_core
+      - vi_web_internal
+      - techradar_edge_llm
+    environment:
+      VI_OLLAMA_BASE_URL: "http://techradar-ollama-guard-1:11435"
+
+networks:
+  techradar_edge_llm:
+    external: true

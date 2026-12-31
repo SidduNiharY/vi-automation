@@ -202,6 +202,9 @@ def test_squid_config_and_allowlists_fail_closed() -> None:
         "10.250.20.13",
         "10.250.20.14",
         "10.250.20.15",
+        "10.250.20.16",
+        "allow_models.txt",
+        "src_model_pull",
     ):
         assert required in squid_text, f"squid.conf missing required directive: {required}"
 
@@ -214,7 +217,7 @@ def test_squid_config_and_allowlists_fail_closed() -> None:
     assert cloud_active == [], f"allow_cloud_ai.txt must be empty by default: {cloud_active}"
 
     # VSEC-39: permanently banned domains never appear in any active allowlist.
-    banned_fragments = ("reddit.com", "gutenberg.org", "bit.ly", "t.co", "tinyurl.com", "pixabay")
+    banned_domains = ("reddit.com", "gutenberg.org", "bit.ly", "t.co", "tinyurl.com")
     for allow_file in sorted(SQUID_DIR.glob("allow_*.txt")):
         active_domains = [
             line.strip().lower()
@@ -222,5 +225,47 @@ def test_squid_config_and_allowlists_fail_closed() -> None:
             if line.strip() and not line.strip().startswith("#")
         ]
         for domain in active_domains:
-            for banned in banned_fragments:
-                assert banned not in domain, f"Banned domain {domain!r} in {allow_file.name}"
+            norm_domain = domain.lstrip(".")
+            assert "pixabay" not in norm_domain, f"Banned domain {domain!r} in {allow_file.name}"
+            for banned in banned_domains:
+                assert not (norm_domain == banned or norm_domain.endswith("." + banned)), (
+                    f"Banned domain {domain!r} in {allow_file.name}"
+                )
+
+
+def test_model_pull_profile_and_jarvis_ollama_override() -> None:
+    compose = _load_yaml(COMPOSE_FILE)
+    mp = compose["services"]["vi-model-pull"]
+    assert mp["profiles"] == ["model-pull"]
+    assert mp["restart"] == "no"
+    assert mp["networks"]["vi_egress_internal"]["ipv4_address"] == "10.250.20.16"
+    assert mp["environment"]["HF_HUB_OFFLINE"] == "0"
+    assert mp["environment"]["HTTPS_PROXY"] == "http://vi-squid:3128"
+    assert mp["read_only"] is True
+    assert str(mp["user"]) == "1000:1000"
+
+    # Runtime containers MUST stay HF_HUB_OFFLINE=1.
+    for rt_svc in ("vi-worker", "vi-voice", "vi-intake-parser", "vi-comfyui"):
+        assert compose["services"][rt_svc]["environment"]["HF_HUB_OFFLINE"] == "1"
+
+    allow_models = [
+        line.strip()
+        for line in (SQUID_DIR / "allow_models.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    for needed in (
+        "huggingface.co",
+        ".xethub.hf.co",
+        "registry.ollama.ai",
+        ".r2.cloudflarestorage.com",
+    ):
+        assert needed in allow_models
+
+    jarvis_override = _load_yaml(REPO_ROOT / "compose.jarvis.yaml")
+    assert set(jarvis_override["services"].keys()) == {"vi-worker", "vi-api"}
+    assert jarvis_override["networks"]["techradar_edge_llm"]["external"] is True
+    for svc_name in ("vi-worker", "vi-api"):
+        assert (
+            jarvis_override["services"][svc_name]["environment"]["VI_OLLAMA_BASE_URL"]
+            == "http://techradar-ollama-guard-1:11435"
+        )

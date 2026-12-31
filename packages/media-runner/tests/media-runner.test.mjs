@@ -38,6 +38,11 @@ import {
   analyzeLoopSeam,
   runOilMotionProductionGate,
 } from "../src/oil-motion-qa.mjs";
+import {
+  buildMasterCompositeArgs,
+  buildOfflineBeatSceneHtml,
+  buildReviewProxyArgs,
+} from "../render-worker.mjs";
 import "../assets/vendor/d3-geo-topojson.js";
 
 const VID3Geo = globalThis.VID3Geo;
@@ -337,4 +342,60 @@ test("verifies oil-motion-qa seamless loop seam and alpha-matte edge checks", ()
   });
   assert.equal(gateFail.passed, false);
   assert.ok(gateFail.recommendations.length >= 2);
+});
+
+test("render-worker builds offline safe-zone beat HTML and 60fps CFR FFmpeg composite args", () => {
+  const html = buildOfflineBeatSceneHtml({
+    beat: {
+      beat_id: "b01",
+      act: "hook",
+      speaker_id: "challenger",
+      narration: "Zero external fonts or CDN scripts allowed.",
+      on_screen_title: "LOCAL STUDIO",
+      visual_cue: "Notification highlight",
+      frame_style: "frame-macos-notification",
+      accent_color: "#38bdf8",
+    },
+    job: {
+      episode_id: "ep-20261231-12345678",
+      title: "Offline Renderer Test",
+      channel_profile_id: "tech_ai_explainers",
+      width: 1080,
+      height: 1920,
+    },
+    beatIndex: 0,
+    totalBeats: 6,
+  });
+  assert.doesNotMatch(html, /https?:\/\//i);
+  assert.match(html, /Liberation Sans/);
+  assert.match(html, /CHALLENGER/);
+  assert.match(html, /data-safe-zone="shorts"/);
+
+  const masterCmd = buildMasterCompositeArgs({
+    beatPngs: ["/tmp/b0.png", "/tmp/b1.png"],
+    beatDurations: [3.0, 3.2],
+    narrationWavPath: "/tmp/narration.wav",
+    masterMp4Path: "/tmp/short_9x16_master.mp4",
+    width: 1080,
+    height: 1920,
+    fps: 60,
+  });
+  assert.ok(masterCmd.args.includes("-r") && masterCmd.args.includes("60"));
+  assert.ok(masterCmd.args.includes("cfr"));
+  assert.ok(masterCmd.args.includes("+faststart"));
+  assert.ok(masterCmd.args.includes("-map_metadata"));
+  const filterIdx = masterCmd.args.indexOf("-filter_complex");
+  assert.match(masterCmd.args[filterIdx + 1], /zoompan=/);
+  assert.match(masterCmd.args[filterIdx + 1], /xfade=/);
+  assert.match(masterCmd.args[filterIdx + 1], /sidechaincompress=/);
+  assert.match(masterCmd.args[filterIdx + 1], /loudnorm=I=-14/);
+
+  const proxyCmd = buildReviewProxyArgs({
+    masterMp4Path: "/tmp/short_9x16_master.mp4",
+    proxyMp4Path: "/tmp/short_9x16_proxy.mp4",
+    width: 1080,
+    height: 1920,
+  });
+  assert.ok(proxyCmd.args.includes("+faststart"));
+  assert.match(proxyCmd.args[proxyCmd.args.indexOf("-vf") + 1], /scale=720:1280/);
 });

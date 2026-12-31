@@ -7,6 +7,7 @@ import hmac
 import os
 import re
 import secrets
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -17,14 +18,33 @@ from urllib.parse import urlsplit
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from vi_automation.api.ollama_hooks import (
+    OLLAMA_HOOK_MODEL,
+    OllamaTransport,
+    build_deterministic_hook_candidates,
+    count_allow_cloud_ai_domains,
+    generate_ollama_hooks,
+    load_models_inventory,
+    probe_ollama_tags,
+)
 from vi_automation.db.models import (
+    BeatRetentionCurve,
+    ConfirmationTicketRow,
+    Episode,
+    EpisodeMetricsSnapshotRow,
+    EpisodeStageCheckpoint,
+    EpisodeTrajectory,
     GenerationJob,
     HumanPreference,
     LoreEntry,
+    MediaAssetLedger,
+    OAuthTokenStateRow,
+    PublishOutboxRow,
     StoryCluster,
+    TemplatePerformanceScoreRow,
 )
 from vi_automation.db.session import build_database_url_from_env, create_sync_engine
 from vi_automation.publisher.outbox import sign_confirmation_ticket
@@ -36,7 +56,10 @@ from vi_automation.schemas.publish import (
     Platform,
     PublishOutboxEntry,
     PublishStatus,
+    make_idempotency_key,
 )
+from vi_automation.security.disk_guard import DEFAULT_MIN_FREE_DISK_GB, check_disk_space
+from vi_automation.security.gpu_arbiter import is_in_blackout_window
 
 MAX_MAC_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MiB cap (VSEC-21 / VSEC-36)
 _MEDIA_STREAM_CHUNK_BYTES = 256 * 1024  # 256 KiB chunked Range streaming (U20)
@@ -215,48 +238,117 @@ def _stream_file_slice(path: Path, *, start: int, length: int) -> Iterator[bytes
             yield chunk
 
 
+_ACTIVE_JOB_STATUSES: frozenset[str] = frozenset({"queued", "running", "awaiting_hook_pick"})
+
+_ACTION_TO_STAGE: dict[str, str] = {
+    "approve_draft": "approved_draft",
+    "approve_scheduled": "approved_scheduled",
+    "reject": "rejected",
+}
+
+_STARTER_CONCEPTS: tuple[dict[str, Any], ...] = (
+    {
+        "concept_id": "starter-cluster-local-slm-video",
+        "source_kind": "cluster",
+        "channel_profile_id": "tech_ai_explainers",
+        "title": "Why a 6 GB Laptop GPU Can Now Outperform Cloud Video Pipelines",
+        "summary": (
+            "Walk through sequential VRAM handoff, 60fps browser compositing, and zero-cost "
+            "offline storytelling."
+        ),
+        "source_count": 3,
+        "status": "starter",
+        "is_starter": True,
+    },
+    {
+        "concept_id": "starter-cluster-science-light-trap",
+        "source_kind": "cluster",
+        "channel_profile_id": "curious_science_history",
+        "title": "How Ancient Glassmakers Built Nano-Optics 1,600 Years Before Lasers",
+        "summary": (
+            "Explore the Lycurgus Cup dichroic nanoparticles and why Roman artisans stumbled "
+            "onto plasmonic color."
+        ),
+        "source_count": 2,
+        "status": "starter",
+        "is_starter": True,
+    },
+    {
+        "concept_id": "starter-vault-zero-trust-sandboxes",
+        "source_kind": "techradar_vault",
+        "channel_profile_id": "tech_ai_explainers",
+        "title": "Inside a Zero-Trust AI Sandbox: Splitting Readers, Writers, and Publishers",
+        "summary": (
+            "Show how CaMeL dual-LLM isolation and no-network render containers stop prompt "
+            "injection cold."
+        ),
+        "source_count": 1,
+        "status": "starter",
+        "is_starter": True,
+    },
+    {
+        "concept_id": "starter-lore-orbital-tether-silence",
+        "source_kind": "lore_bible",
+        "channel_profile_id": "scifi_original_shorts",
+        "title": "The Night Orbital Tether Zero Lost Gravity for Eleven Seconds",
+        "summary": (
+            "Original sci-fi short following Commander Mira during an impossible counterweight "
+            "oscillation."
+        ),
+        "source_count": 1,
+        "status": "starter",
+        "is_starter": True,
+    },
+)
+
+
+def _default_status_dir() -> Path:
+    configured = os.environ.get("VI_STATUS_DIR", "").strip()
+    if configured:
+        return Path(configured)
+    docker_status = Path("/data/status")
+    if docker_status.exists():
+        return docker_status
+    return Path("data/status")
+
+
+def _inspect_media_availability(review_out_dir: Path, episode_id: str) -> dict[str, bool]:
+    """Safely check which preview/master artifacts exist without following symlinks."""
+    availability = {variant: False for variant in _MEDIA_VARIANT_FILES}
+    if not _EPISODE_ID_RE.match(episode_id):
+        return availability
+    if not review_out_dir.exists() or review_out_dir.is_symlink():
+        return availability
+
+    episode_dir = review_out_dir / episode_id
+    if not episode_dir.exists() or episode_dir.is_symlink() or not episode_dir.is_dir():
+        return availability
+
+    root_resolved = review_out_dir.resolve()
+    if not episode_dir.resolve().is_relative_to(root_resolved):
+        return availability
+
+    for variant, (filenames, _media_type) in _MEDIA_VARIANT_FILES.items():
+        for candidate_name in filenames:
+            candidate = episode_dir / candidate_name
+            if candidate.is_symlink():
+                continue
+            if candidate.exists() and candidate.is_file():
+                try:
+                    if candidate.resolve().is_relative_to(root_resolved):
+                        availability[variant] = True
+                        break
+                except OSError:
+                    continue
+    return availability
+
+
+def _normalize_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
 def _build_default_hook_candidates(title: str) -> list[dict[str, Any]]:
-    return [
-        {
-            "index": 0,
-            "archetype": "contrarian_stat",
-            "hook_text": f"Most automation stacks break on {title} — here is the 60fps local fix.",
-            "judge_score": 9.1,
-            "rationale": "Strong immediate stakes and concrete payoff within 1.5s.",
-        },
-        {
-            "index": 1,
-            "archetype": "mystery_reveal",
-            "hook_text": (
-                f"One overlooked boundary inside {title} decides whether it scales or crashes."
-            ),
-            "judge_score": 8.7,
-            "rationale": "Curiosity gap designed for vertical retention hold.",
-        },
-        {
-            "index": 2,
-            "archetype": "before_after_benchmark",
-            "hook_text": (
-                f"Before this change, {title} stalled. Watch the exact mechanism that fixed it."
-            ),
-            "judge_score": 8.4,
-            "rationale": "Clear before/after framing for Archify morph clips.",
-        },
-        {
-            "index": 3,
-            "archetype": "direct_challenge",
-            "hook_text": f"Stop treating {title} like a slideshow — isolate every layer properly.",
-            "judge_score": 8.2,
-            "rationale": "Direct imperative opener with fast cadence.",
-        },
-        {
-            "index": 4,
-            "archetype": "visual_paradox",
-            "hook_text": f"How does a 6 GB laptop GPU beat bloated cloud pipelines on {title}?",
-            "judge_score": 8.6,
-            "rationale": "Hardware contrast drives high saves and rewatches.",
-        },
-    ]
+    return build_deterministic_hook_candidates(title)
 
 
 class EpisodeRegistrationRequest(BaseModel):
@@ -313,6 +405,8 @@ class PreviewHooksRequest(BaseModel):
     channel_profile_id: str = Field(min_length=2, max_length=64)
     source_kind: Literal["cluster", "techradar_vault", "lore_bible", "custom_prompt"] = "cluster"
     concept_title: str = Field(min_length=3, max_length=512)
+    notes: str = Field(default="", max_length=4000)
+    target_format: Literal["short_9x16", "long_16x9"] = "short_9x16"
     recipe: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -370,6 +464,13 @@ class ApiState:
     profiles_dir: Path = Path("config/profiles")
     mac_uploads_dir: Path = Path("data/mac-uploads")
     review_out_dir: Path = Path("data/review-out")
+    model_catalog_path: Path = Path("config/model_catalog.yaml")
+    status_dir: Path = Path("data/status")
+    allow_cloud_ai_path: Path = Path("infra/squid/allow_cloud_ai.txt")
+    ollama_base_url: str | None = None
+    ollama_client: OllamaTransport | None = None
+    disk_usage_fn: Callable[[Path], Any] | None = None
+    blackout_checker: Callable[[], bool] | None = None
     session_factory: Callable[[], Session] | None = None
     episodes: dict[str, PublishOutboxEntry] = field(default_factory=dict)
     tickets: dict[str, ConfirmationTicket] = field(default_factory=dict)
@@ -391,6 +492,34 @@ def _auto_session_factory_from_env() -> Callable[[], Session] | None:
         return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     except Exception:
         return None
+
+
+def _get_nvme_stats(api_state: ApiState) -> tuple[float, float]:
+    """Return `(nvme_free_gb, nvme_total_gb)` for the data partition without failing."""
+    candidates = (
+        api_state.review_out_dir,
+        api_state.review_out_dir.parent,
+        Path("/data"),
+        Path("."),
+    )
+    target = next((p for p in candidates if p.exists()), Path("."))
+    try:
+        disk = check_disk_space(
+            target,
+            min_free_gb=DEFAULT_MIN_FREE_DISK_GB,
+            usage_fn=api_state.disk_usage_fn,
+            raise_on_low=False,
+        )
+        total_gb = round(disk.total_bytes / (1024**3), 2)
+        return disk.free_gb, total_gb
+    except OSError:
+        return 0.0, 0.0
+
+
+def _is_gpu_blackout_active(api_state: ApiState) -> bool:
+    if api_state.blackout_checker is not None:
+        return bool(api_state.blackout_checker())
+    return is_in_blackout_window()
 
 
 def _serialize_job_row(row: GenerationJob) -> dict[str, Any]:
@@ -415,6 +544,209 @@ def _serialize_job_row(row: GenerationJob) -> dict[str, Any]:
     }
 
 
+def _extract_visual_grammars(spec: dict[str, Any]) -> list[str]:
+    raw_grammars = spec.get("visual_grammars")
+    if isinstance(raw_grammars, list):
+        return [str(g) for g in raw_grammars if g]
+    beats = spec.get("beats")
+    if isinstance(beats, list):
+        seen: list[str] = []
+        for beat in beats:
+            if not isinstance(beat, dict):
+                continue
+            grammar = beat.get("visual_grammar") or beat.get("frame_style")
+            if grammar and str(grammar) not in seen:
+                seen.append(str(grammar))
+        return seen
+    return []
+
+
+def _serialize_db_episode(
+    row: Episode,
+    *,
+    review_out_dir: Path,
+    outbox: PublishOutboxRow | None = None,
+    checkpoint_sha: str | None = None,
+    assets: list[MediaAssetLedger] | None = None,
+) -> dict[str, Any]:
+    spec = row.story_spec_json if isinstance(row.story_spec_json, dict) else {}
+    media_availability = _inspect_media_availability(review_out_dir, row.episode_id)
+
+    artifact_sha = ""
+    if outbox is not None and outbox.artifact_sha256:
+        artifact_sha = outbox.artifact_sha256
+    elif isinstance(spec.get("artifact_sha256"), str) and spec["artifact_sha256"]:
+        artifact_sha = spec["artifact_sha256"]
+    elif checkpoint_sha:
+        artifact_sha = checkpoint_sha
+
+    raw_formats = spec.get("formats") or spec.get("target_formats")
+    if isinstance(raw_formats, list) and raw_formats:
+        formats = [str(f) for f in raw_formats if f]
+    else:
+        formats = []
+        if media_availability["short_9x16_proxy"] or media_availability["short_9x16_master"]:
+            formats.append("short_9x16")
+        if media_availability["long_16x9_proxy"]:
+            formats.append("long_16x9")
+        if not formats:
+            formats = ["short_9x16"]
+
+    qa_layers = spec.get("qa_layers")
+    if not isinstance(qa_layers, (dict, list)):
+        qa_layers = spec.get("qa_summary") if isinstance(spec.get("qa_summary"), dict) else {}
+
+    license_ledger: list[dict[str, Any]]
+    raw_ledger = spec.get("license_ledger")
+    if isinstance(raw_ledger, list) and raw_ledger:
+        license_ledger = [item for item in raw_ledger if isinstance(item, dict)]
+    elif assets:
+        license_ledger = [
+            {
+                "asset_id": a.asset_id,
+                "source_platform": a.source_platform,
+                "license_code": a.license_code,
+                "commercial_cleared": a.commercial_cleared,
+                "attribution_line": a.attribution_line,
+            }
+            for a in assets
+        ]
+    else:
+        license_ledger = []
+
+    return {
+        "episode_id": row.episode_id,
+        "title": row.title,
+        "channel_profile_id": row.channel_profile_id,
+        "stage": row.status,
+        "status": row.status,
+        "artifact_sha256": artifact_sha,
+        "formats": formats,
+        "visual_grammars": _extract_visual_grammars(spec),
+        "qa_layers": qa_layers,
+        "license_ledger": license_ledger,
+        "synthetic_media_disclosure": bool(row.contains_realistic_synthetic_media),
+        "contains_synthetic_media": bool(row.contains_realistic_synthetic_media),
+        "duration_sec": spec.get("duration_sec"),
+        "fps": spec.get("fps"),
+        "media_availability": media_availability,
+        "created_at": row.created_at.isoformat(),
+        "updated_at": row.updated_at.isoformat() if row.updated_at else row.created_at.isoformat(),
+    }
+
+
+def _serialize_memory_episode(entry: PublishOutboxEntry, *, review_out_dir: Path) -> dict[str, Any]:
+    dumped = entry.model_dump(mode="json")
+    media_availability = _inspect_media_availability(review_out_dir, entry.episode_id)
+    dumped.setdefault("stage", entry.status.value)
+    dumped.setdefault("channel_profile_id", "tech_ai_explainers")
+    dumped.setdefault("formats", [entry.platform.value])
+    dumped.setdefault("visual_grammars", [])
+    dumped.setdefault("qa_layers", {})
+    dumped.setdefault("license_ledger", [])
+    dumped.setdefault("synthetic_media_disclosure", entry.contains_synthetic_media)
+    dumped["media_availability"] = media_availability
+    return dumped
+
+
+def _query_db_episodes(
+    session: Session, *, review_out_dir: Path, limit: int = 50
+) -> list[dict[str, Any]]:
+    rows = session.scalars(select(Episode).order_by(Episode.created_at.desc()).limit(limit)).all()
+    if not rows:
+        return []
+
+    episode_ids = [r.episode_id for r in rows]
+    ep_pk_ids = [r.id for r in rows]
+
+    outbox_rows = session.scalars(
+        select(PublishOutboxRow)
+        .where(PublishOutboxRow.episode_id.in_(episode_ids))
+        .order_by(PublishOutboxRow.updated_at.desc())
+    ).all()
+    outbox_by_ep: dict[str, PublishOutboxRow] = {}
+    for ob in outbox_rows:
+        outbox_by_ep.setdefault(ob.episode_id, ob)
+
+    ckpt_rows = session.scalars(
+        select(EpisodeStageCheckpoint)
+        .where(
+            EpisodeStageCheckpoint.episode_id.in_(episode_ids),
+            EpisodeStageCheckpoint.artifact_sha256.is_not(None),
+        )
+        .order_by(EpisodeStageCheckpoint.updated_at.desc())
+    ).all()
+    ckpt_sha_by_ep: dict[str, str] = {}
+    for ckpt in ckpt_rows:
+        if ckpt.artifact_sha256:
+            ckpt_sha_by_ep.setdefault(ckpt.episode_id, ckpt.artifact_sha256)
+
+    asset_rows = session.scalars(
+        select(MediaAssetLedger).where(MediaAssetLedger.episode_id.in_(ep_pk_ids))
+    ).all()
+    assets_by_ep_pk: dict[int, list[MediaAssetLedger]] = {}
+    for asset in asset_rows:
+        if asset.episode_id is not None:
+            assets_by_ep_pk.setdefault(asset.episode_id, []).append(asset)
+
+    return [
+        _serialize_db_episode(
+            row,
+            review_out_dir=review_out_dir,
+            outbox=outbox_by_ep.get(row.episode_id),
+            checkpoint_sha=ckpt_sha_by_ep.get(row.episode_id),
+            assets=assets_by_ep_pk.get(row.id),
+        )
+        for row in rows
+    ]
+
+
+def _serialize_snapshot_row(row: EpisodeMetricsSnapshotRow) -> dict[str, Any]:
+    return {
+        "snapshot_id": row.snapshot_id,
+        "episode_id": row.episode_id,
+        "platform": row.platform,
+        "window": row.window,
+        "creator_content_type": row.creator_content_type,
+        "views": row.views,
+        "estimated_minutes_watched": row.estimated_minutes_watched,
+        "average_view_percentage": row.average_view_percentage,
+        "subscribers_gained": row.subscribers_gained,
+        "estimated_revenue_usd": row.estimated_revenue_usd,
+        "reels_skip_rate": row.reels_skip_rate,
+        "ig_reels_avg_watch_time_s": row.ig_reels_avg_watch_time_s,
+        "reach": row.reach,
+        "saved": row.saved,
+        "shares": row.shares,
+        "captured_at": row.captured_at.isoformat(),
+    }
+
+
+def _serialize_template_score_row(row: TemplatePerformanceScoreRow) -> dict[str, Any]:
+    return {
+        "profile_id": row.profile_id,
+        "visual_grammar_key": row.visual_grammar_key,
+        "hook_archetype": row.hook_archetype,
+        "alpha": row.alpha,
+        "beta": row.beta,
+        "ewma_reward": row.ewma_reward,
+        "sample_count": row.sample_count,
+        "updated_at": row.updated_at.isoformat(),
+    }
+
+
+def _serialize_oauth_row(row: OAuthTokenStateRow) -> dict[str, Any]:
+    return {
+        "provider": row.provider,
+        "mode": row.mode,
+        "issued_at": row.issued_at.isoformat(),
+        "expires_at": row.expires_at.isoformat(),
+        "refresh_at_day": row.refresh_at_day,
+        "needs_refresh": row.needs_refresh,
+        "warning_message": row.warning_message,
+    }
+
+
 def create_api_app(state: ApiState | None = None) -> FastAPI:
     """Construct the model-free FastAPI backend (`vi-api`)."""
     api_state = state or ApiState(
@@ -426,6 +758,14 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
         ),
         allow_cloud_ai=os.environ.get("VI_ALLOW_CLOUD_AI", "false").strip().lower() == "true",
         review_out_dir=Path(os.environ.get("VI_REVIEW_OUT_DIR", "data/review-out")),
+        model_catalog_path=Path(
+            os.environ.get("VI_MODEL_CATALOG_PATH", "config/model_catalog.yaml")
+        ),
+        status_dir=_default_status_dir(),
+        allow_cloud_ai_path=Path(
+            os.environ.get("VI_ALLOW_CLOUD_AI_PATH", "infra/squid/allow_cloud_ai.txt")
+        ),
+        ollama_base_url=os.environ.get("VI_OLLAMA_BASE_URL", "").strip() or None,
         session_factory=_auto_session_factory_from_env(),
     )
 
@@ -469,18 +809,70 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
     @app.get("/v1/overview", dependencies=[Depends(require_bff_token)])
     @app.get("/api/v1/overview", dependencies=[Depends(require_bff_token)])
     async def get_overview() -> dict[str, object]:
+        nvme_free_gb, nvme_total_gb = _get_nvme_stats(api_state)
+        gpu_blackout_active = _is_gpu_blackout_active(api_state)
+
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                episodes_list = _query_db_episodes(
+                    session, review_out_dir=api_state.review_out_dir, limit=50
+                )
+                recent_job_rows = session.scalars(
+                    select(GenerationJob).order_by(GenerationJob.created_at.desc()).limit(10)
+                ).all()
+                recent_jobs = [_serialize_job_row(r) for r in recent_job_rows]
+                active_jobs_count = int(
+                    session.scalar(
+                        select(func.count(GenerationJob.id)).where(
+                            GenerationJob.status.in_(tuple(_ACTIVE_JOB_STATUSES))
+                        )
+                    )
+                    or 0
+                )
+        else:
+            episodes_list = [
+                _serialize_memory_episode(ep, review_out_dir=api_state.review_out_dir)
+                for ep in api_state.episodes.values()
+            ]
+            recent_jobs = sorted(
+                api_state.jobs.values(),
+                key=lambda item: str(item.get("created_at", "")),
+                reverse=True,
+            )[:10]
+            active_jobs_count = sum(
+                1 for job in api_state.jobs.values() if job.get("status") in _ACTIVE_JOB_STATUSES
+            )
+
         return {
             "tier": "pro_monetized" if api_state.allow_cloud_ai else "free_local",
             "allow_cloud_ai": api_state.allow_cloud_ai,
             "tailscale_funnel_enabled": False,
-            "queued_episodes": len(api_state.episodes),
-            "episodes": [ep.model_dump(mode="json") for ep in api_state.episodes.values()],
+            "queued_episodes": len(episodes_list),
+            "active_jobs_count": active_jobs_count,
+            "episodes": episodes_list,
+            "recent_jobs": recent_jobs,
+            "nvme_free_gb": nvme_free_gb,
+            "nvme_total_gb": nvme_total_gb,
+            "nvme_hard_stop_gb": DEFAULT_MIN_FREE_DISK_GB,
+            "gpu_blackout_active": gpu_blackout_active,
         }
 
     @app.get("/v1/episodes", dependencies=[Depends(require_bff_token)])
     @app.get("/api/v1/episodes", dependencies=[Depends(require_bff_token)])
     async def list_episodes() -> dict[str, object]:
-        return {"episodes": [ep.model_dump(mode="json") for ep in api_state.episodes.values()]}
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                return {
+                    "episodes": _query_db_episodes(
+                        session, review_out_dir=api_state.review_out_dir, limit=100
+                    )
+                }
+        return {
+            "episodes": [
+                _serialize_memory_episode(ep, review_out_dir=api_state.review_out_dir)
+                for ep in api_state.episodes.values()
+            ]
+        }
 
     @app.post(
         "/v1/episodes",
@@ -499,12 +891,13 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 detail="artifact_sha256 must be 64 hexadecimal characters.",
             )
         now = datetime.now(UTC)
+        sha_lower = body.artifact_sha256.lower()
         entry = PublishOutboxEntry(
             outbox_id=f"outbox-{body.episode_id}",
             episode_id=body.episode_id,
             platform=body.platform,
             artifact_path=f"data/approved-exports/{body.episode_id}.mp4",
-            artifact_sha256=body.artifact_sha256.lower(),
+            artifact_sha256=sha_lower,
             status=PublishStatus.AWAITING_APPROVAL,
             contains_synthetic_media=body.contains_synthetic_media,
             title=body.title,
@@ -512,6 +905,58 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
             updated_at=now,
         )
         api_state.episodes[body.episode_id] = entry
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                ep_row = session.scalar(
+                    select(Episode).where(Episode.episode_id == body.episode_id)
+                )
+                if ep_row is None:
+                    session.add(
+                        Episode(
+                            episode_id=body.episode_id,
+                            channel_profile_id=body.channel_profile_id,
+                            title=body.title,
+                            status="awaiting_ticket",
+                            narrative_archetype="explainer",
+                            hook_archetype="contrarian_stat",
+                            story_spec_json={
+                                "artifact_sha256": sha_lower,
+                                "formats": [body.platform.value],
+                            },
+                            contains_realistic_synthetic_media=body.contains_synthetic_media,
+                            created_at=now,
+                            updated_at=now,
+                        )
+                    )
+                else:
+                    merged_spec = dict(ep_row.story_spec_json or {})
+                    merged_spec["artifact_sha256"] = sha_lower
+                    ep_row.story_spec_json = merged_spec
+                    ep_row.title = body.title
+                    ep_row.contains_realistic_synthetic_media = body.contains_synthetic_media
+                    ep_row.updated_at = now
+
+                idem_key = make_idempotency_key(body.episode_id, body.platform, sha_lower)
+                ob_row = session.scalar(
+                    select(PublishOutboxRow).where(PublishOutboxRow.idempotency_key == idem_key)
+                )
+                if ob_row is None:
+                    session.add(
+                        PublishOutboxRow(
+                            outbox_id=entry.outbox_id,
+                            episode_id=body.episode_id,
+                            platform=body.platform.value,
+                            artifact_path=entry.artifact_path,
+                            artifact_sha256=sha_lower,
+                            idempotency_key=idem_key,
+                            status=PublishStatus.AWAITING_APPROVAL.value,
+                            contains_synthetic_media=body.contains_synthetic_media,
+                            title=body.title,
+                            created_at=now,
+                            updated_at=now,
+                        )
+                    )
+                session.commit()
         return entry.model_dump(mode="json")
 
     @app.get("/v1/profiles", dependencies=[Depends(require_bff_token)])
@@ -544,6 +989,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                             "summary": cluster.summary,
                             "source_count": cluster.distinct_domain_count,
                             "status": cluster.status,
+                            "is_starter": False,
                         }
                     )
                 lore_rows = session.scalars(
@@ -562,8 +1008,11 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                             "summary": lore.summary,
                             "source_count": 1,
                             "status": lore.status,
+                            "is_starter": False,
                         }
                     )
+        if not items:
+            items.extend(dict(card) for card in _STARTER_CONCEPTS)
         items.extend(api_state.concepts)
         return {"concepts": items}
 
@@ -664,7 +1113,39 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
         now = datetime.now(UTC)
         job_id = f"job_{secrets.token_hex(8)}"
         owner = (x_verified_owner or "owner").strip().lower()
-        candidates = _build_default_hook_candidates(payload.concept_title)
+        effective_format = str(payload.recipe.get("target_format") or payload.target_format)
+        notes = payload.notes.strip()
+
+        can_try_ollama = (
+            bool(api_state.ollama_base_url) or api_state.ollama_client is not None
+        ) and not _is_gpu_blackout_active(api_state)
+
+        if can_try_ollama:
+            candidates, hook_source = await generate_ollama_hooks(
+                base_url=api_state.ollama_base_url,
+                concept_title=payload.concept_title,
+                notes=notes,
+                target_format=effective_format,
+                channel_profile_id=payload.channel_profile_id,
+                model=OLLAMA_HOOK_MODEL,
+                client=api_state.ollama_client,
+            )
+        else:
+            candidates = build_deterministic_hook_candidates(
+                payload.concept_title,
+                notes=notes,
+                target_format=effective_format,
+                channel_profile_id=payload.channel_profile_id,
+            )
+            hook_source = "deterministic_fallback"
+
+        concept_payload = {"notes": notes} if notes else {}
+        recipe_payload = {
+            **payload.recipe,
+            "mode": "preview_hooks",
+            "target_format": effective_format,
+            "hook_source": hook_source,
+        }
 
         if api_state.session_factory is not None:
             with api_state.session_factory() as session:
@@ -674,8 +1155,8 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                     channel_profile_id=payload.channel_profile_id,
                     source_kind=payload.source_kind,
                     concept_title=payload.concept_title,
-                    concept_payload_json={},
-                    recipe_json={**payload.recipe, "mode": "preview_hooks"},
+                    concept_payload_json=concept_payload,
+                    recipe_json=recipe_payload,
                     status="awaiting_hook_pick",
                     current_stage="hook_tournament",
                     hook_candidates_json=candidates,
@@ -686,7 +1167,9 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 )
                 session.add(row)
                 session.commit()
-                return _serialize_job_row(row)
+                result = _serialize_job_row(row)
+                result["hook_source"] = hook_source
+                return result
 
         job_doc: dict[str, Any] = {
             "job_id": job_id,
@@ -694,11 +1177,12 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
             "channel_profile_id": payload.channel_profile_id,
             "source_kind": payload.source_kind,
             "concept_title": payload.concept_title,
-            "concept_payload": {},
-            "recipe": {**payload.recipe, "mode": "preview_hooks"},
+            "concept_payload": concept_payload,
+            "recipe": recipe_payload,
             "status": "awaiting_hook_pick",
             "current_stage": "hook_tournament",
             "hook_candidates": candidates,
+            "hook_source": hook_source,
             "selected_hook_idx": None,
             "owner_overrides": {},
             "error_detail": None,
@@ -1061,10 +1545,30 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 detail="artifact_sha256 must be 64 hexadecimal characters.",
             )
 
+        sha_lower = payload.artifact_sha256.lower()
+        known_sha: str | None = None
         existing = api_state.episodes.get(payload.episode_id)
-        if existing is not None and not hmac.compare_digest(
-            existing.artifact_sha256, payload.artifact_sha256.lower()
-        ):
+        if existing is not None:
+            known_sha = existing.artifact_sha256.lower()
+        elif api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                ob_row = session.scalar(
+                    select(PublishOutboxRow)
+                    .where(PublishOutboxRow.episode_id == payload.episode_id)
+                    .order_by(PublishOutboxRow.updated_at.desc())
+                )
+                if ob_row is not None and ob_row.artifact_sha256:
+                    known_sha = ob_row.artifact_sha256.lower()
+                else:
+                    ep_row = session.scalar(
+                        select(Episode).where(Episode.episode_id == payload.episode_id)
+                    )
+                    if ep_row is not None and isinstance(ep_row.story_spec_json, dict):
+                        spec_sha = ep_row.story_spec_json.get("artifact_sha256")
+                        if isinstance(spec_sha, str) and _SHA256_HEX_RE.match(spec_sha):
+                            known_sha = spec_sha.lower()
+
+        if known_sha is not None and not hmac.compare_digest(known_sha, sha_lower):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="VSEC-38 SHA-256 tamper mismatch against outbox episode.",
@@ -1081,7 +1585,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
             ticket_id=ticket_id,
             episode_id=payload.episode_id,
             platform=payload.platform,
-            artifact_sha256=payload.artifact_sha256.lower(),
+            artifact_sha256=sha_lower,
             privacy_status=privacy,
             approved_by=owner,
             expires_at=expires_at,
@@ -1090,7 +1594,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
             ticket_id=ticket_id,
             episode_id=payload.episode_id,
             platform=payload.platform,
-            artifact_sha256=payload.artifact_sha256.lower(),
+            artifact_sha256=sha_lower,
             privacy_status=privacy,
             approved_by=owner,
             created_at=now,
@@ -1100,6 +1604,24 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
         )
         api_state.tickets[ticket_id] = ticket
         api_state.ticket_actions[ticket_id] = payload.action
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                session.add(
+                    ConfirmationTicketRow(
+                        ticket_id=ticket_id,
+                        episode_id=payload.episode_id,
+                        platform=payload.platform.value,
+                        artifact_sha256=sha_lower,
+                        privacy_status=privacy,
+                        approved_by=owner,
+                        signature=sig,
+                        consumed=False,
+                        consumed_at=None,
+                        created_at=now,
+                        expires_at=expires_at,
+                    )
+                )
+                session.commit()
         return {
             "ticket_id": ticket.ticket_id,
             "episode_id": ticket.episode_id,
@@ -1123,6 +1645,105 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 detail="Missing X-Verified-Owner header for ticket redemption (VSEC-35).",
             )
 
+        now = datetime.now(UTC)
+        sha_lower = payload.artifact_sha256.lower()
+        new_status = (
+            PublishStatus.REJECTED if payload.action == "reject" else PublishStatus.APPROVED
+        )
+        new_stage = _ACTION_TO_STAGE[payload.action]
+
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                t_row = session.scalar(
+                    select(ConfirmationTicketRow).where(
+                        ConfirmationTicketRow.ticket_id == payload.ticket_id
+                    )
+                )
+                if t_row is not None:
+                    if t_row.consumed:
+                        raise HTTPException(
+                            status_code=status.HTTP_409_CONFLICT,
+                            detail="VSEC-35: Single-use confirmation ticket already consumed.",
+                        )
+                    if now >= _normalize_utc(t_row.expires_at):
+                        raise HTTPException(
+                            status_code=status.HTTP_410_GONE,
+                            detail="VSEC-35: Confirmation ticket expired.",
+                        )
+                    if t_row.approved_by.strip().lower() != owner:
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail="VSEC-35: Ticket owner mismatch.",
+                        )
+                    expected_action = api_state.ticket_actions.get(payload.ticket_id)
+                    action_ok = (
+                        expected_action == payload.action
+                        if expected_action is not None
+                        else (
+                            payload.action == "approve_scheduled"
+                            if t_row.privacy_status == "scheduled"
+                            else payload.action in {"approve_draft", "reject"}
+                        )
+                    )
+                    if t_row.episode_id != payload.episode_id or not action_ok:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="VSEC-35: Ticket episode or action binding mismatch.",
+                        )
+                    if not hmac.compare_digest(t_row.artifact_sha256.lower(), sha_lower):
+                        raise HTTPException(
+                            status_code=status.HTTP_409_CONFLICT,
+                            detail=(
+                                "VSEC-38 CRITICAL: Artifact SHA-256 mismatch at ticket redemption."
+                            ),
+                        )
+
+                    t_row.consumed = True
+                    t_row.consumed_at = now
+
+                    ep_row = session.scalar(
+                        select(Episode).where(Episode.episode_id == payload.episode_id)
+                    )
+                    if ep_row is not None:
+                        ep_row.status = new_stage
+                        ep_row.updated_at = now
+
+                    ob_row = session.scalar(
+                        select(PublishOutboxRow)
+                        .where(PublishOutboxRow.episode_id == payload.episode_id)
+                        .order_by(PublishOutboxRow.updated_at.desc())
+                    )
+                    if ob_row is not None:
+                        ob_row.status = new_status.value
+                        ob_row.ticket_id = t_row.ticket_id
+                        ob_row.updated_at = now
+
+                    session.commit()
+
+                    mem_ticket = api_state.tickets.get(payload.ticket_id)
+                    if mem_ticket is not None:
+                        api_state.tickets[payload.ticket_id] = mem_ticket.model_copy(
+                            update={"consumed": True, "consumed_at": now}
+                        )
+                    existing_mem = api_state.episodes.get(payload.episode_id)
+                    if existing_mem is not None:
+                        api_state.episodes[payload.episode_id] = existing_mem.model_copy(
+                            update={
+                                "status": new_status,
+                                "ticket_id": t_row.ticket_id,
+                                "updated_at": now,
+                            }
+                        )
+
+                    return {
+                        "receipt_id": f"rcpt_{secrets.token_hex(10)}",
+                        "ticket_id": t_row.ticket_id,
+                        "episode_id": t_row.episode_id,
+                        "status": new_status.value,
+                        "new_stage": new_stage,
+                        "consumed_at": now.isoformat(),
+                    }
+
         ticket = api_state.tickets.get(payload.ticket_id)
         if ticket is None:
             raise HTTPException(
@@ -1134,8 +1755,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="VSEC-35: Single-use confirmation ticket already consumed.",
             )
-        now = datetime.now(UTC)
-        if now >= ticket.expires_at.astimezone(UTC):
+        if now >= _normalize_utc(ticket.expires_at):
             raise HTTPException(
                 status_code=status.HTTP_410_GONE,
                 detail="VSEC-35: Confirmation ticket expired.",
@@ -1153,7 +1773,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="VSEC-35: Ticket episode or action binding mismatch.",
             )
-        if not hmac.compare_digest(ticket.artifact_sha256, payload.artifact_sha256.lower()):
+        if not hmac.compare_digest(ticket.artifact_sha256, sha_lower):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="VSEC-38 CRITICAL: Artifact SHA-256 mismatch at ticket redemption.",
@@ -1161,9 +1781,6 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
 
         api_state.tickets[payload.ticket_id] = ticket.model_copy(
             update={"consumed": True, "consumed_at": now}
-        )
-        new_status = (
-            PublishStatus.REJECTED if payload.action == "reject" else PublishStatus.APPROVED
         )
         existing = api_state.episodes.get(payload.episode_id)
         if existing is not None:
@@ -1180,27 +1797,108 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
             "ticket_id": ticket.ticket_id,
             "episode_id": ticket.episode_id,
             "status": new_status.value,
+            "new_stage": new_stage,
             "consumed_at": now.isoformat(),
         }
 
     @app.get("/v1/analytics", dependencies=[Depends(require_bff_token)])
     @app.get("/api/v1/analytics", dependencies=[Depends(require_bff_token)])
     async def get_analytics() -> dict[str, object]:
+        tag_counts: Counter[str] = Counter()
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                snap_rows = session.scalars(
+                    select(EpisodeMetricsSnapshotRow)
+                    .order_by(EpisodeMetricsSnapshotRow.captured_at.desc())
+                    .limit(100)
+                ).all()
+                score_rows = session.scalars(
+                    select(TemplatePerformanceScoreRow)
+                    .order_by(TemplatePerformanceScoreRow.ewma_reward.desc())
+                    .limit(100)
+                ).all()
+                human_prefs_count = int(session.scalar(select(func.count(HumanPreference.id))) or 0)
+                trajectories_count = int(
+                    session.scalar(select(func.count(EpisodeTrajectory.id))) or 0
+                )
+                retention_curves_count = int(
+                    session.scalar(select(func.count(BeatRetentionCurve.id))) or 0
+                )
+                recent_prefs = session.scalars(
+                    select(HumanPreference).order_by(HumanPreference.created_at.desc()).limit(200)
+                ).all()
+                for pref in recent_prefs:
+                    for tag in pref.reason_tags_json or []:
+                        if tag:
+                            tag_counts[str(tag)] += 1
+
+                snapshots = [_serialize_snapshot_row(s) for s in snap_rows]
+                template_scores = [_serialize_template_score_row(t) for t in score_rows]
+        else:
+            snapshots = [s.model_dump(mode="json") for s in api_state.analytics_snapshots]
+            template_scores = [t.model_dump(mode="json") for t in api_state.template_scores]
+            human_prefs_count = len(api_state.human_preferences)
+            trajectories_count = 0
+            retention_curves_count = 0
+            for pref in api_state.human_preferences:
+                for tag in pref.get("reason_tags", []) or []:
+                    if tag:
+                        tag_counts[str(tag)] += 1
+
         return {
-            "snapshots": [s.model_dump(mode="json") for s in api_state.analytics_snapshots],
-            "template_scores": [t.model_dump(mode="json") for t in api_state.template_scores],
-            "human_preferences_count": len(api_state.human_preferences),
+            "snapshots": snapshots,
+            "template_scores": template_scores,
+            "human_preferences_count": human_prefs_count,
+            "trajectories_count": trajectories_count,
+            "retention_curves_count": retention_curves_count,
+            "rl_progress": {
+                "ratings_collected": human_prefs_count,
+                "gepa_target": 25,
+                "orpo_target": 100,
+                "layer1_active": True,
+                "layer2_ready": human_prefs_count >= 25,
+                "layer3_ready": human_prefs_count >= 100,
+                "recent_feedback_tags": dict(tag_counts),
+            },
         }
+
+    @app.get("/v1/models", dependencies=[Depends(require_bff_token)])
+    @app.get("/api/v1/models", dependencies=[Depends(require_bff_token)])
+    async def get_models_inventory() -> dict[str, object]:
+        return await load_models_inventory(
+            catalog_path=api_state.model_catalog_path,
+            status_dir=api_state.status_dir,
+            ollama_base_url=api_state.ollama_base_url,
+            ollama_client=api_state.ollama_client,
+        )
 
     @app.get("/v1/security", dependencies=[Depends(require_bff_token)])
     @app.get("/api/v1/security", dependencies=[Depends(require_bff_token)])
     async def get_security_posture() -> dict[str, object]:
+        nvme_free_gb, _ = _get_nvme_stats(api_state)
+        gpu_blackout_active = _is_gpu_blackout_active(api_state)
+        ollama_connected, _ = await probe_ollama_tags(
+            api_state.ollama_base_url,
+            client=api_state.ollama_client,
+        )
+        allow_cloud_ai_domains_count = count_allow_cloud_ai_domains(api_state.allow_cloud_ai_path)
+
+        oauth_tokens = [o.model_dump(mode="json") for o in api_state.oauth_statuses]
+        if not oauth_tokens and api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                oauth_rows = session.scalars(select(OAuthTokenStateRow)).all()
+                oauth_tokens = [_serialize_oauth_row(r) for r in oauth_rows]
+
         return {
             "allow_cloud_ai": api_state.allow_cloud_ai,
             "tailscale_funnel_enabled": False,
             "squid_proxy": "10.250.20.2:3128",
             "no_network_sandboxes": ["vi-intake-parser", "vi-clamav", "vi-renderer"],
-            "oauth_tokens": [o.model_dump(mode="json") for o in api_state.oauth_statuses],
+            "oauth_tokens": oauth_tokens,
+            "nvme_free_gb": nvme_free_gb,
+            "gpu_blackout_active": gpu_blackout_active,
+            "ollama_connected": ollama_connected,
+            "allow_cloud_ai_domains_count": allow_cloud_ai_domains_count,
         }
 
     @app.api_route(

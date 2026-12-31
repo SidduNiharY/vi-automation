@@ -23,6 +23,7 @@ from vi_automation.security.gpu_arbiter import (
     is_in_blackout_window,
 )
 from vi_automation.settings import get_settings
+from vi_automation.worker.pipeline_runner import LivePipelineStageRunner, generate_episode_id
 
 logging.basicConfig(
     level=os.environ.get("VI_LOG_LEVEL", "INFO").upper(),
@@ -177,6 +178,11 @@ def process_generation_job(
             session.commit()
             return job
 
+        if not job.episode_id:
+            job.episode_id = generate_episode_id(now=current)
+            session.flush()
+            session.commit()
+
         for stage in PIPELINE_STAGES:
             job.current_stage = stage
             _upsert_stage_checkpoint(
@@ -251,7 +257,7 @@ def main() -> int:
         disk.free_gb,
     )
 
-    poll_seconds = max(5, int(os.environ.get("VI_WORKER_POLL_SECONDS", "30")))
+    poll_seconds = max(2, int(os.environ.get("VI_WORKER_POLL_SECONDS", "5")))
     try:
         while not stop:
             processed = False
@@ -261,17 +267,24 @@ def main() -> int:
                     if job is not None:
                         processed = True
                         logger.info("Claimed job %s (%s)", job.job_id, job.current_stage)
+                        live_runner = LivePipelineStageRunner(
+                            session=session,
+                            timezone=settings.timezone,
+                            blackout_windows=settings.gpu_blackout_windows,
+                        )
                         finished = process_generation_job(
                             session,
                             job,
+                            stage_runner=live_runner,
                             timezone=settings.timezone,
                             blackout_windows=settings.gpu_blackout_windows,
                         )
                         logger.info(
-                            "Job %s -> status=%s stage=%s",
+                            "Job %s -> status=%s stage=%s episode_id=%s",
                             finished.job_id,
                             finished.status,
                             finished.current_stage,
+                            finished.episode_id,
                         )
             if not processed:
                 for _ in range(poll_seconds):

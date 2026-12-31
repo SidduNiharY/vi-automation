@@ -13,13 +13,22 @@ import { POST as redeemTicketPost } from "@/app/api/tickets/redeem/route";
 import { GET as v1ProxyGet } from "@/app/api/v1/[...path]/route";
 import { ConceptStudio } from "@/components/ConceptStudio";
 import { ReviewWorkbench } from "@/components/ReviewWorkbench";
+import { SettingsTabs } from "@/components/SettingsTabs";
 import { StudioAbWinnerForm } from "@/components/StudioAbWinnerForm";
 import { StudioShell } from "@/components/StudioShell";
+import { ThemeProvider } from "@/components/ThemeProvider";
 import {
   forwardToInternalApi,
   resolveInternalApiOrigin,
   sanitizeUpstreamPathSegments,
 } from "@/lib/bff/proxy";
+import {
+  fetchLiveAnalytics,
+  fetchLiveEpisodes,
+  fetchLiveModels,
+  fetchLiveOverview,
+  fetchLiveSecurity,
+} from "@/lib/bff/server-client";
 import {
   getStudioSnapshot,
   mintStudioConfirmationTicket,
@@ -28,7 +37,7 @@ import {
 } from "@/lib/bff/studio-data";
 import { parseAllowedHosts } from "@/lib/security/guard";
 
-describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", () => {
+describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", () => {
   beforeEach(() => {
     resetTicketLedgerForTests();
   });
@@ -50,17 +59,19 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
   });
 
   it("forwards internal BFF calls to vi-api:8000 with X-Service-Token and strips client cookies", async () => {
-    const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const headers = new Headers(init?.headers);
-      expect(String(input)).toBe("http://vi-api:8000/api/v1/episodes?limit=5");
-      expect(headers.get("x-service-token")).toBe("internal-bff-secret");
-      expect(headers.get("x-verified-owner")).toBe("siddu@tailnet.ts.net");
-      expect(headers.get("cookie")).toBeNull();
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    });
+    const fakeFetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        expect(String(input)).toBe("http://vi-api:8000/api/v1/episodes?limit=5");
+        expect(headers.get("x-service-token")).toBe("internal-bff-secret");
+        expect(headers.get("x-verified-owner")).toBe("siddu@tailnet.ts.net");
+        expect(headers.get("cookie")).toBeNull();
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    );
 
     const res = await forwardToInternalApi({
       upstreamPath: "/api/v1/episodes",
@@ -79,8 +90,13 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
   });
 
   it("supports compose.yaml VI_WEB_TOKEN_FILE and VI_PUBLIC_ORIGIN alignment", async () => {
-    const tmpSecret = path.join(os.tmpdir(), `vi-web-token-${process.pid}.secret`);
-    fs.writeFileSync(tmpSecret, "compose-mounted-secret-token\n", { mode: 0o600 });
+    const tmpSecret = path.join(
+      os.tmpdir(),
+      `vi-web-token-${process.pid}.secret`,
+    );
+    fs.writeFileSync(tmpSecret, "compose-mounted-secret-token\n", {
+      mode: 0o600,
+    });
     fs.chmodSync(tmpSecret, 0o600);
 
     try {
@@ -89,11 +105,15 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
       });
       expect(hosts.has("jarvis.tailnet.ts.net:8443")).toBe(true);
 
-      const fakeFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const headers = new Headers(init?.headers);
-        expect(headers.get("x-service-token")).toBe("compose-mounted-secret-token");
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
-      });
+      const fakeFetch = vi.fn(
+        async (_input: RequestInfo | URL, init?: RequestInit) => {
+          const headers = new Headers(init?.headers);
+          expect(headers.get("x-service-token")).toBe(
+            "compose-mounted-secret-token",
+          );
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        },
+      );
 
       const res = await forwardToInternalApi({
         upstreamPath: "/api/v1/health",
@@ -119,30 +139,40 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
       method: "POST",
       body: JSON.stringify({
         episodeId: "ep-2026-1226-zero-trust-sandboxes",
-        artifactSha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        artifactSha256:
+          "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
         action: "approve_draft",
       }),
     });
     expect((await mintTicketPost(unauthMint)).status).toBe(401);
 
-    const unauthRedeem = new NextRequest("http://127.0.0.1:18300/api/tickets/redeem", {
-      method: "POST",
-      body: JSON.stringify({
-        ticketId: "tkt_0123456789abcdef",
-        episodeId: "ep-2026-1226-zero-trust-sandboxes",
-        artifactSha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        action: "approve_draft",
-      }),
-    });
+    const unauthRedeem = new NextRequest(
+      "http://127.0.0.1:18300/api/tickets/redeem",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          ticketId: "tkt_0123456789abcdef",
+          episodeId: "ep-2026-1226-zero-trust-sandboxes",
+          artifactSha256:
+            "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          action: "approve_draft",
+        }),
+      },
+    );
     expect((await redeemTicketPost(unauthRedeem)).status).toBe(401);
 
-    const unauthOverview = new NextRequest("http://127.0.0.1:18300/api/overview");
+    const unauthOverview = new NextRequest(
+      "http://127.0.0.1:18300/api/overview",
+    );
     expect((await overviewGet(unauthOverview)).status).toBe(401);
 
     const unauthV1 = new NextRequest("http://127.0.0.1:18300/api/v1/episodes");
     expect(
-      (await v1ProxyGet(unauthV1, { params: Promise.resolve({ path: ["episodes"] }) }))
-        .status,
+      (
+        await v1ProxyGet(unauthV1, {
+          params: Promise.resolve({ path: ["episodes"] }),
+        })
+      ).status,
     ).toBe(401);
 
     vi.unstubAllEnvs();
@@ -183,7 +213,10 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init) => {
         const url = String(input);
-        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
         capturedBodies.push(body);
         if (url.endsWith("/api/v1/tickets/mint")) {
           return new Response(
@@ -203,7 +236,7 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
             receipt_id: "rcpt_012345",
             ticket_id: body.ticket_id,
             episode_id: body.episode_id,
-            status: "approved",
+            new_stage: "approved_scheduled",
             consumed_at: "2026-12-31T10:01:00Z",
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -211,18 +244,21 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
       });
 
     try {
-      const mintReq = new NextRequest("http://127.0.0.1:18300/api/tickets/mint", {
-        method: "POST",
-        headers: {
-          "tailscale-user-login": "siddu@tailnet.ts.net",
-          "Content-Type": "application/json",
+      const mintReq = new NextRequest(
+        "http://127.0.0.1:18300/api/tickets/mint",
+        {
+          method: "POST",
+          headers: {
+            "tailscale-user-login": "siddu@tailnet.ts.net",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            episodeId: "ep-snake-01",
+            artifactSha256: "a".repeat(64),
+            action: "approve_scheduled",
+          }),
         },
-        body: JSON.stringify({
-          episodeId: "ep-snake-01",
-          artifactSha256: "a".repeat(64),
-          action: "approve_scheduled",
-        }),
-      });
+      );
       const mintRes = await mintTicketPost(mintReq);
       expect(mintRes.status).toBe(201);
       const mintJson = (await mintRes.json()) as { ticketId: string };
@@ -233,19 +269,22 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
         action: "approve_scheduled",
       });
 
-      const redeemReq = new NextRequest("http://127.0.0.1:18300/api/tickets/redeem", {
-        method: "POST",
-        headers: {
-          "tailscale-user-login": "siddu@tailnet.ts.net",
-          "Content-Type": "application/json",
+      const redeemReq = new NextRequest(
+        "http://127.0.0.1:18300/api/tickets/redeem",
+        {
+          method: "POST",
+          headers: {
+            "tailscale-user-login": "siddu@tailnet.ts.net",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            ticketId: "tkt_abcdef0123456789",
+            episodeId: "ep-snake-01",
+            artifactSha256: "a".repeat(64),
+            action: "approve_scheduled",
+          }),
         },
-        body: JSON.stringify({
-          ticketId: "tkt_abcdef0123456789",
-          episodeId: "ep-snake-01",
-          artifactSha256: "a".repeat(64),
-          action: "approve_scheduled",
-        }),
-      });
+      );
       const redeemRes = await redeemTicketPost(redeemReq);
       expect(redeemRes.status).toBe(200);
       const redeemJson = (await redeemRes.json()) as { newStage: string };
@@ -275,7 +314,12 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
     );
     const unauthRes = await handleMediaProxyGet(
       unauthReq,
-      { params: Promise.resolve({ episodeId: "ep-stream-01", variant: "short_9x16_proxy" }) },
+      {
+        params: Promise.resolve({
+          episodeId: "ep-stream-01",
+          variant: "short_9x16_proxy",
+        }),
+      },
       { env: baseEnv },
     );
     expect(unauthRes.status).toBe(401);
@@ -286,26 +330,35 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
     );
     const badVariantRes = await handleMediaProxyGet(
       badVariantReq,
-      { params: Promise.resolve({ episodeId: "ep-stream-01", variant: "secret_file" }) },
+      {
+        params: Promise.resolve({
+          episodeId: "ep-stream-01",
+          variant: "secret_file",
+        }),
+      },
       { env: baseEnv },
     );
     expect(badVariantRes.status).toBe(400);
 
-    const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const headers = new Headers(init?.headers);
-      expect(String(input)).toBe("http://vi-api:8000/v1/media/ep-stream-01/short_9x16_proxy");
-      expect(headers.get("range")).toBe("bytes=0-15");
-      expect(headers.get("x-service-token")).toBe("bff-media-secret");
-      expect(headers.get("x-verified-owner")).toBe("siddu@tailnet.ts.net");
-      return new Response(new Uint8Array([0, 1, 2, 3]), {
-        status: 206,
-        headers: {
-          "Content-Type": "video/mp4",
-          "Content-Range": "bytes 0-3/16",
-          "Accept-Ranges": "bytes",
-        },
-      });
-    });
+    const fakeFetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        expect(String(input)).toBe(
+          "http://vi-api:8000/v1/media/ep-stream-01/short_9x16_proxy",
+        );
+        expect(headers.get("range")).toBe("bytes=0-15");
+        expect(headers.get("x-service-token")).toBe("bff-media-secret");
+        expect(headers.get("x-verified-owner")).toBe("siddu@tailnet.ts.net");
+        return new Response(new Uint8Array([0, 1, 2, 3]), {
+          status: 206,
+          headers: {
+            "Content-Type": "video/mp4",
+            "Content-Range": "bytes 0-3/16",
+            "Accept-Ranges": "bytes",
+          },
+        });
+      },
+    );
 
     const validReq = new NextRequest(
       "http://127.0.0.1:18300/api/media/ep-stream-01/short_9x16_proxy",
@@ -318,11 +371,18 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
     );
     const validRes = await handleMediaProxyGet(
       validReq,
-      { params: Promise.resolve({ episodeId: "ep-stream-01", variant: "short_9x16_proxy" }) },
+      {
+        params: Promise.resolve({
+          episodeId: "ep-stream-01",
+          variant: "short_9x16_proxy",
+        }),
+      },
       { env: baseEnv, fetchImpl: fakeFetch as unknown as typeof fetch },
     );
     expect(validRes.status).toBe(206);
-    expect(validRes.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect(validRes.headers.get("cross-origin-resource-policy")).toBe(
+      "same-origin",
+    );
     expect(validRes.headers.get("cache-control")).toBe("private, no-store");
     expect(validRes.headers.get("content-range")).toBe("bytes 0-3/16");
   });
@@ -331,7 +391,6 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
     const snapshot = getStudioSnapshot();
     const candidate = snapshot.reviewQueue[0]!;
 
-    // Reject tamper on mint
     expect(() =>
       mintStudioConfirmationTicket({
         episodeId: candidate.episodeId,
@@ -349,7 +408,6 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
       nowMs: 1_000_000,
     });
 
-    // Reject 1-byte SHA-256 drift between mint and redeem
     expect(() =>
       redeemStudioConfirmationTicket({
         ticketId: minted.ticketId,
@@ -361,7 +419,6 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
       }),
     ).toThrow(/VSEC-38 CRITICAL/);
 
-    // First valid redemption succeeds
     const receipt = redeemStudioConfirmationTicket({
       ticketId: minted.ticketId,
       episodeId: candidate.episodeId,
@@ -372,7 +429,6 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
     });
     expect(receipt.newStage).toBe("approved_scheduled");
 
-    // Second redemption of the same ticket fails (single-use)
     expect(() =>
       redeemStudioConfirmationTicket({
         ticketId: minted.ticketId,
@@ -385,62 +441,356 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
     ).toThrow(/already consumed/);
   });
 
-  it("renders StudioShell and ReviewWorkbench cleanly with zero dangerouslySetInnerHTML", () => {
-    const snapshot = getStudioSnapshot(false);
-    const html = renderToStaticMarkup(
-      createElement(
-        StudioShell,
+  it("hydrates live episodes, analytics, and models from internal vi-api and never injects fake episodes when empty", async () => {
+    const env = {
+      VI_API_URL: "http://vi-api:8000",
+      VI_WEB_TOKEN: "live-ssr-token",
+    };
+
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/v1/episodes")) {
+        return new Response(JSON.stringify({ episodes: [] }), { status: 200 });
+      }
+      if (url.endsWith("/v1/analytics")) {
+        return new Response(
+          JSON.stringify({
+            human_preferences_count: 7,
+            trajectories_count: 3,
+            retention_curves_count: 2,
+            snapshots: [],
+            template_scores: [],
+            rl_progress: {
+              ratings_collected: 7,
+              gepa_target: 25,
+              orpo_target: 100,
+              layer1_active: true,
+              layer2_ready: false,
+              layer3_ready: false,
+              recent_feedback_tags: { banger_keep: 5, weak_hook: 2 },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/v1/models")) {
+        return new Response(
+          JSON.stringify({
+            ollama_connected: true,
+            ollama_url_configured: true,
+            models: [
+              {
+                id: "qwen3.5:4b",
+                display_name: "Qwen 3.5 4B",
+                role: "Story Writer",
+                backend: "ollama",
+                license: "Apache-2.0",
+                size_gb: 3.3,
+                vram_fit: "Fits 6 GB",
+                installed: true,
+                status: "available_in_ollama",
+                detail: "Loaded in Ollama",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/v1/overview")) {
+        return new Response(
+          JSON.stringify({
+            tier: "free_local",
+            allow_cloud_ai: false,
+            tailscale_funnel_enabled: false,
+            queued_episodes: 0,
+            active_jobs_count: 1,
+            episodes: [],
+            recent_jobs: [],
+            nvme_free_gb: 58.2,
+            nvme_total_gb: 512,
+            nvme_hard_stop_gb: 25,
+            gpu_blackout_active: false,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          allow_cloud_ai: false,
+          nvme_free_gb: 58.2,
+          gpu_blackout_active: false,
+          ollama_connected: true,
+          allow_cloud_ai_domains_count: 0,
+        }),
+        { status: 200 },
+      );
+    });
+
+    const epRes = await fetchLiveEpisodes("siddu@tailnet.ts.net", {
+      env,
+      fetchImpl: fakeFetch as unknown as typeof fetch,
+    });
+    expect(epRes.liveConnected).toBe(true);
+    expect(epRes.episodes).toEqual([]);
+
+    const analyticsRes = await fetchLiveAnalytics("siddu@tailnet.ts.net", {
+      env,
+      fetchImpl: fakeFetch as unknown as typeof fetch,
+    });
+    expect(analyticsRes.rlProgress.ratingsCollected).toBe(7);
+    expect(analyticsRes.rlProgress.recentFeedbackTags.banger_keep).toBe(5);
+
+    const modelsRes = await fetchLiveModels("siddu@tailnet.ts.net", {
+      env,
+      fetchImpl: fakeFetch as unknown as typeof fetch,
+    });
+    expect(modelsRes.ollamaConnected).toBe(true);
+    expect(modelsRes.models[0]?.id).toBe("qwen3.5:4b");
+
+    const overviewRes = await fetchLiveOverview("siddu@tailnet.ts.net", {
+      env,
+      fetchImpl: fakeFetch as unknown as typeof fetch,
+    });
+    expect(overviewRes.activeJobsCount).toBe(1);
+    expect(overviewRes.nvmeFreeGb).toBe(58.2);
+
+    const secRes = await fetchLiveSecurity("siddu@tailnet.ts.net", {
+      env,
+      fetchImpl: fakeFetch as unknown as typeof fetch,
+    });
+    expect(secRes.ollamaConnected).toBe(true);
+    expect(secRes.allowCloudAiDomainsCount).toBe(0);
+  });
+
+  it("parses exact live api/app.py + pipeline_runner.py episode JSON shapes (qa_layers, license_ledger, duration_sec, fps, boolean disclosure)", async () => {
+    const env = {
+      VI_API_URL: "http://vi-api:8000",
+      VI_WEB_TOKEN: "live-ssr-token",
+    };
+
+    const livePayload = {
+      episodes: [
         {
-          activeNav: "review",
-          tierMode: snapshot.tierMode,
-          allowCloudAi: snapshot.allowCloudAi,
-          ownerLogin: "siddu@tailnet.ts.net",
-          children: createElement(ReviewWorkbench, {
-            initialCandidates: snapshot.reviewQueue,
+          episode_id: "ep-20261231-ab12cd34",
+          title: "How Local 60fps Video Rendering Works on 6 GB VRAM",
+          channel_profile_id: "tech_ai_explainers",
+          stage: "awaiting_ticket",
+          status: "awaiting_ticket",
+          artifact_sha256: "b".repeat(64),
+          formats: ["youtube_short"],
+          visual_grammars: ["hyperframes_kinetic", "editorial_ui_frame"],
+          qa_layers: [
+            {
+              layer: "render_integrity",
+              passed: true,
+              detail: "60fps CFR MP4 verified (31.4s)",
+            },
+            {
+              layer: "visual_qa_vlm",
+              passed: true,
+              detail: "gemma4:e2b-it-qat checked 6 scenes",
+            },
+          ],
+          license_ledger: [
+            {
+              asset: "narration_voice",
+              license_code: "Apache-2.0",
+              commercial_cleared: true,
+            },
+            {
+              asset_id: "bgm-bed-01",
+              source_platform: "procedural_ffmpeg",
+              license_code: "ORIGINAL",
+              commercial_cleared: true,
+            },
+          ],
+          synthetic_media_disclosure: true,
+          contains_synthetic_media: true,
+          duration_sec: 31.4,
+          fps: 60,
+          media_availability: {
+            short_9x16_proxy: true,
+            long_16x9_proxy: false,
+            short_9x16_master: true,
+            review_beats: true,
+            review_phone: true,
+          },
+          created_at: "2026-12-31T06:00:00Z",
+        },
+      ],
+    };
+
+    const fakeFetch = vi.fn(
+      async () => new Response(JSON.stringify(livePayload), { status: 200 }),
+    );
+
+    const { episodes } = await fetchLiveEpisodes("siddu@tailnet.ts.net", {
+      env,
+      fetchImpl: fakeFetch as unknown as typeof fetch,
+    });
+
+    expect(episodes).toHaveLength(1);
+    const ep = episodes[0]!;
+    expect(ep.formats.short9x16.durationSec).toBe(31.4);
+    expect(ep.formats.short9x16.fps).toBe(60);
+    expect(ep.qaLayers[0]?.title).toBe("Render Integrity");
+    expect(ep.qaLayers[0]?.summary).toBe("60fps CFR MP4 verified (31.4s)");
+    expect(ep.qaLayers[0]?.metrics).toBe("60fps CFR MP4 verified (31.4s)");
+    expect(ep.qaLayers[1]?.title).toBe("Visual Qa Vlm");
+    expect(ep.licenseLedger[0]?.assetId).toBe("narration_voice");
+    expect(ep.licenseLedger[0]?.sourceOrModel).toBe("Narration Voice");
+    expect(ep.licenseLedger[1]?.assetId).toBe("bgm-bed-01");
+    expect(ep.licenseLedger[1]?.sourceOrModel).toBe("procedural_ffmpeg");
+    expect(ep.syntheticMediaDisclosure.containsRealisticSyntheticMedia).toBe(
+      true,
+    );
+    expect(ep.syntheticMediaDisclosure.youtubeContainsSyntheticMedia).toBe(true);
+    expect(ep.mediaAvailability.short_9x16_proxy).toBe(true);
+  });
+
+  it("renders 4-tab Light/Dark Creator UI cleanly with empty-state & real-media safety, zero dangerouslySetInnerHTML, and zero inline style={{}}", () => {
+    const snapshot = getStudioSnapshot(false);
+
+    // 1. ReviewWorkbench empty state (never renders broken <video> when 0 episodes exist)
+    const emptyReviewHtml = renderToStaticMarkup(
+      createElement(
+        ThemeProvider,
+        {
+          initialTheme: "light",
+          children: createElement(StudioShell, {
+            activeNav: "videos",
+            tierMode: snapshot.tierMode,
+            allowCloudAi: snapshot.allowCloudAi,
+            ownerLogin: "siddu@tailnet.ts.net",
+            children: createElement(ReviewWorkbench, {
+              initialCandidates: [],
+            }),
           }),
         },
       ),
     );
+    expect(emptyReviewHtml).toContain("Home");
+    expect(emptyReviewHtml).toContain("Videos");
+    expect(emptyReviewHtml).toContain("Performance");
+    expect(emptyReviewHtml).toContain("Settings");
+    expect(emptyReviewHtml).toContain("Free Local AI · $0");
+    expect(emptyReviewHtml).toContain("Switch to Dark");
+    expect(emptyReviewHtml).toContain("No finished videos yet");
+    expect(emptyReviewHtml).toContain("Create Your First Video");
+    expect(emptyReviewHtml).not.toContain("<video");
 
-    expect(html).toContain("TIER 1 · free_local ($0 API · CLOUD OFF)");
-    expect(html).toContain("Funnel: OFF (VSEC-01)");
-    expect(html).toContain("Approve Draft");
-    expect(html).toContain("Approve Scheduled");
-    expect(html).toContain("Reject");
-    expect(html).toContain("VSEC-39 Commercial License");
-    expect(html).toContain(snapshot.reviewQueue[0]!.artifactSha256);
-    expect(html).toContain("RL Signal &amp; Pairwise A/B Feedback");
-    expect(html).toContain("/api/media/");
-
-    // ConceptStudio & StudioAbWinnerForm SSR cleanly with Create nav link
-    const conceptHtml = renderToStaticMarkup(
+    // 2. ReviewWorkbench with live mediaAvailability renders <video> + plain-English cards + Security Details drawer
+    const realEp = {
+      ...snapshot.reviewQueue[0]!,
+      mediaAvailability: {
+        short_9x16_proxy: true,
+        long_16x9_proxy: false,
+        short_9x16_master: true,
+        review_beats: true,
+        review_phone: true,
+      },
+    };
+    const populatedReviewHtml = renderToStaticMarkup(
       createElement(
-        StudioShell,
+        ThemeProvider,
         {
-          activeNav: "create",
-          tierMode: snapshot.tierMode,
-          allowCloudAi: snapshot.allowCloudAi,
-          ownerLogin: "siddu@tailnet.ts.net",
+          initialTheme: "dark",
+          children: createElement(StudioShell, {
+            activeNav: "videos",
+            tierMode: snapshot.tierMode,
+            allowCloudAi: snapshot.allowCloudAi,
+            ownerLogin: "siddu@tailnet.ts.net",
+            children: createElement(ReviewWorkbench, {
+              initialCandidates: [realEp],
+            }),
+          }),
+        },
+      ),
+    );
+    expect(populatedReviewHtml).toContain("<video");
+    expect(populatedReviewHtml).toContain("/api/media/");
+    expect(populatedReviewHtml).toContain("Help AI Improve");
+    expect(populatedReviewHtml).toContain("Approve &amp; Publish");
+    expect(populatedReviewHtml).toContain("Save as YouTube Draft");
+    expect(populatedReviewHtml).toContain("Schedule Auto-Post");
+    expect(populatedReviewHtml).toContain("Reject Video");
+    expect(populatedReviewHtml).toContain("Security Details");
+    expect(populatedReviewHtml).toContain(realEp.artifactSha256);
+
+    // 3. Guided 4-Step Create Wizard renders Step 1 cleanly with plain-English headings
+    const createHtml = renderToStaticMarkup(
+      createElement(
+        ThemeProvider,
+        {
           children: createElement(ConceptStudio, {
             initialConcepts: snapshot.concepts,
             initialJobs: snapshot.recentJobs,
-            allowCloudAi: snapshot.allowCloudAi,
+            allowCloudAi: false,
             inGpuBlackout: false,
           }),
         },
       ),
     );
-    expect(conceptHtml).toContain("Trending Clusters");
-    expect(conceptHtml).toContain("TechRadar Vault");
-    expect(conceptHtml).toContain("Sci-Fi Lore");
-    expect(conceptHtml).toContain("Custom Prompt &amp; URL");
-    expect(conceptHtml).toContain("Best-of-5 Hook Picker");
-    expect(conceptHtml).toContain("/create");
+    expect(createHtml).toContain("Pick Your Topic");
+    expect(createHtml).toContain("What should your video be about?");
+    expect(createHtml).toContain("Trending Ideas");
+    expect(createHtml).toContain("Your Tech Notes");
+    expect(createHtml).toContain("Story Ideas");
+    expect(createHtml).toContain("Next Step");
 
+    // 4. SettingsTabs renders all 4 sub-tabs cleanly
+    const settingsHtml = renderToStaticMarkup(
+      createElement(SettingsTabs, {
+        initialTab: "models",
+        securityData: {
+          liveConnected: true,
+          tierMode: "free_local",
+          allowCloudAi: false,
+          tailscaleFunnelEnabled: false,
+          nvmeFreeGb: 58.2,
+          nvmeTotalGb: 512,
+          nvmeHardStopGb: 25,
+          gpuBlackoutActive: false,
+          ollamaConnected: true,
+          allowCloudAiDomainsCount: 0,
+          profiles: snapshot.profiles,
+          securityControls: snapshot.securityControls,
+          squidEgress: snapshot.squidEgress,
+          oauthTokens: snapshot.oauthTokens,
+        },
+        modelsData: {
+          liveConnected: true,
+          ollamaConnected: true,
+          ollamaUrlConfigured: true,
+          models: [
+            {
+              id: "kokoro-82m-v1.0-onnx",
+              displayName: "Kokoro 82M (Studio Voices)",
+              role: "Multi-Speaker Narration",
+              backend: "onnx",
+              license: "Apache-2.0",
+              sizeGb: 0.35,
+              vramFit: "Fast on CPU/GPU",
+              installed: false,
+              status: "not_installed",
+              detail: "Pull locally",
+            },
+          ],
+        },
+      }),
+    );
+    expect(settingsHtml).toContain("Channels");
+    expect(settingsHtml).toContain("Models &amp; AI Mode");
+    expect(settingsHtml).toContain("GPU Schedule");
+    expect(settingsHtml).toContain("Security Checks");
+    expect(settingsHtml).toContain("Kokoro 82M (Studio Voices)");
+    expect(settingsHtml).toContain("Copy Pull");
+
+    // 5. StudioAbWinnerForm renders plain-English form
     const abFormHtml = renderToStaticMarkup(createElement(StudioAbWinnerForm));
-    expect(abFormHtml).toContain("Record YouTube Studio Test &amp; Compare Winner");
+    expect(abFormHtml).toContain("Record YouTube A/B Winner");
 
-    // Static source scan ensuring zero raw dangerouslySetInnerHTML across apps/web/{app,components,lib}
+    // 6. Strict CSP static source scan: 0 dangerouslySetInnerHTML & 0 inline style={{}}
     const scanDirs = ["app", "components", "lib"];
     for (const dir of scanDirs) {
       const root = path.resolve(__dirname, "..", dir);
@@ -453,7 +803,12 @@ describe("BFF Proxy Forwarding, Two-Step Tickets & Production UI Components", ()
             stack.push(full);
           } else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
             const content = fs.readFileSync(full, "utf8");
-            expect(content).not.toContain("dangerouslySetInnerHTML");
+            expect(content, `dangerouslySetInnerHTML found in ${full}`).not.toContain(
+              "dangerouslySetInnerHTML",
+            );
+            expect(content, `inline style={{ found in ${full}`).not.toMatch(
+              /style=\{\{/,
+            );
           }
         }
       }

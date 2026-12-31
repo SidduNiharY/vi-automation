@@ -57,14 +57,14 @@ export interface ReviewCandidate {
   formats: {
     longForm16x9: {
       resolution: "1920x1080";
-      fps: 60;
+      fps: number;
       durationSec: number;
       lufs: number;
       truePeakDbtp: number;
     };
     short9x16: {
       resolution: "1080x1920";
-      fps: 60;
+      fps: number;
       durationSec: number;
       captionMaxY: number;
       safeZoneStatus: "PASS (y <= 1248, x in [120, 780])";

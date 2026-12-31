@@ -3,26 +3,99 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  :root,
+  html[data-theme="dark"] {
     color-scheme: dark;
+    --studio-bg: 14 16 20;
+    --studio-panel: 22 25 34;
+    --studio-elevated: 30 34 46;
+    --studio-hover: 38 43 58;
+    --studio-border: 46 52 68;
+    --studio-ink: 245 247 250;
+    --studio-muted: 168 176 192;
+    --studio-subtle: 136 146 164;
+    --studio-accent: 245 158 11;
+    --studio-accent-hover: 251 191 36;
+    --studio-accent-ink: 17 24 39;
+    --studio-accent-text: 252 211 77;
+    --studio-safe-text: 52 211 153;
+    --studio-safe-bg: 16 185 129;
+    --studio-safe-border: 52 211 153;
+    --studio-danger-text: 251 113 133;
+    --studio-danger-bg: 244 63 94;
+    --studio-danger-border: 251 113 133;
+    --studio-info-text: 125 211 252;
+    --studio-info-bg: 56 189 248;
+    --studio-info-border: 125 211 252;
+    --studio-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.65);
+  }
+
+  html[data-theme="light"] {
+    color-scheme: light;
+    --studio-bg: 247 247 245;
+    --studio-panel: 255 255 255;
+    --studio-elevated: 243 244 246;
+    --studio-hover: 235 237 240;
+    --studio-border: 226 229 235;
+    --studio-ink: 17 24 39;
+    --studio-muted: 75 85 99;
+    --studio-subtle: 100 110 124;
+    --studio-accent: 180 83 9;
+    --studio-accent-hover: 146 64 14;
+    --studio-accent-ink: 255 255 255;
+    --studio-accent-text: 180 83 9;
+    --studio-safe-text: 4 120 87;
+    --studio-safe-bg: 16 185 129;
+    --studio-safe-border: 16 185 129;
+    --studio-danger-text: 190 18 60;
+    --studio-danger-bg: 244 63 94;
+    --studio-danger-border: 225 29 72;
+    --studio-info-text: 3 105 161;
+    --studio-info-bg: 14 165 233;
+    --studio-info-border: 14 165 233;
+    --studio-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.05), 0 8px 20px -12px rgba(15, 23, 42, 0.1);
   }
 
   body {
-    @apply bg-studio-bg text-studio-ink antialiased selection:bg-amber-500/25 selection:text-amber-100;
+    @apply bg-studio-bg text-studio-ink antialiased selection:bg-studio-accent/25 selection:text-studio-ink transition-colors duration-150;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }
 
 @layer components {
   .studio-card {
-    @apply rounded-2xl border border-white/[0.08] bg-studio-panel shadow-panel;
+    @apply rounded-2xl border border-studio-border bg-studio-panel shadow-panel;
   }
 
   .studio-subcard {
-    @apply rounded-xl border border-white/[0.07] bg-studio-elevated/80;
+    @apply rounded-xl border border-studio-border/80 bg-studio-elevated;
   }
 
   .studio-pill {
-    @apply inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-0.5 text-xs font-medium text-zinc-300;
+    @apply inline-flex items-center gap-1.5 rounded-full border border-studio-border bg-studio-elevated px-2.5 py-0.5 text-xs font-medium text-studio-muted;
+  }
+
+  .studio-pill-safe {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-studio-safe-border/30 bg-studio-safe-bg/10 px-2.5 py-0.5 text-xs font-medium text-studio-safe-text;
+  }
+
+  .studio-pill-accent {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-studio-accent/35 bg-studio-accent/10 px-2.5 py-0.5 text-xs font-medium text-studio-accent-text;
+  }
+
+  .studio-pill-danger {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-studio-danger-border/35 bg-studio-danger-bg/10 px-2.5 py-0.5 text-xs font-medium text-studio-danger-text;
+  }
+
+  .studio-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-studio-accent px-4 py-2.5 text-sm font-semibold text-studio-accent-ink hover:bg-studio-accent-hover disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-accent focus-visible:ring-offset-2 focus-visible:ring-offset-studio-bg;
+  }
+
+  .studio-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-studio-border bg-studio-panel px-4 py-2.5 text-sm font-medium text-studio-ink hover:bg-studio-hover disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-accent focus-visible:ring-offset-2 focus-visible:ring-offset-studio-bg;
+  }
+
+  .studio-input {
+    @apply w-full rounded-xl border border-studio-border bg-studio-bg px-3.5 py-2.5 text-sm text-studio-ink placeholder:text-studio-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-accent;
   }
 }

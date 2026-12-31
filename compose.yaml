@@ -142,6 +142,7 @@ services:
       - ./infra/squid/allow_publish.txt:/etc/squid/allow_publish.txt:ro
       - ./infra/squid/allow_cloud_ai.txt:/etc/squid/allow_cloud_ai.txt:ro
       - ./infra/squid/allow_clamav.txt:/etc/squid/allow_clamav.txt:ro
+      - ./infra/squid/allow_models.txt:/etc/squid/allow_models.txt:ro
     healthcheck:
       test: ["CMD", "squid", "-k", "check"]
       interval: 5s
@@ -341,7 +342,10 @@ services:
       - ./data/approved-exports:/data/approved-exports
       - ./data/review-out:/data/review-out
       - ./data/mac-inbox:/data/mac-inbox:ro
-      - ./data/status:/data/status:ro
+      - ./data/models:/opt/models:ro
+      - ./data/voice-out:/data/voice-out:rw
+      - ./data/asset-cache:/data/asset-cache:rw
+      - ./data/status:/data/status:rw
       - /run/gpu-arbiter:/run/gpu-arbiter
     secrets:
       - pg_app_pw
@@ -351,6 +355,7 @@ services:
       VI_DB_NAME: vi_automation
       VI_DB_USER: vi_app
       VI_ALLOW_CLOUD_AI: "${VI_ALLOW_CLOUD_AI:-false}"
+      VI_OLLAMA_BASE_URL: "${VI_OLLAMA_BASE_URL:-}"
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
       OLLAMA_FLASH_ATTENTION: "1"
@@ -545,6 +550,7 @@ services:
       - ./data/mac-uploads:/data/mac-uploads
       - ./data/review-out:/data/review-out:ro
       - ./data/approved-exports:/data/approved-exports:ro
+      - ./data/models:/opt/models:ro
       - ./data/status:/data/status:ro
     secrets:
       - pg_app_pw
@@ -556,6 +562,7 @@ services:
       VI_DB_HOST: vi-postgres
       VI_DB_NAME: vi_automation
       VI_DB_USER: vi_app
+      VI_OLLAMA_BASE_URL: "${VI_OLLAMA_BASE_URL:-}"
       VI_OWNER_LOGIN: "${VI_OWNER_LOGIN:-owner@local}"
       VI_TELEGRAM_OWNER_CHAT_ID: "${VI_TELEGRAM_OWNER_CHAT_ID:-0}"
       TZ: Asia/Kolkata
@@ -752,6 +759,54 @@ services:
       timeout: 5s
       retries: 3
     restart: unless-stopped
+    depends_on:
+      vi-squid:
+        condition: service_healthy
+
+  # Ephemeral zero-trust model provisioner (U25, VSEC-19, VSEC-39).
+  # Only starts explicitly via `--profile model-pull`; sole client allowed on allow_models.txt.
+  vi-model-pull:
+    <<: *hardened-baseline
+    container_name: vi-model-pull-1
+    profiles:
+      - model-pull
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.python
+      target: model-pull
+    mem_limit: 1g
+    cpus: "1.0"
+    pids_limit: 100
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    networks:
+      vi_egress_internal:
+        ipv4_address: 10.250.20.16
+    volumes:
+      - ./data/models:/opt/models
+      - ./data/status:/data/status
+      - ./config/model_catalog.yaml:/app/config/model_catalog.yaml:ro
+    environment:
+      HTTP_PROXY: "http://vi-squid:3128"
+      HTTPS_PROXY: "http://vi-squid:3128"
+      http_proxy: "http://vi-squid:3128"
+      https_proxy: "http://vi-squid:3128"
+      HF_HUB_OFFLINE: "0"
+      VI_MODELS_DIR: /opt/models
+      VI_STATUS_DIR: /data/status
+      TZ: Asia/Kolkata
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 15s
+      timeout: 5s
+      retries: 2
+    restart: "no"
     depends_on:
       vi-squid:
         condition: service_healthy
