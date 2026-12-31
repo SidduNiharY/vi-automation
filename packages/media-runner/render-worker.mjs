@@ -114,11 +114,26 @@ export function buildBeatClipArgs({
 }) {
   const safeDur = Math.max(0.8, Number(durationSec || 2.8));
   const frames = Math.max(fps, Math.round(safeDur * fps));
-  const zoomDir = beatIndex % 2 === 0 ? `1.0+0.06*on/${frames}` : `1.06-0.06*on/${frames}`;
+  // 4 varied Hollywood camera moves across beats (push-in, pull-out, dolly drift, crane tilt)
+  const moveIdx = beatIndex % 4;
+  let zoomExpr = `1.0+0.08*on/${frames}`;
+  let xExpr = "iw/2-(iw/zoom/2)";
+  let yExpr = "ih/2-(ih/zoom/2)";
+  if (moveIdx === 1) {
+    zoomExpr = `1.09-0.08*on/${frames}`;
+  } else if (moveIdx === 2) {
+    zoomExpr = `1.08`;
+    xExpr = `(iw-iw/zoom)*on/${frames}`;
+    yExpr = "ih/2-(ih/zoom/2)";
+  } else if (moveIdx === 3) {
+    zoomExpr = `1.08`;
+    xExpr = "iw/2-(iw/zoom/2)";
+    yExpr = `(ih-ih/zoom)*(1-on/${frames})`;
+  }
   const vf =
-    `scale=${width}:${height}:force_original_aspect_ratio=increase,` +
+    `scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,` +
     `crop=${width}:${height},` +
-    `zoompan=z='${zoomDir}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=${fps},` +
+    `zoompan=z='${zoomExpr}':x='${xExpr}':y='${yExpr}':d=${frames}:s=${width}x${height}:fps=${fps},` +
     `vignette=angle=0.22,format=yuv420p,setsar=1`;
 
   return {

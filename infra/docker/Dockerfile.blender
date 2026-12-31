@@ -1,32 +1,56 @@
-# Multi-stage hardened headless Blender 3D Studio Engine (U34, VSEC-06, VSEC-07, VSEC-08).
+# Multi-stage hardened headless Cinema GPU Studio Engine (`vi-blender`, U34, VSEC-06/07/08/19).
+# Bundles:
+#   - Blender 4.0.2 CLI (procedural 3D cutaways & GLB choreography)
+#   - stable-diffusion.cpp CUDA 12 (`sd-cli`, MIT, SHA-256 verified) for offline Apache-2.0
+#     Z-Image-Turbo GGUF cinema keyframe synthesis on RTX 3060 6 GB VRAM.
 # Runs strictly inside network_mode: none as UID/GID 1000:1000 with read_only: true.
-# Pure CLI subprocess invocation (`blender --background ... --python ...`) — zero GPL linkage.
 
-FROM python:3.12.10-slim@sha256:fd95fa221297a88e1cf49c55ec1828edd7c5a428187e67b5d1805692d11588db AS runtime
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS sdcpp-fetch
+ARG SDCPP_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1352-400a530/sd-master-400a530-bin-Linux-Ubuntu-24.04-x86_64-cuda12.zip"
+ARG SDCPP_SHA256="371de58a09cde25469771796e8d7fdd49d81d902bd8c722ec7bf110aa2abb4ef"
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        unzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /opt/sdcpp \
+    && curl -fsSL "${SDCPP_URL}" -o /tmp/sdcpp.zip \
+    && echo "${SDCPP_SHA256}  /tmp/sdcpp.zip" | sha256sum -c - \
+    && unzip -q /tmp/sdcpp.zip -d /opt/sdcpp \
+    && rm -f /tmp/sdcpp.zip \
+    && chmod 0755 /opt/sdcpp/sd-cli
+
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS runtime
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         blender \
         ffmpeg \
         libgl1 \
         libegl1 \
+        libgomp1 \
         libxi6 \
         libxrender1 \
         libxxf86vm1 \
         libxfixes3 \
         libsm6 \
         libxkbcommon0 \
+        python3 \
     && rm -rf /var/lib/apt/lists/* \
-    && python -m pip uninstall --yes --no-input pip \
-    && mkdir -p /app/scripts /opt/assets-3d /data/render-bundles /data/render-out \
-    && chown -R 1000:1000 /app /opt/assets-3d /data
+    && mkdir -p /app/scripts /opt/assets-3d /opt/models /data/render-bundles /data/render-out \
+    && chown -R 1000:1000 /app /opt/assets-3d /opt/models /data
 
+COPY --from=sdcpp-fetch --chown=1000:1000 /opt/sdcpp /opt/sdcpp
 COPY --chown=1000:1000 scripts/blender_worker.py /app/scripts/blender_worker.py
 COPY --chown=1000:1000 scripts/blender_scene_compiler.py /app/scripts/blender_scene_compiler.py
 
-ENV HOME=/tmp \
+ENV PATH="/opt/sdcpp:${PATH}" \
+    LD_LIBRARY_PATH="/opt/sdcpp:/usr/local/nvidia/lib:/usr/local/nvidia/lib64" \
+    HOME=/tmp \
     XDG_CACHE_HOME=/tmp/cache \
     BLENDER_USER_CONFIG=/tmp/blender-config \
     HF_HUB_OFFLINE=1 \
+    VI_MODELS_DIR=/opt/models \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 

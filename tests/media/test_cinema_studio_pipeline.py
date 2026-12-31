@@ -393,6 +393,64 @@ def test_u34_blender_scene_compiler_validation_and_worker_roundtrip(tmp_path: Pa
     assert blender_worker.scan_once(bundles_dir=bundles_dir, out_root=out_root) == []
 
 
+def test_u34_zimage_art_worker_builds_cuda_command_and_emits_art_result(tmp_path: Path) -> None:
+    models_dir = tmp_path / "models"
+    zdir = models_dir / "z-image-turbo-q4-k-m"
+    zdir.mkdir(parents=True)
+    (zdir / "z_image_turbo-Q4_K.gguf").write_bytes(b"GGUF")
+    (zdir / "Qwen3-4B-Instruct-2507-Q4_K_M.gguf").write_bytes(b"GGUF")
+    (zdir / "ae.safetensors").write_bytes(b"SAFETENSORS")
+
+    bundles_dir = tmp_path / "bundles"
+    out_root = tmp_path / "render-out"
+    ep_dir = bundles_dir / "ep-20261231-art01"
+    ep_dir.mkdir(parents=True)
+    (ep_dir / "art_job.json").write_text(
+        json.dumps(
+            {
+                "episode_id": "ep-20261231-art01",
+                "width": 576,
+                "height": 1024,
+                "steps": 8,
+                "shots": [
+                    {
+                        "beat_id": "beat-01",
+                        "prompt": "Moody 1983 radar bunker, volumetric fog, amber screens, no text",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    recorded: list[list[str]] = []
+
+    def _fake_sd_cli(argv: list[str], _timeout: float) -> tuple[int, str, str]:
+        recorded.append(argv)
+        out_png = Path(argv[argv.index("-o") + 1])
+        out_png.write_bytes(b"\x89PNG\r\n\x1a\nFAKE_ZIMAGE_FRAME")
+        return 0, "done", ""
+
+    done = blender_worker.scan_once(
+        bundles_dir=bundles_dir,
+        out_root=out_root,
+        models_dir=models_dir,
+        sd_cli_bin="sd-cli",
+        gpu_lock_path=tmp_path / "no-lock" / "gpu.lock",
+        runner=_fake_sd_cli,
+    )
+    assert done == ["ep-20261231-art01"]
+    assert recorded[0][0] == "sd-cli"
+    assert "--offload-to-cpu" in recorded[0]
+    assert "--diffusion-fa" in recorded[0]
+    assert "--vae-tiling" in recorded[0]
+    res = json.loads((out_root / "ep-20261231-art01" / "art_result.json").read_text())
+    assert res["status"] == "ok"
+    assert res["engine"] == "z-image-turbo-gguf"
+    assert res["license_code"] == "Apache-2.0"
+    assert res["shot_count"] == 1
+
+
 def test_u37_dual_mode_preview_first_pause_and_resume_to_cinema_episode(tmp_path: Path) -> None:
     session = _make_session()
     bundles_dir = tmp_path / "render-bundles"

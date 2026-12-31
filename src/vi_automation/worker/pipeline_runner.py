@@ -353,6 +353,7 @@ class LivePipelineStageRunner:
         timezone: str = DEFAULT_TIMEZONE,
         blackout_windows: tuple[tuple[str, str], ...] = DEFAULT_BLACKOUT_WINDOWS,
         voice_timeout_s: float | None = None,
+        art_timeout_s: float | None = None,
         blender_timeout_s: float | None = None,
         render_timeout_s: float | None = None,
         poll_interval_s: float = 0.5,
@@ -398,6 +399,15 @@ class LivePipelineStageRunner:
             blender_timeout_s
             if blender_timeout_s is not None
             else os.environ.get("VI_BLENDER_TIMEOUT_SEC", "1800")
+        )
+        self.art_timeout_s = float(
+            art_timeout_s
+            if art_timeout_s is not None
+            else (
+                min(self.blender_timeout_s, 0.25)
+                if blender_timeout_s is not None and blender_timeout_s <= 10.0
+                else os.environ.get("VI_ART_TIMEOUT_SEC", "1800")
+            )
         )
         self.render_timeout_s = float(
             render_timeout_s
@@ -800,49 +810,101 @@ class LivePipelineStageRunner:
 
     def _stage_art_depth(self, job: GenerationJob, state: dict[str, Any]) -> dict[str, Any]:
         self._hydrate_state_from_bundle(job, state)
+        episode_id = str(state["episode_id"])
         bundle_dir = Path(state["bundle_dir"])
         beats = list(state["beats"])
         studio_style = str(state.get("studio_style") or "auto_mix")
         is_long = state["target_format"] == "youtube_long"
         width, height = (1920, 1080) if is_long else (1080, 1920)
+        gen_w, gen_h = (1024, 576) if is_long else (576, 1024)
         assets_dir = bundle_dir / "assets"
         assets_dir.mkdir(parents=True, exist_ok=True)
 
         cache_mgr = AssetCacheManager(self.asset_cache_dir)
         plate_refs: dict[str, str] = {}
+        ai_art_count = 0
         cache_hits = 0
 
-        for idx, beat in enumerate(beats):
-            plate_bytes = _render_styled_cinema_plate(
-                beat,
-                studio_style=studio_style,
-                width=width,
-                height=height,
-                beat_index=idx,
-                total_beats=len(beats),
+        # Dispatch bespoke per-beat cinema artwork to air-gapped GPU Z-Image-Turbo (`vi-blender`)
+        art_shots = [
+            {
+                "beat_id": beat["beat_id"],
+                "prompt": str(
+                    beat.get("illustration_prompt")
+                    or f"{studio_style} cinematic film still of {beat.get('narration', '')[:160]}, "
+                    "dramatic lighting, ultra detailed, no text, no watermark"
+                ),
+            }
+            for beat in beats
+        ]
+        art_job = {
+            "schema_version": "1.0",
+            "episode_id": episode_id,
+            "studio_style": studio_style,
+            "width": gen_w,
+            "height": gen_h,
+            "steps": 8,
+            "shots": art_shots,
+        }
+        _atomic_write_json(bundle_dir / "art_job.json", art_job)
+
+        art_out_dir = self.render_out_dir / episode_id
+        try:
+            art_res = self._poll_for_json(
+                art_out_dir / "art_result.json",
+                timeout_s=self.art_timeout_s,
+                label="vi-blender Z-Image-Turbo art_result.json",
             )
-            digest = hashlib.sha256(plate_bytes).hexdigest()
-            if cache_mgr.get(digest) is not None:
-                cache_hits += 1
-            entry = cache_mgr.put_bytes(
-                plate_bytes,
-                ext="png",
-                asset_kind="hero_still",
-                license_code="ORIGINAL",
-                commercial_cleared=True,
-                is_pinned=False,
-                source_name=f"vi-cinema-plate-{studio_style}",
-                prompt_or_caption=str(beat.get("illustration_prompt", "")),
-                episode_id=str(state["episode_id"]),
+            if str(art_res.get("status", "")).lower() == "ok":
+                for shot in art_res.get("shots", []):
+                    if not isinstance(shot, dict):
+                        continue
+                    bid = str(shot.get("beat_id") or "")
+                    fname = str(shot.get("filename") or f"beat_{bid}_art.png")
+                    src = art_out_dir / fname
+                    if not bid or not src.is_file():
+                        continue
+                    raw_bytes = src.read_bytes()
+                    digest = hashlib.sha256(raw_bytes).hexdigest()
+                    if cache_mgr.get(digest) is not None:
+                        cache_hits += 1
+                    entry = cache_mgr.put_bytes(
+                        raw_bytes,
+                        ext="png",
+                        asset_kind="hero_still",
+                        license_code="Apache-2.0",
+                        commercial_cleared=True,
+                        is_pinned=False,
+                        source_name="z-image-turbo-gguf",
+                        prompt_or_caption=str(
+                            next(
+                                (
+                                    b.get("illustration_prompt", "")
+                                    for b in beats
+                                    if b["beat_id"] == bid
+                                ),
+                                "",
+                            )
+                        ),
+                        episode_id=episode_id,
+                    )
+                    dest = assets_dir / f"{bid}_bg.png"
+                    cache_mgr.materialize_into_bundle(entry.sha256, dest, episode_id=episode_id)
+                    plate_refs[bid] = f"assets/{dest.name}"
+                    ai_art_count += 1
+        except TimeoutError:
+            logger.info(
+                "Z-Image-Turbo art_result.json not emitted within %.1fs for %s; "
+                "using full-bleed style SVG illustration fallback",
+                self.art_timeout_s,
+                episode_id,
             )
-            dest = assets_dir / f"{beat['beat_id']}_bg.png"
-            cache_mgr.materialize_into_bundle(
-                entry.sha256, dest, episode_id=str(state["episode_id"])
-            )
-            plate_refs[beat["beat_id"]] = f"assets/{dest.name}"
 
         state["plate_refs"] = plate_refs
+        state["art_engine"] = "z-image-turbo-gguf" if ai_art_count > 0 else "style_svg_fallback"
         return {
+            "art_engine": state["art_engine"],
+            "ai_art_generated": ai_art_count,
             "plates_generated": len(plate_refs),
             "cache_hits": cache_hits,
             "canvas": f"{width}x{height}",
@@ -854,8 +916,26 @@ class LivePipelineStageRunner:
         episode_id = str(state["episode_id"])
         bundle_dir = Path(state["bundle_dir"])
         beats = list(state["beats"])
+        studio_style = str(state.get("studio_style") or "auto_mix")
+        plate_refs = state.get("plate_refs") or {}
         is_long = state["target_format"] == "youtube_long"
         width, height = (1920, 1080) if is_long else (1080, 1920)
+
+        # When Z-Image-Turbo already generated cohesive bespoke cinema art for every beat in a
+        # cinematic/mystery/animated style, preserve those cohesive AI frames instead of splicing
+        # untextured procedural cubes on top.
+        if (
+            state.get("art_engine") == "z-image-turbo-gguf"
+            and len(plate_refs) >= len(beats)
+            and studio_style != "zack_3d"
+        ):
+            state["blender_refs"] = {}
+            return {
+                "blender_shots_requested": 0,
+                "blender_shots_rendered": 0,
+                "preserved_ai_cinema_art": len(plate_refs),
+                "fallback": False,
+            }
 
         blender_shots: list[dict[str, Any]] = []
         for beat in beats:
@@ -1136,12 +1216,12 @@ class LivePipelineStageRunner:
             vlm_out = self._post_ollama_chat(
                 model=DEFAULT_OLLAMA_VISION_MODEL,
                 messages=vision_prompt,
-                timeout_s=35.0,
+                timeout_s=120.0,
                 as_json=True,
             ) or self._post_ollama_chat(
                 model=FALLBACK_OLLAMA_VISION_MODEL,
                 messages=vision_prompt,
-                timeout_s=35.0,
+                timeout_s=90.0,
                 as_json=True,
             )
             if vlm_out is not None:
@@ -1166,6 +1246,7 @@ class LivePipelineStageRunner:
             "viral_critic_score": viral_score,
             "viral_critic_report": state.get("viral_critic_report") or {},
             "voice_engine": voice_engine,
+            "art_engine": state.get("art_engine", "style_svg_fallback"),
             "score_track": audio_mix.get("score_track"),
             "sfx_placed_count": int(audio_mix.get("sfx_placed_count") or 0),
             "blender_shots_used": int(render_result.get("blender_shots_used") or 0),

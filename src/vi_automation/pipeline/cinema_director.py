@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import ipaddress
 import json
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,6 +22,8 @@ from vi_automation.pipeline.viral_critic import (
     evaluate_viral_script,
 )
 from vi_automation.security.gpu_arbiter import is_in_blackout_window
+
+logger = logging.getLogger("vi_automation.pipeline.cinema_director")
 
 StudioStyleId = Literal[
     "auto_mix",
@@ -743,13 +746,21 @@ def _normalize_beats_from_llm(
         stage_val = str(raw_scene.get("stage") or blueprint.lighting_stage).strip().lower()
         if stage_val not in _VALID_STAGES:
             stage_val = blueprint.lighting_stage
-        rail_val = str(raw_scene.get("camera_rail") or rails[idx % len(rails)]).strip().lower()
+        rail_val = (
+            str(raw_scene.get("camera_rail") or item.get("camera_rail") or rails[idx % len(rails)])
+            .strip()
+            .lower()
+        )
         if rail_val not in _VALID_RAILS:
             rail_val = rails[idx % len(rails)]
         accent_val = str(raw_scene.get("accent_color") or blueprint.accent_color).strip()
         if not _HEX_COLOR_RE.match(accent_val):
             accent_val = blueprint.accent_color
-        prop_val = str(raw_scene.get("primary_prop") or primary_prop).strip().lower()
+        prop_val = (
+            str(raw_scene.get("primary_prop") or item.get("primary_prop") or primary_prop)
+            .strip()
+            .lower()
+        )
         if prop_val not in _VALID_PROPS:
             prop_val = primary_prop
         sec_prop_raw = raw_scene.get("secondary_prop")
@@ -775,11 +786,13 @@ def _normalize_beats_from_llm(
             cutaway=bool(raw_scene.get("cutaway", idx % 2 == 0)),
         )
 
-        illust_prompt = str(item.get("illustration_prompt") or "").strip()
-        if len(illust_prompt) < 6:
+        illust_prompt = str(
+            item.get("illustration_prompt") or item.get("visual_scene") or ""
+        ).strip()
+        if len(illust_prompt) < 12:
             illust_prompt = (
-                f"{blueprint.display_name} cinematic scene of {prop_val} for {title[:64]}, "
-                f"{blueprint.lighting_mood} lighting, zero text."
+                f"{blueprint.display_name} cinematic film still illustrating {narration[:140]}, "
+                f"{blueprint.lighting_mood} lighting, ultra detailed, no text, no watermark."
             )
 
         speaker = str(item.get("speaker_id") or ("challenger" if idx % 3 == 2 else "narrator"))
@@ -805,6 +818,40 @@ def _normalize_beats_from_llm(
     if len(normalized) < 8:
         return None
     return normalized
+
+
+def _polish_slm_beats_non_destructive(
+    beats: list[CinemaBeat],
+    *,
+    studio_style: StudioStyleId,
+) -> list[CinemaBeat]:
+    """Ensure camera/SFX/silence-drop craft without overwriting genuine SLM story narration."""
+    blueprint = STUDIO_STYLE_BLUEPRINTS[studio_style]
+    rails: tuple[CameraRailId, ...] = (
+        "dolly_push_in",
+        "orbit_arc",
+        "low_angle_reveal",
+        "macro_dive",
+    )
+    polished: list[CinemaBeat] = []
+    has_silence = any(b.music_state == "silence_drop" for b in beats)
+    silence_target_idx = max(1, len(beats) - 4)
+
+    for idx, beat in enumerate(beats):
+        updates: dict[str, Any] = {}
+        if not has_silence and idx == silence_target_idx:
+            updates["music_state"] = "silence_drop"
+        if beat.sfx_cue not in VALID_CC0_SFX_CUES:
+            updates["sfx_cue"] = blueprint.sfx_palette[idx % len(blueprint.sfx_palette)]
+        if beat.scene_3d is not None:
+            distinct_rail = rails[idx % len(rails)]
+            updates["scene_3d"] = beat.scene_3d.model_copy(update={"camera_rail": distinct_rail})
+        if idx == 0 and beat.act != "hook":
+            updates["act"] = "hook"
+        if idx == len(beats) - 1 and beat.act != "twist_loop":
+            updates["act"] = "twist_loop"
+        polished.append(beat.model_copy(update=updates) if updates else beat)
+    return polished
 
 
 class CinemaWritersRoom:
@@ -853,7 +900,7 @@ class CinemaWritersRoom:
         if not self._can_call_ollama():
             return DEFAULT_SHOWRUNNER_MODEL, DEFAULT_CRITIC_MODEL
         try:
-            tags_resp = self._get("/api/tags", 2.5)
+            tags_resp = self._get("/api/tags", 5.0)
             models_raw = tags_resp.get("models") if isinstance(tags_resp, dict) else []
             names = {
                 str(m.get("name") or m.get("model") or "").strip()
@@ -870,7 +917,7 @@ class CinemaWritersRoom:
         model: str,
         system_prompt: str,
         user_prompt: str,
-        timeout_s: float = 45.0,
+        timeout_s: float = 180.0,
     ) -> dict[str, Any] | None:
         payload: dict[str, Any] = {
             "model": model,
@@ -885,8 +932,14 @@ class CinemaWritersRoom:
         }
         try:
             resp = self._post("/api/chat", payload, timeout_s)
-            return _extract_ollama_json(resp)
-        except Exception:
+            parsed = _extract_ollama_json(resp)
+            if parsed is None:
+                logger.warning("Ollama model %s returned non-JSON content", model)
+            return parsed
+        except Exception as exc:
+            logger.warning(
+                "Ollama chat failed for model=%s (timeout=%.0fs): %s", model, timeout_s, exc
+            )
             return None
 
     def compile_script(
@@ -913,16 +966,42 @@ class CinemaWritersRoom:
             )
 
         showrunner_model, critic_model = self.resolve_models()
-        target_beats_range = "12 to 16" if target_format == "short_9x16" else "24 to 32"
+        target_beats_range = "12" if target_format == "short_9x16" else "24"
         cadence_low, cadence_high = blueprint.cut_cadence_sec
+
+        style_art_guides: dict[StudioStyleId, str] = {
+            "zack_3d": (
+                "Clean 3D Pixar/Zack D. Films clinical studio cutaway render, soft global "
+                "illumination, glossy cutaway mechanism, crisp depth of field"
+            ),
+            "fern_mystery": (
+                "Moody Fern/LEMMiNO 3D cinematic documentary diorama, volumetric fog spotlight, "
+                "dark obsidian shadows, warm amber key light, atmospheric realism"
+            ),
+            "kurzgesagt_visual": (
+                "Vibrant Kurzgesagt flat-shaded vector cosmos illustration, glowing neon planetary "
+                "rings, layered paper depth, bold color contrast"
+            ),
+            "cinematic_thriller": (
+                "Anamorphic 35mm animated thriller film still, dramatic teal-and-amber rim "
+                "lighting, expressive silhouettes, suspenseful shadow depth, cinema bokeh"
+            ),
+            "auto_mix": (
+                "Ultra-detailed cinematic 3D film still, dramatic studio rim lighting, sharp focal "
+                "subject, atmospheric depth"
+            ),
+        }
+        art_style_guide = style_art_guides[style]
 
         # Pass 1: Causal Story Arc
         arc_json = self._chat_json(
             model=showrunner_model,
             system_prompt=(
-                "You are a viral YouTube showrunner. Output strict JSON with keys: "
-                "'premise', 'causal_chain' (list of 5 act summaries using therefore/but/because), "
-                "'pre_twist_silence_moment', 'loop_payoff'."
+                "You are an elite viral YouTube cinema showrunner (Fern / LEMMiNO / Zack D.). "
+                "Write a gripping, SPECIFIC, concrete story with real dates, physical details, "
+                "sensory tension, and an unforgettable twist. Output strict JSON with keys: "
+                "'premise', 'causal_chain' (list of 5 concrete plot beats linked by because/but/"
+                "therefore/until), 'pre_twist_silence_moment', 'loop_payoff'."
             ),
             user_prompt=(
                 f"Topic: {title}\nChannel: {channel_profile_id}\nStyle: {blueprint.display_name}\n"
@@ -930,38 +1009,45 @@ class CinemaWritersRoom:
                 f"Selected Hook: {selected_hook or 'Create a sharp zero-intro hook'}\n"
                 f"Notes: {notes or 'None'}"
             ),
+            timeout_s=150.0,
         )
 
-        # Pass 2 + 3 + 4: Shot List, 3D/2.5D Continuity Choreography & Spoken Dialogue/SFX Polish
+        # Pass 2 + 3 + 4: Story Beats, Vivid Film-Still Prompts & Spoken Dialogue/SFX Polish
         shot_system = (
-            "You are a cinema director building a zero-slideshow video script. Output strict JSON "
-            'with key "beats" containing '
-            f"{target_beats_range} beat objects. Every beat MUST have: "
-            "beat_id, act (hook|mystery|escalation|climax|twist_loop), speaker_id "
-            "(narrator|challenger), emotion, narration (punchy spoken English using causal "
-            "therefore/but/because/until links; ZERO greetings or AI clichés), "
-            "on_screen_caption (2-5 bold words), visual_engine "
-            "(blender_3d|depth_25d|animated_infographic|cinematic_scene; NEVER text_slide), "
-            "scene_3d ({stage, primary_prop, secondary_prop, action, camera_rail, lighting_mood, "
-            "accent_color, cutaway}), illustration_prompt, sfx_cue (one of: "
-            f"{', '.join(sorted(VALID_CC0_SFX_CUES))}), music_state "
-            "(rise|pulse|tension|silence_drop|payoff; include one silence_drop right before the "
-            "climax/twist), target_duration_sec "
-            f"({cadence_low}-{cadence_high}s)."
+            "You are a cinema director writing a high-retention YouTube storytelling video. "
+            f'Output strict JSON with key "beats" containing exactly {target_beats_range} beat '
+            "objects. NEVER write generic filler or mention 'the system/the load'. Tell the ACTUAL "
+            "vivid story with concrete scenes, names, numbers, and causal tension (use because, "
+            "but, therefore, until, yet). Every beat MUST have: "
+            "beat_id, act (hook|mystery|escalation|climax|twist_loop), "
+            "speaker_id (narrator|challenger), emotion (urgent_ominous|curious_tense|suspense|"
+            "whisper|shock|revelation|twist), "
+            "narration (10-20 crisp spoken English words; ZERO greetings or AI clichés), "
+            "on_screen_caption (2-4 bold punchy words), "
+            "visual_engine (cinematic_scene|depth_25d|blender_3d|animated_infographic), "
+            "camera_rail (dolly_push_in|orbit_arc|low_angle_reveal|macro_dive), "
+            "illustration_prompt (30-55 word vivid visual description of THAT exact beat's scene "
+            f"for an AI cinema image generator, styled as: {art_style_guide}; explicitly end with "
+            "'no text, no words, no watermark'), "
+            f"sfx_cue (one of: {', '.join(sorted(VALID_CC0_SFX_CUES))}), "
+            "music_state (rise|pulse|tension|silence_drop|payoff; put silence_drop right before "
+            "the twist), "
+            f"target_duration_sec ({cadence_low}-{cadence_high})."
         )
         shot_user = (
             f"Topic: {title}\nStyle: {style} ({blueprint.display_name})\n"
-            f"Target format: {target_format}\nDefault lighting stage: {blueprint.lighting_stage}\n"
-            f"Selected Beat 0 hook: {selected_hook or 'Use premise hook'}\n"
+            f"Target format: {target_format}\n"
+            f"Selected Beat 1 hook: {selected_hook or 'Open mid-crisis in the first 2 seconds'}\n"
             f"Story arc from Pass 1: {json.dumps(arc_json or {'premise': title})}"
         )
+
+        active_director = showrunner_model
         draft_json = self._chat_json(
-            model=showrunner_model,
+            model=active_director,
             system_prompt=shot_system,
             user_prompt=shot_user,
-            timeout_s=55.0,
+            timeout_s=240.0,
         )
-
         beats = _normalize_beats_from_llm(
             (draft_json or {}).get("beats"),
             title=title,
@@ -969,15 +1055,37 @@ class CinemaWritersRoom:
             target_format=target_format,
             selected_hook=selected_hook,
         )
+        # If 9B timed out or returned invalid JSON, try fast 4B SLM before deterministic fallback
+        if beats is None and active_director != "qwen3.5:4b":
+            logger.warning(
+                "Primary showrunner %s did not return valid beats; retrying with qwen3.5:4b",
+                active_director,
+            )
+            active_director = "qwen3.5:4b"
+            draft_json = self._chat_json(
+                model=active_director,
+                system_prompt=shot_system,
+                user_prompt=shot_user,
+                timeout_s=180.0,
+            )
+            beats = _normalize_beats_from_llm(
+                (draft_json or {}).get("beats"),
+                title=title,
+                studio_style=style,
+                target_format=target_format,
+                selected_hook=selected_hook,
+            )
+
         if beats is None:
+            logger.warning("All SLM showrunners failed; using honest deterministic_fallback")
             return build_deterministic_cinema_plan(
                 title=title,
                 studio_style=style,
                 target_format=target_format,
                 selected_hook=selected_hook,
                 notes=notes,
-                director_model=showrunner_model,
-                critic_model=critic_model,
+                director_model="deterministic_fallback",
+                critic_model="viral_critic_rules",
             )
 
         plan = CinemaScriptPlan(
@@ -986,7 +1094,7 @@ class CinemaWritersRoom:
             target_format=target_format,
             score_track=blueprint.score_track,
             beats=beats,
-            director_model=showrunner_model,
+            director_model=active_director,
             critic_model=critic_model,
             rewrite_passes=0,
         )
@@ -1001,14 +1109,14 @@ class CinemaWritersRoom:
                 model=critic_model,
                 system_prompt=(
                     "You are a ruthless cross-family YouTube retention critic. Return JSON with "
-                    "key 'rewrite_notes' (list of concrete beat fixes to exceed 82/100)."
+                    "key 'rewrite_notes' (list of 3-5 concrete beat fixes to exceed 82/100)."
                 ),
                 user_prompt=(
                     f"Deterministic Viral Critic score: {report.total_score}/100.\n"
                     f"Required fixes: {json.dumps(report.rewrite_instructions)}\n"
                     f"Current beats: {json.dumps([b.model_dump() for b in plan.beats])}"
                 ),
-                timeout_s=35.0,
+                timeout_s=150.0,
             )
             extra_notes = (
                 critic_feedback.get("rewrite_notes", [])
@@ -1017,14 +1125,15 @@ class CinemaWritersRoom:
             )
             combined_fixes = list(report.rewrite_instructions) + [str(n) for n in extra_notes if n]
             rewritten_json = self._chat_json(
-                model=showrunner_model,
+                model=active_director,
                 system_prompt=shot_system,
                 user_prompt=(
-                    f"Rewrite this script to score >= {PASS_SCORE_THRESHOLD}/100.\n"
+                    f"Rewrite this script to score >= {PASS_SCORE_THRESHOLD}/100 while keeping "
+                    "every specific story detail vivid and concrete.\n"
                     f"Mandatory critic fixes: {json.dumps(combined_fixes)}\n"
                     f"Previous beats: {json.dumps([b.model_dump() for b in plan.beats])}"
                 ),
-                timeout_s=55.0,
+                timeout_s=240.0,
             )
             rewritten_beats = _normalize_beats_from_llm(
                 (rewritten_json or {}).get("beats"),
@@ -1043,17 +1152,12 @@ class CinemaWritersRoom:
                 plan = candidate_plan
                 report = candidate_report
 
-        if not report.passed:
-            # Guarantee studio-grade floor (>= 82/100) if local SLM rewrite still missed rubric
-            fallback_plan = build_deterministic_cinema_plan(
-                title=title,
-                studio_style=style,
-                target_format=target_format,
-                selected_hook=selected_hook,
-                notes=notes,
-                director_model=showrunner_model,
-                critic_model=critic_model,
+        if not report.passed or not any(b.music_state == "silence_drop" for b in plan.beats):
+            # Non-destructive structural polish: NEVER throw away genuine SLM storytelling!
+            polished_beats = _polish_slm_beats_non_destructive(plan.beats, studio_style=style)
+            plan = plan.model_copy(
+                update={"beats": polished_beats, "rewrite_passes": rewrite_count}
             )
-            return fallback_plan.model_copy(update={"rewrite_passes": rewrite_count})
+            report = evaluate_viral_script(plan)
 
         return plan.model_copy(update={"viral_critic_report": report})
