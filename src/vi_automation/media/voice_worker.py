@@ -234,6 +234,40 @@ def _float_samples_to_pcm16_bytes(samples: Any) -> bytes:
         return buf.tobytes()
 
 
+def _patch_phonemizer_for_noexec_tmp() -> None:
+    """Load immutable libespeak-ng directly instead of copying .so into noexec /tmp (VSEC-07)."""
+    try:
+        import ctypes
+
+        import phonemizer.backend.espeak.api as espeak_api  # type: ignore[import-not-found]
+    except ImportError:
+        return
+
+    if getattr(espeak_api.EspeakAPI, "_vi_noexec_patched", False):
+        return
+
+    def _noexec_init(self: Any, library: Any, data_path: Any) -> None:
+        self._library = None
+        self._tempdir = None
+        encoded_data = str(data_path).encode("utf-8") if data_path is not None else None
+        try:
+            espeak = ctypes.cdll.LoadLibrary(str(library))
+            library_path = self._shared_library_path(espeak)
+        except OSError as error:
+            raise RuntimeError(f"failed to load espeak library: {error}") from None
+
+        self._library = espeak
+        self._library_path = library_path
+        try:
+            if self._library.espeak_Initialize(0x02, 0, encoded_data, 0) <= 0:
+                raise RuntimeError("failed to initialize espeak shared library")
+        except AttributeError:
+            raise RuntimeError("failed to load espeak library") from None
+
+    espeak_api.EspeakAPI.__init__ = _noexec_init
+    espeak_api.EspeakAPI._vi_noexec_patched = True
+
+
 def _load_kokoro_engine(models_dir: Path) -> Any | None:
     """Load local Kokoro-82M ONNX engine if package and verified model files are present."""
     model_candidates = (
@@ -254,6 +288,7 @@ def _load_kokoro_engine(models_dir: Path) -> Any | None:
         logger.warning("kokoro_onnx package not installed in this Python runtime")
         return None
     try:
+        _patch_phonemizer_for_noexec_tmp()
         engine = Kokoro(str(model_path), str(voices_path))
         logger.info("Loaded real Kokoro-82M ONNX from %s", model_path)
         return engine
