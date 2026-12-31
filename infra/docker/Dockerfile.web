@@ -56,7 +56,6 @@ ENV NODE_ENV=production \
     HOSTNAME="0.0.0.0" \
     PORT=3000
 
-COPY --from=builder --chown=1000:1000 /app/public ./public
 COPY --from=builder --chown=1000:1000 /app/.next/standalone ./
 COPY --from=builder --chown=1000:1000 /app/.next/static ./.next/static
 
