@@ -23,6 +23,21 @@ services:
     environment:
       VI_OLLAMA_BASE_URL: "http://techradar-ollama-guard-1:11435"
 
+  vi-blender:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities:
+                - compute
+                - graphics
+                - utility
+                - video
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: "compute,graphics,utility,video"
+
 networks:
   techradar_edge_llm:
     external: true

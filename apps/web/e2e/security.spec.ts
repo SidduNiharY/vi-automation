@@ -6,7 +6,15 @@ const OWNER_HEADERS = {
 };
 
 test.describe("vi-web Hardened Next.js 16 BFF Security & Accessibility E2E (VSEC-24 / VSEC-35)", () => {
-  test("rejects foreign Host headers with 400 Bad Request", async ({ request }) => {
+  test("rejects foreign Host headers with 400 Bad Request", async ({
+    request,
+    baseURL,
+  }) => {
+    const isTailscaleHttps = Boolean(baseURL?.startsWith("https://"));
+    test.skip(
+      isTailscaleHttps,
+      "Loopback-only check: live Tailscale Serve rejects foreign Host at TLS SNI before reaching vi-web.",
+    );
     const res = await request.get("/", {
       headers: {
         ...OWNER_HEADERS,
@@ -18,7 +26,13 @@ test.describe("vi-web Hardened Next.js 16 BFF Security & Accessibility E2E (VSEC
 
   test("rejects unauthenticated requests missing Tailscale-User-Login with 401", async ({
     request,
+    baseURL,
   }) => {
+    const isTailscaleHttps = Boolean(baseURL?.startsWith("https://"));
+    test.skip(
+      isTailscaleHttps,
+      "Loopback-only check: live Tailscale Serve injects authenticated Tailscale-User-Login automatically.",
+    );
     const res = await request.get("/review");
     expect(res.status()).toBe(401);
   });
@@ -62,15 +76,24 @@ test.describe("vi-web Hardened Next.js 16 BFF Security & Accessibility E2E (VSEC
     expect(csp).not.toContain("unsafe-eval");
   });
 
-  test("passes WCAG accessibility scan (0 critical Axe violations) across all 5 studio screens", async ({
+  test("passes WCAG accessibility scan (0 critical Axe violations) across all studio screens", async ({
     browser,
   }) => {
     const context = await browser.newContext({
       extraHTTPHeaders: OWNER_HEADERS,
+      ignoreHTTPSErrors: true,
     });
     const page = await context.newPage();
 
-    for (const route of ["/", "/review", "/profiles", "/analytics", "/security"]) {
+    for (const route of [
+      "/",
+      "/create",
+      "/review",
+      "/analytics",
+      "/settings",
+      "/profiles",
+      "/security",
+    ]) {
       await page.goto(route);
       const results = await new AxeBuilder({ page }).analyze();
       const critical = results.violations.filter(

@@ -27,10 +27,10 @@
   items: [python, ffprobe, ffmpeg]
 
 - list: vi_worker_programs
-  items: [python, procrastinate]
+  items: [python, procrastinate, ffmpeg, ffprobe]
 
 - list: vi_voice_programs
-  items: [python, ffmpeg, ffprobe]
+  items: [python, ffmpeg, ffprobe, espeak-ng]
 
 - list: vi_renderer_programs
   items: [node, chrome, chromium, headless_shell, chrome_crashpad_handler, ffmpeg, ffprobe]
@@ -58,6 +58,9 @@
 
 - list: vi_model_pull_programs
   items: [python]
+
+- list: vi_blender_programs
+  items: [python3, blender, ffmpeg, ffprobe]
 
 - macro: vi_app_container
   condition: >

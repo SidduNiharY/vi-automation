@@ -386,6 +386,39 @@ describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", 
     );
     expect(validRes.headers.get("cache-control")).toBe("private, no-store");
     expect(validRes.headers.get("content-range")).toBe("bytes 0-3/16");
+
+    // Phase 12 preview_voice & storyboard_grid variants are also allowlisted
+    for (const previewVariant of ["preview_voice", "storyboard_grid"]) {
+      const pvFetch = vi.fn(
+        async (input: RequestInfo | URL) => {
+          expect(String(input)).toBe(
+            `http://vi-api:8000/v1/media/ep-stream-01/${previewVariant}`,
+          );
+          return new Response(new Uint8Array([1, 2, 3]), {
+            status: 200,
+            headers: {
+              "Content-Type":
+                previewVariant === "preview_voice" ? "audio/wav" : "image/jpeg",
+            },
+          });
+        },
+      );
+      const pvReq = new NextRequest(
+        `http://127.0.0.1:18300/api/media/ep-stream-01/${previewVariant}`,
+        { headers: { "tailscale-user-login": "siddu@tailnet.ts.net" } },
+      );
+      const pvRes = await handleMediaProxyGet(
+        pvReq,
+        {
+          params: Promise.resolve({
+            episodeId: "ep-stream-01",
+            variant: previewVariant,
+          }),
+        },
+        { env: baseEnv, fetchImpl: pvFetch as unknown as typeof fetch },
+      );
+      expect(pvRes.status).toBe(200);
+    }
   });
 
   it("enforces single-use ticket redemption and SHA-256 tamper seal (VSEC-35 & VSEC-38)", () => {
@@ -718,6 +751,20 @@ describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", 
     expect(populatedReviewHtml).toContain("Security Details");
     expect(populatedReviewHtml).toContain(realEp.artifactSha256);
 
+    // 2a. ReviewWorkbench displays Studio Style & Viral Score pills when present
+    const cinemaEp = {
+      ...realEp,
+      studioStyle: "zack_3d" as const,
+      viralCriticScore: 89,
+    };
+    const cinemaReviewHtml = renderToStaticMarkup(
+      createElement(ReviewWorkbench, {
+        initialCandidates: [cinemaEp],
+      }),
+    );
+    expect(cinemaReviewHtml).toContain("Zack D. 3D");
+    expect(cinemaReviewHtml).toContain("Viral Score 89/100");
+
     // 2b. ReviewWorkbench honors initialSelectedEpisodeId from /review?episode=<id>
     const secondEp = {
       ...snapshot.reviewQueue[1]!,
@@ -787,7 +834,7 @@ describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", 
       ),
     );
     expect(createWithRunningHtml).toContain(
-      "Step 5 of 6: Rendering 60fps video (~60–90s)...",
+      "Step 5 of 6: Rendering 60fps cinema video...",
     );
     expect(createWithRunningHtml).toContain("View Progress");
     expect(createWithRunningHtml).toContain("w-[84%]");
@@ -798,10 +845,45 @@ describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", 
       }),
     );
     expect(homeBannerHtml).toContain(
-      "Step 5 of 6: Rendering 60fps video (~60–90s)...",
+      "Step 5 of 6: Rendering 60fps cinema video...",
     );
     expect(homeBannerHtml).toContain("Elapsed:");
     expect(homeBannerHtml).toContain("w-[84%]");
+
+    // 3c. Preview Ready (awaiting_cinema_approval) displays Home CTA & job progress
+    const previewReadyJob = {
+      ...runningJob,
+      jobId: "job-cinema-preview-01",
+      status: "awaiting_cinema_approval" as const,
+      currentStage: "storyboard_preview",
+      studioStyle: "zack_3d" as const,
+      productionMode: "preview_first" as const,
+      viralCriticScore: 88,
+      previewReady: true,
+    };
+    const previewHomeHtml = renderToStaticMarkup(
+      createElement(LiveActiveRunsBanner, {
+        initialJobs: [previewReadyJob],
+      }),
+    );
+    expect(previewHomeHtml).toContain("Preview Ready — Review Storyboard");
+    expect(previewHomeHtml).toContain("Viral Score 88/100");
+
+    const previewCreateHtml = renderToStaticMarkup(
+      createElement(
+        ThemeProvider,
+        {
+          children: createElement(ConceptStudio, {
+            initialConcepts: snapshot.concepts,
+            initialJobs: [previewReadyJob],
+            allowCloudAi: false,
+            inGpuBlackout: false,
+          }),
+        },
+      ),
+    );
+    expect(previewCreateHtml).toContain("Preview Ready — Check &amp; Approve");
+    expect(previewCreateHtml).toContain("Review Preview");
 
     // 4. SettingsTabs renders all 4 sub-tabs cleanly
     const settingsHtml = renderToStaticMarkup(
@@ -830,15 +912,29 @@ describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", 
           models: [
             {
               id: "kokoro-82m-v1.0-onnx",
-              displayName: "Kokoro 82M (Studio Voices)",
+              displayName: "Kokoro-82M ONNX",
               role: "Multi-Speaker Narration",
               backend: "onnx",
               license: "Apache-2.0",
               sizeGb: 0.35,
               vramFit: "Fast on CPU/GPU",
+              storageTier: "internal_nvme",
               installed: false,
               status: "not_installed",
               detail: "Pull locally",
+            },
+            {
+              id: "wan2.2-ti2v-5b-q4",
+              displayName: "Wan 2.2 (5B)",
+              role: "Selective Local Hero Motion Shots",
+              backend: "gguf",
+              license: "Apache-2.0",
+              sizeGb: 7.0,
+              vramFit: "External SSD + BlockSwap",
+              storageTier: "external_ssd",
+              installed: false,
+              status: "not_installed",
+              detail: "External SSD tier",
             },
           ],
         },
@@ -848,7 +944,10 @@ describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", 
     expect(settingsHtml).toContain("Models &amp; AI Mode");
     expect(settingsHtml).toContain("GPU Schedule");
     expect(settingsHtml).toContain("Security Checks");
-    expect(settingsHtml).toContain("Kokoro 82M (Studio Voices)");
+    expect(settingsHtml).toContain("Internal NVMe — Fits on jarvis");
+    expect(settingsHtml).toContain("External SSD Optional Tier");
+    expect(settingsHtml).toContain("Kokoro-82M ONNX");
+    expect(settingsHtml).toContain("Wan 2.2 (5B)");
     expect(settingsHtml).toContain("Copy Pull");
 
     // 5. StudioAbWinnerForm renders plain-English form

@@ -1,0 +1,38 @@
+# Multi-stage hardened headless Blender 3D Studio Engine (U34, VSEC-06, VSEC-07, VSEC-08).
+# Runs strictly inside network_mode: none as UID/GID 1000:1000 with read_only: true.
+# Pure CLI subprocess invocation (`blender --background ... --python ...`) — zero GPL linkage.
+
+FROM python:3.12.10-slim@sha256:fd95fa221297a88e1cf49c55ec1828edd7c5a428187e67b5d1805692d11588db AS runtime
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        blender \
+        ffmpeg \
+        libgl1 \
+        libegl1 \
+        libxi6 \
+        libxrender1 \
+        libxxf86vm1 \
+        libxfixes3 \
+        libsm6 \
+        libxkbcommon0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall --yes --no-input pip \
+    && mkdir -p /app/scripts /opt/assets-3d /data/render-bundles /data/render-out \
+    && chown -R 1000:1000 /app /opt/assets-3d /data
+
+COPY --chown=1000:1000 scripts/blender_worker.py /app/scripts/blender_worker.py
+COPY --chown=1000:1000 scripts/blender_scene_compiler.py /app/scripts/blender_scene_compiler.py
+
+ENV HOME=/tmp \
+    XDG_CACHE_HOME=/tmp/cache \
+    BLENDER_USER_CONFIG=/tmp/blender-config \
+    HF_HUB_OFFLINE=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+USER 1000:1000
+
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
+    CMD ["blender", "--version"]
+CMD ["python3", "/app/scripts/blender_worker.py"]

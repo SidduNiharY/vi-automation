@@ -88,10 +88,10 @@ def test_voice_worker_synthesizes_multi_speaker_kokoro_and_fallback(tmp_path: Pa
         kokoro_engine=fake_kokoro,
     )
     assert res["status"] == "ok"
-    assert res["engine"] == "kokoro-82m-onnx"
+    assert res["engine"] == "kokoro-onnx"
     assert res["license_code"] == "Apache-2.0"
     assert res["beat_count"] == 3
-    assert [voice for voice, _ in fake_kokoro.calls] == ["am_adam", "af_heart", "bm_george"]
+    assert [voice for voice, _ in fake_kokoro.calls] == ["am_michael", "af_heart", "bm_george"]
 
     ep_out = voice_out_dir / ep_id
     assert (ep_out / "narration.wav").exists()
@@ -150,24 +150,49 @@ def test_live_pipeline_runner_end_to_end_with_ollama_voice_renderer_and_postgres
     ollama_calls: list[dict[str, Any]] = []
 
     def _mock_ollama_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/api/tags":
+            return httpx.Response(
+                200, json={"models": [{"name": "qwen3.5:9b"}, {"name": "gemma4:e4b"}]}
+            )
         body = json.loads(request.content.decode("utf-8"))
         ollama_calls.append(body)
-        if body["model"] == "qwen3.5:4b":
+        if body["model"].startswith("qwen3.5"):
             beats_payload = {
                 "beats": [
                     {
-                        "beat_id": f"b0{i}",
-                        "act": "hook" if i == 1 else "body",
-                        "speaker_id": "challenger" if i in {2, 5} else "narrator",
-                        "narration": f"Beat {i} crisp narration line.",
-                        "on_screen_title": f"STAGE {i}",
-                        "visual_cue": f"Visual cue {i}",
-                        "frame_style": "frame-glitch-title" if i == 1 else "frame-data-chart-nyt",
-                        "sfx_cue": "low_hit" if i == 1 else "whoosh",
-                        "accent_color": "#38bdf8",
-                        "duration_hint_s": 3.0,
+                        "beat_id": f"beat-{i:02d}",
+                        "act": (
+                            "hook"
+                            if i == 1
+                            else "mystery"
+                            if i <= 3
+                            else "escalation"
+                            if i <= 8
+                            else "climax"
+                            if i <= 11
+                            else "twist_loop"
+                        ),
+                        "speaker_id": "challenger" if i in {3, 6, 9} else "narrator",
+                        "emotion": "intense",
+                        "narration": (
+                            f"Therefore stage {i} triggers a hard causal shift in the pipeline."
+                        ),
+                        "on_screen_caption": f"STAGE {i} SHIFT",
+                        "visual_engine": "blender_3d" if i % 2 == 1 else "depth_25d",
+                        "scene_3d": {
+                            "stage": "tech_macro",
+                            "primary_prop": "gpu_cluster",
+                            "action": f"reveal stage {i}",
+                            "camera_rail": "dolly_push_in" if i % 2 == 1 else "orbit_arc",
+                            "accent_color": "#38bdf8",
+                            "cutaway": True,
+                        },
+                        "illustration_prompt": f"Cinema macro 3D render of stage {i}, zero text.",
+                        "sfx_cue": "hook_riser" if i == 1 else "whoosh_fast",
+                        "music_state": "silence_drop" if i == 10 else "pulse",
+                        "target_duration_sec": 2.8,
                     }
-                    for i in range(1, 7)
+                    for i in range(1, 13)
                 ]
             }
             return httpx.Response(200, json={"message": {"content": json.dumps(beats_payload)}})
@@ -236,6 +261,7 @@ def test_live_pipeline_runner_end_to_end_with_ollama_voice_renderer_and_postgres
             ollama_base_url="http://ollama.local:11435",
             gpu_lock_path=tmp_path / "lock-dir" / "gpu.lock",
             voice_timeout_s=10.0,
+            blender_timeout_s=0.15,
             render_timeout_s=10.0,
             poll_interval_s=0.05,
             http_client=fake_http,
@@ -264,11 +290,12 @@ def test_live_pipeline_runner_end_to_end_with_ollama_voice_renderer_and_postgres
     assert (
         ep_row.story_spec_json["artifact_sha256"] == hashlib.sha256(fake_master_bytes).hexdigest()
     )
-    assert ep_row.story_spec_json["script_source"] == "ollama:qwen3.5:4b"
+    assert ep_row.story_spec_json["script_source"].startswith("writers_room:qwen3.5:9b")
     assert ep_row.story_spec_json["fps"] == 60
+    assert ep_row.story_spec_json["viral_critic_score"] >= 82
 
     # Verify Ollama calls enforced keep_alive=0 and think=False
-    assert len(ollama_calls) == 2
+    assert len(ollama_calls) >= 2
     assert all(call["keep_alive"] == 0 and call["think"] is False for call in ollama_calls)
 
     # Verify review-out promoted cleanly while approved-exports stays untouched (VSEC-38)
@@ -292,6 +319,7 @@ def test_live_pipeline_runner_end_to_end_with_ollama_voice_renderer_and_postgres
         "script_compile",
         "voice_align",
         "art_depth",
+        "blender_3d",
         "music",
         "render_60fps",
         "qa_vlm",

@@ -88,6 +88,22 @@ python:
       license: MIT
       extra: gpu
       reason: Autonomous Writer/Checker/Critic graph for TUF Ollama story engine
+    kokoro-onnx:
+      license: MIT
+      extra: voice
+      reason: Offline Apache-2.0 Kokoro-82M ONNX multi-speaker TTS runtime on Python 3.12 (U32)
+    onnxruntime:
+      license: MIT
+      extra: voice
+      reason: Local CPU/GPU ONNX inference runtime for Kokoro-82M and Depth Anything V2 Small
+    soundfile:
+      license: BSD-3-Clause
+      extra: voice
+      reason: Lossless WAV audio I/O for Kokoro-82M narration synthesis
+    numpy:
+      license: BSD-3-Clause
+      extra: voice
+      reason: Numeric audio buffer processing for Kokoro-82M ONNX runtime
 
   dev:
     pytest:
