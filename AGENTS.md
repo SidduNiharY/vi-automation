@@ -9,6 +9,7 @@ Read the specifications before changing code:
 - [03_Media_Tier_Matrix_and_Plugins.md](03_Media_Tier_Matrix_and_Plugins.md)
 - [04_Upgrades_ZeroCost_and_Tier2.md](04_Upgrades_ZeroCost_and_Tier2.md)
 - [05_Upgrades_Local_SLM_Studio_Quality.md](05_Upgrades_Local_SLM_Studio_Quality.md)
+- [06_Upgrades_Concept_Studio_Harness_and_Self_Improving_RL.md](06_Upgrades_Concept_Studio_Harness_and_Self_Improving_RL.md)
 - [docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md](docs/superpowers/plans/2026-12-25-vi-automation-00-overview.md)
 
 ## 2. Commands
@@ -50,6 +51,6 @@ Read the specifications before changing code:
 | `archify` | plugin | local (`v3.3.0`) | Validated system diagrams & 1080p60 animated story choreography clips |
 | `canva-thumbnail-maker`, `canva-instagram-post` | plugin | local | Thumbnails and covers |
 | `voicestudio` | plugin | local (pinned Apache 2.0 engines ONLY) | Optional local voice cloning (`CosyVoice3`/`Kokoro`/`VoxCPM2`/`Qwen3-TTS`) |
-| `gemini-api-dev` | plugin | local (Tier 2 ONLY, `VI_ALLOW_CLOUD_AI=true`) | Post-monetization cloud TTS, `lyria-4`, `nano-banana-3`, `omni-1.2-flash`, `decision-2` |
+| `gemini-api-dev`, `kling-ai` | plugin | local (Tier 2 ONLY, `VI_ALLOW_CLOUD_AI=true`) | Post-monetization cloud TTS, `lyria-4`, `nano-banana-3`, `omni-1.2-flash`, `decision-2`, Kling 4.0/4.5 hero clips |
 | `writing-plans`, `subagent-driven-development`, `executing-plans`, `test-driven-development` | skill | local | Disciplined phased TDD execution |
 <!-- skills-allowlist:end -->
