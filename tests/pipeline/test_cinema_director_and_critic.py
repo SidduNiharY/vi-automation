@@ -311,7 +311,10 @@ def test_cinema_writers_room_warm_session_unloads_and_retries_invalid_json() -> 
     assert plan.genre_pack == "mechanical-engineering"
     assert plan.continuity_bible is not None
     assert "Titanium turbofan" in plan.continuity_bible.protagonist_or_subject
-    assert all(b.illustration_prompt.startswith("Continuity Bible:") for b in plan.beats)
+    assert all(
+        b.illustration_prompt.startswith(plan.continuity_bible.prompt_prefix()) for b in plan.beats
+    )
+    assert all("Continuity Bible" not in b.illustration_prompt for b in plan.beats)
     assert all(call["keep_alive"] == "3m" for call in chat_calls)
     assert len(unload_calls) >= 1
     assert unload_calls[-1]["model"] == "qwen3.5:9b"

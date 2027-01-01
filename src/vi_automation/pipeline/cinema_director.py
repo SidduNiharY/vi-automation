@@ -244,10 +244,12 @@ class VisualContinuityBible(BaseModel):
     lighting_signature: str = Field(min_length=2, max_length=160)
 
     def prompt_prefix(self) -> str:
+        # Pure visual phrasing (no meta-labels like "Continuity Bible:" or "palette=" which
+        # text-capable diffusion models like Z-Image-Turbo render literally onto surfaces).
         return (
-            f"Continuity Bible: subject={self.protagonist_or_subject}; "
-            f"materials={self.wardrobe_or_materials}; palette={self.palette}; "
-            f"{round(self.lens_mm)}mm lens, {self.lighting_signature}."
+            f"{self.protagonist_or_subject}, {self.wardrobe_or_materials}, "
+            f"{self.palette}, {round(self.lens_mm)}mm lens, {self.lighting_signature}, "
+            "pure visual scene with zero text or labels."
         )
 
 
@@ -350,7 +352,7 @@ def apply_continuity_bible(
     prefix = bible.prompt_prefix()
     updated: list[CinemaBeat] = []
     for beat in beats:
-        if beat.illustration_prompt.startswith("Continuity Bible:"):
+        if beat.illustration_prompt.startswith(prefix):
             updated.append(beat)
             continue
         merged = f"{prefix} {beat.illustration_prompt}".strip()

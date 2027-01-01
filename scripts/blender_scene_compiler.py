@@ -875,10 +875,15 @@ def _setup_animated_camera(
         "tube_flythrough": ((0.0, -4.6, 0.15), (0.0, -1.85, 0.15)),
     }
     start_loc, end_loc = rails.get(camera_rail, rails["dolly_dive"])
+    if height > width:
+        # Pull portrait 9:16 framing back 1.45x with a slight 3/4 offset so cylindrical props
+        # show both outer shell and cutaway cross-section cleanly inside the vertical frame.
+        start_loc = (start_loc[0] + 1.15, start_loc[1] * 1.45, start_loc[2] * 1.25 + 0.35)
+        end_loc = (end_loc[0] + 0.85, end_loc[1] * 1.45, end_loc[2] * 1.25 + 0.25)
 
     bpy.ops.object.camera_add(location=start_loc)
     cam = bpy.context.active_object
-    cam.data.lens = lens_mm if height <= width else max(35.0, lens_mm * 0.82)
+    cam.data.lens = lens_mm if height <= width else max(28.0, lens_mm * 0.68)
     cam.data.dof.use_dof = True
     cam.data.dof.aperture_fstop = 4.0
 
@@ -1094,7 +1099,7 @@ def compile_blender_job_with_bpy(job_path: Path, out_dir: Path) -> dict[str, Any
             is_animation=is_anim,
         )
         raw_frames = round(shot["duration_sec"] * spec["fps"])
-        max_anim_frames = 28 if engine_used == "CYCLES_CPU" else 90
+        max_anim_frames = 18 if engine_used == "CYCLES_CPU" else 90
         total_frames = max(12, min(max_anim_frames, raw_frames)) if is_anim else 24
         start_f, end_f = 1, total_frames
         bpy.context.scene.frame_start = start_f

@@ -350,7 +350,7 @@ def process_blender_job(
     blender_bin: str = DEFAULT_BLENDER_BIN,
     compiler_script: Path = DEFAULT_COMPILER_SCRIPT,
     gpu_lock_path: Path = DEFAULT_GPU_LOCK_PATH,
-    timeout_s: float = 480.0,
+    timeout_s: float = 600.0,
     runner: SubprocessRunner | None = None,
 ) -> dict[str, Any]:
     """Run Blender headless on one `blender_job.json` and ensure `blender_result.json` exists."""
