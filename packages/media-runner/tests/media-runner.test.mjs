@@ -41,6 +41,7 @@ import {
 import {
   STUDIO_STYLES,
   buildCinemaBeatSceneHtml,
+  buildCleanShortsAssSubtitle,
 } from "../src/cinema-scene-builder.mjs";
 import {
   buildAnimatedClipNormArgs,
@@ -551,4 +552,99 @@ test("Phase 13 word-synced ASS karaoke captions, omitSubtitle, and animated 3D c
   });
   const fc = assComposite.args[assComposite.args.indexOf("-filter_complex") + 1];
   assert.match(fc, /ass='\/tmp\/captions\.ass'/);
+});
+
+test("Phase 14 ShortsClean white outlined ASS captions (Montserrat/Rubik, MarginL/R=192, MarginV=680, zero overlap, fontsdir)", () => {
+  const sampleBeats = [
+    {
+      beat_id: "beat-01",
+      start_ms: 0,
+      end_ms: 1400,
+      word_timestamps: [
+        { word: "Wait", start_ms: 0, end_ms: 420 },
+        { word: "a", start_ms: 390, end_ms: 560 },
+        { word: "second!", start_ms: 560, end_ms: 1050 },
+        { word: "Look", start_ms: 1000, end_ms: 1400 },
+      ],
+    },
+    {
+      beat_id: "beat-02",
+      start_ms: 1350,
+      end_ms: 2100,
+      word_timestamps: [
+        { word: "inside", start_ms: 1350, end_ms: 1750 },
+        { word: "now", start_ms: 1750, end_ms: 2100 },
+      ],
+    },
+  ];
+
+  // 1. explainer_3d defaults to Montserrat ExtraBold, 2 words/chunk, solid white, exact ShortsClean style
+  const explainerAss = buildCleanShortsAssSubtitle(sampleBeats, {
+    width: 1080,
+    height: 1920,
+    studioStyle: "explainer_3d",
+  });
+  assert.equal(explainerAss.fontName, "Montserrat ExtraBold");
+  assert.equal(explainerAss.wordsPerChunk, 2);
+  assert.equal(explainerAss.marginL, 192);
+  assert.equal(explainerAss.marginR, 192);
+  assert.equal(explainerAss.marginV, 680);
+  assert.match(
+    explainerAss.assText,
+    /Style: ShortsClean,Montserrat ExtraBold,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H99000000,0,0,0,0,100,100,0,0,1,7\.5,3,2,192,192,680,1/,
+  );
+  // Zero yellow/cyan karaoke override tags
+  assert.doesNotMatch(explainerAss.assText, /\{\\c&H/);
+
+  // Verify strictly non-overlapping timestamps across every Dialogue line
+  const dialogueRows = explainerAss.assText
+    .split("\n")
+    .filter((line) => line.startsWith("Dialogue: "));
+  assert.equal(dialogueRows.length, 3);
+  const toCs = (t) => {
+    const [h, m, rest] = t.split(":");
+    const [s, cs] = rest.split(".");
+    return ((Number(h) * 3600 + Number(m) * 60 + Number(s)) * 100) + Number(cs);
+  };
+  let prevEnd = 0;
+  for (const row of dialogueRows) {
+    const parts = row.split(",");
+    const startCs = toCs(parts[1]);
+    const endCs = toCs(parts[2]);
+    assert.ok(startCs >= prevEnd, `Overlapping Dialogue start ${startCs} < prevEnd ${prevEnd}`);
+    assert.ok(endCs > startCs, `Non-positive Dialogue duration ${startCs}..${endCs}`);
+    prevEnd = endCs;
+  }
+
+  // 2. character_story_3d defaults to Rubik Black, 1 word/chunk
+  const storyAss = buildCleanShortsAssSubtitle(sampleBeats, {
+    width: 1080,
+    height: 1920,
+    studioStyle: "character_story_3d",
+  });
+  assert.equal(storyAss.fontName, "Rubik Black");
+  assert.equal(storyAss.wordsPerChunk, 1);
+  assert.match(
+    storyAss.assText,
+    /Style: ShortsClean,Rubik Black,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H99000000,0,0,0,0,100,100,0,0,1,7\.5,3,2,192,192,680,1/,
+  );
+  assert.equal(storyAss.eventCount, 6);
+
+  // 3. buildClipsCompositeArgs passes fontsdir=/usr/share/fonts/truetype/vi-ofl cleanly
+  const fontsComposite = buildClipsCompositeArgs({
+    clipPaths: ["/tmp/clip_0.mp4", "/tmp/clip_1.mp4"],
+    clipDurations: [2.5, 2.5],
+    narrationWavPath: "/tmp/mixed_master.wav",
+    masterMp4Path: "/tmp/short_9x16_master.mp4",
+    fps: 60,
+    audioAlreadyMastered: true,
+    assSubtitlePath: "/tmp/captions.ass",
+    fontsDir: "/usr/share/fonts/truetype/vi-ofl",
+  });
+  const fcWithFonts =
+    fontsComposite.args[fontsComposite.args.indexOf("-filter_complex") + 1];
+  assert.match(
+    fcWithFonts,
+    /ass='\/tmp\/captions\.ass':fontsdir='\/usr\/share\/fonts\/truetype\/vi-ofl'/,
+  );
 });

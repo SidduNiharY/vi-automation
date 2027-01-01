@@ -632,6 +632,8 @@ function normalizeEpisode(raw: unknown): LiveEpisode | null {
 
 const VALID_STUDIO_STYLES = new Set<StudioStyleId>([
   "auto_mix",
+  "explainer_3d",
+  "character_story_3d",
   "zack_3d",
   "fern_mystery",
   "kurzgesagt_visual",

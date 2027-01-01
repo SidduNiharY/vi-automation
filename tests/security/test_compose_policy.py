@@ -281,3 +281,35 @@ def test_model_pull_profile_and_jarvis_ollama_override() -> None:
     assert str(blender["user"]) == "1000:1000"
     assert "ALL" in blender["cap_drop"]
     assert blender["healthcheck"]["test"] == ["CMD", "blender", "--version"]
+
+    # Phase 14: Headless NVIDIA EGL env on jarvis override + pinned Blender 4.5.18 / Rhubarb 1.14.0
+    blender_env = jarvis_override["services"]["vi-blender"]["environment"]
+    assert blender_env["NVIDIA_VISIBLE_DEVICES"] == "all"
+    assert blender_env["NVIDIA_DRIVER_CAPABILITIES"] == "compute,utility,graphics,video"
+    assert blender_env["DISPLAY"] == ""
+    assert blender_env["EGL_PLATFORM"] == "surfaceless"
+    assert blender_env["__EGL_VENDOR_LIBRARY_DIRS"] == "/usr/share/glvnd/egl_vendor.d"
+    assert "networks" not in jarvis_override["services"]["vi-blender"]
+
+    blender_df = (REPO_ROOT / "infra" / "docker" / "Dockerfile.blender").read_text(encoding="utf-8")
+    assert "blender-4.5.18-linux-x64.tar.xz" in blender_df
+    assert "1109ac2261edee8d1074283ddefc6f150a7590e1d6c73ac00144ce64cc81ffad" in blender_df
+    assert "Rhubarb-Lip-Sync-1.14.0-Linux.zip" in blender_df
+    assert "a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667" in blender_df
+    assert "371de58a09cde25469771796e8d7fdd49d81d902bd8c722ec7bf110aa2abb4ef" in blender_df
+    blender_df_active = "\n".join(
+        line for line in blender_df.splitlines() if not line.lstrip().startswith("#")
+    )
+    assert "xvfb" not in blender_df_active.lower()
+    assert "COPY --chown=1000:1000 scripts/blender_*.py /app/scripts/" in blender_df
+    assert "COPY --chown=1000:1000 scripts/build_3d_*.py /app/scripts/" in blender_df
+
+    renderer_df = (REPO_ROOT / "infra" / "docker" / "Dockerfile.renderer").read_text(
+        encoding="utf-8"
+    )
+    assert "Montserrat-ExtraBold.ttf" in renderer_df
+    assert "d3ac6a843d3ba6d5cafd44cf39e437055c8aed7e261010f595f57d3c7b3e2c1b" in renderer_df
+    assert "Rubik-Black.ttf" in renderer_df
+    assert "81f87c2c738af16123b17e3b23d57de58fec0e90b4ed5cfd6306d027a648e858" in renderer_df
+    assert "fc-cache -f" in renderer_df
+    assert compose["services"]["vi-renderer"]["network_mode"] == "none"

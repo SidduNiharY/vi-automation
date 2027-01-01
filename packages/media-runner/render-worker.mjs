@@ -27,11 +27,17 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { buildCinemaBeatSceneHtml } from "./src/cinema-scene-builder.mjs";
+import {
+  buildCinemaBeatSceneHtml,
+  buildCleanShortsAssSubtitle,
+} from "./src/cinema-scene-builder.mjs";
+
+export { buildCleanShortsAssSubtitle };
 
 const SAFE_EPISODE_RE = /^[a-z0-9][a-z0-9_-]{2,127}$/;
 const DEFAULT_CHROME_PATH = process.env.CHROME_PATH || "/usr/bin/chromium";
 const DEFAULT_FFMPEG_BIN = process.env.FFMPEG_BIN || "ffmpeg";
+const DEFAULT_OFL_FONTS_DIR = process.env.VI_OFL_FONTS_DIR || "/usr/share/fonts/truetype/vi-ofl";
 const DEFAULT_BUNDLES_DIR = process.env.VI_RENDER_BUNDLES_DIR || "/data/render-bundles";
 const DEFAULT_OUT_DIR = process.env.VI_RENDER_OUT_DIR || "/data/render-out";
 const DEFAULT_XFADE_SEC = 0.18;
@@ -188,6 +194,7 @@ export function buildWordSyncedAssSubtitle(beats, width = 1080, height = 1920) {
  */
 export function buildAnimatedClipNormArgs({
   videoPath,
+  inputVideoPath,
   outputClipPath,
   durationSec,
   width,
@@ -195,6 +202,7 @@ export function buildAnimatedClipNormArgs({
   fps = 60,
   ffmpegBin = DEFAULT_FFMPEG_BIN,
 }) {
+  const resolvedVideoPath = videoPath || inputVideoPath;
   const safeDur = Math.max(0.8, Number(durationSec || 2.8));
   const vf =
     `scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,` +
@@ -215,7 +223,7 @@ export function buildAnimatedClipNormArgs({
       "-stream_loop",
       "-1",
       "-i",
-      videoPath,
+      resolvedVideoPath,
       "-t",
       safeDur.toFixed(3),
       "-vf",
@@ -348,6 +356,7 @@ export function buildClipsCompositeArgs({
   xfadeSec = DEFAULT_XFADE_SEC,
   audioAlreadyMastered = false,
   assSubtitlePath = null,
+  fontsDir = null,
   ffmpegBin = DEFAULT_FFMPEG_BIN,
 }) {
   const args = [
@@ -388,7 +397,10 @@ export function buildClipsCompositeArgs({
 
   if (assSubtitlePath) {
     const escapedAss = escapeFfmpegFilterPath(assSubtitlePath);
-    filterLines.push(`[${currentVideo}]ass='${escapedAss}',format=yuv420p[vsub]`);
+    const assFilter = fontsDir
+      ? `ass='${escapedAss}':fontsdir='${escapeFfmpegFilterPath(fontsDir)}'`
+      : `ass='${escapedAss}'`;
+    filterLines.push(`[${currentVideo}]${assFilter},format=yuv420p[vsub]`);
     currentVideo = "vsub";
   }
 
@@ -751,16 +763,50 @@ export function processRenderJob(
 
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `vi-render-${episodeId}-`));
   try {
+    const studioStyle = String(job.studio_style || "auto_mix").trim().toLowerCase();
+    const isStage3dStyle =
+      studioStyle === "explainer_3d" || studioStyle === "character_story_3d";
+    const captionStyle = String(
+      job.caption_style || (isStage3dStyle ? "shorts_clean" : "karaoke_gold"),
+    )
+      .trim()
+      .toLowerCase();
+    const oflFontsDir = fs.existsSync(DEFAULT_OFL_FONTS_DIR) ? DEFAULT_OFL_FONTS_DIR : null;
+    const requestedCaptionFont =
+      typeof job.caption_font === "string" && job.caption_font.trim()
+        ? job.caption_font.trim()
+        : null;
+    const captionFont = requestedCaptionFont || (oflFontsDir ? null : "DejaVu Sans");
+    const captionWordsPerChunk =
+      Number.isFinite(Number(job.caption_words_per_chunk)) &&
+      Number(job.caption_words_per_chunk) >= 1
+        ? Number(job.caption_words_per_chunk)
+        : null;
+
     const hasWordTimestamps = beats.some(
       (b) => Array.isArray(b.word_timestamps) && b.word_timestamps.length > 0,
     );
-    const canBurnAss = hasWordTimestamps && hasFfmpegAssFilter(ffmpegBin);
+    const hasCaptionText = beats.some(
+      (b) => String(b.narration || b.on_screen_caption || "").trim().length > 0,
+    );
+    const canBurnAss =
+      (hasWordTimestamps || (captionStyle === "shorts_clean" && hasCaptionText)) &&
+      hasFfmpegAssFilter(ffmpegBin);
     let assSubtitlePath = null;
     if (canBurnAss) {
-      const { assText, eventCount } = buildWordSyncedAssSubtitle(beats, width, height);
-      if (eventCount > 0) {
+      const generated =
+        captionStyle === "shorts_clean"
+          ? buildCleanShortsAssSubtitle(beats, {
+              width,
+              height,
+              studioStyle,
+              captionFont,
+              captionWordsPerChunk,
+            })
+          : buildWordSyncedAssSubtitle(beats, width, height);
+      if (generated.eventCount > 0) {
         assSubtitlePath = path.join(workDir, "captions.ass");
-        fs.writeFileSync(assSubtitlePath, assText, "utf8");
+        fs.writeFileSync(assSubtitlePath, generated.assText, "utf8");
       }
     }
 
@@ -773,6 +819,7 @@ export function processRenderJob(
     for (let i = 0; i < beats.length; i += 1) {
       const beat = beats[i];
       const blenderVideoAbs = resolveConfinedAssetPath(bundleDir, beat.blender_video_path);
+      const blenderImageAbs = resolveConfinedAssetPath(bundleDir, beat.blender_media_path);
       const blenderImageDataUri = readConfinedImageDataUri(bundleDir, beat.blender_media_path);
       if (blenderVideoAbs || blenderImageDataUri) {
         blenderShotsUsed += 1;
@@ -780,39 +827,58 @@ export function processRenderJob(
       if (blenderVideoAbs) {
         animatedBlenderClipsUsed += 1;
       }
-      const bgDataUri =
-        blenderVideoAbs || blenderImageDataUri
+
+      const pngPath = path.join(workDir, `beat_${i}.png`);
+      if (blenderVideoAbs) {
+        // Pure 3D animated shot: extract midpoint/still preview cleanly without Chromium slide plate
+        if (blenderImageAbs) {
+          fs.copyFileSync(blenderImageAbs, pngPath);
+        } else {
+          execFileSync(
+            ffmpegBin,
+            [
+              "-hide_banner",
+              "-loglevel",
+              "error",
+              "-y",
+              "-threads",
+              "2",
+              "-i",
+              blenderVideoAbs,
+              "-frames:v",
+              "1",
+              pngPath,
+            ],
+            { stdio: "pipe", timeout: 30_000 },
+          );
+        }
+      } else {
+        const bgDataUri = blenderImageDataUri
           ? null
           : readConfinedImageDataUri(bundleDir, beat.bg_image);
 
-      // Omit baked HTML subtitle whenever word-synced ASS captions will be burned (zero double captions!)
-      const html = buildCinemaBeatSceneHtml({
-        beat,
-        job,
-        beatIndex: i,
-        totalBeats: beats.length,
-        blenderImageDataUri,
-        bgDataUri,
-        omitSubtitle: Boolean(assSubtitlePath),
-      });
-      const htmlPath = path.join(workDir, `beat_${i}.html`);
-      const pngPath = path.join(workDir, `beat_${i}.png`);
-      fs.writeFileSync(htmlPath, html, "utf8");
+        // Omit baked HTML subtitle whenever ASS captions will be burned (zero double captions!)
+        const html = buildCinemaBeatSceneHtml({
+          beat,
+          job,
+          beatIndex: i,
+          totalBeats: beats.length,
+          blenderImageDataUri,
+          bgDataUri,
+          omitSubtitle: Boolean(assSubtitlePath),
+        });
+        const htmlPath = path.join(workDir, `beat_${i}.html`);
+        fs.writeFileSync(htmlPath, html, "utf8");
 
-      if (fs.existsSync(chromePath)) {
-        renderHtmlToPng({ htmlPath, pngPath, width, height, chromePath });
-      } else if (beat.blender_media_path && fs.existsSync(path.join(bundleDir, String(beat.blender_media_path)))) {
-        fs.copyFileSync(path.join(bundleDir, String(beat.blender_media_path)), pngPath);
-      } else if (beat.bg_image && fs.existsSync(path.join(bundleDir, String(beat.bg_image)))) {
-        fs.copyFileSync(path.join(bundleDir, String(beat.bg_image)), pngPath);
-      } else if (blenderVideoAbs) {
-        execFileSync(
-          ffmpegBin,
-          ["-hide_banner", "-loglevel", "error", "-y", "-i", blenderVideoAbs, "-frames:v", "1", pngPath],
-          { stdio: "pipe", timeout: 30_000 },
-        );
-      } else {
-        throw new Error(`Chromium binary missing at ${chromePath}`);
+        if (fs.existsSync(chromePath)) {
+          renderHtmlToPng({ htmlPath, pngPath, width, height, chromePath });
+        } else if (blenderImageAbs) {
+          fs.copyFileSync(blenderImageAbs, pngPath);
+        } else if (beat.bg_image && fs.existsSync(path.join(bundleDir, String(beat.bg_image)))) {
+          fs.copyFileSync(path.join(bundleDir, String(beat.bg_image)), pngPath);
+        } else {
+          throw new Error(`Chromium binary missing at ${chromePath}`);
+        }
       }
 
       beatPngs.push(pngPath);
@@ -823,7 +889,7 @@ export function processRenderJob(
     const masterMp4Path = path.join(epOutDir, `${variantPrefix}_master.mp4`);
     const proxyMp4Path = path.join(epOutDir, `${variantPrefix}_proxy.mp4`);
 
-    // Render each beat sequentially into bounded-thread 60fps CFR clips (animated MP4 OR still Ken Burns)
+    // Render each beat sequentially into bounded-thread CFR clips (100% animated 3D MP4 when present)
     const clipPaths = [];
     const clipDurations = [];
     for (let i = 0; i < beatPngs.length; i += 1) {
@@ -866,6 +932,7 @@ export function processRenderJob(
         xfadeSec: DEFAULT_XFADE_SEC,
         audioAlreadyMastered,
         assSubtitlePath,
+        fontsDir: oflFontsDir,
         ffmpegBin,
       });
       execFileSync(compositeCmd.command, compositeCmd.args, { stdio: "pipe", timeout: 180_000 });
@@ -908,10 +975,11 @@ export function processRenderJob(
       beatDurations.reduce((acc, d) => acc + d, 0).toFixed(3),
     );
     const result = {
-      schema_version: "2.1",
+      schema_version: "2.2",
       status: "ok",
       episode_id: episodeId,
-      studio_style: String(job.studio_style || "auto_mix"),
+      studio_style: studioStyle,
+      caption_style: captionStyle,
       variant_prefix: variantPrefix,
       width,
       height,

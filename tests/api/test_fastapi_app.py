@@ -1483,3 +1483,110 @@ async def test_phase13_vault_concepts_episode_detail_diagram_graph_and_genre_fie
             e["src"] == "ep:ep-p13-diagram" and e["dst"] == "profile:curious_science_history"
             for e in graph["edges"]
         )
+
+
+async def test_phase14_stage_blocking_endpoint_and_3d_recipe_normalization(tmp_path: Path) -> None:
+    app, state = _make_empty_db_app(tmp_path)
+    bundles_dir = tmp_path / "render-bundles"
+    bundles_dir.mkdir(parents=True, exist_ok=True)
+    state.render_bundles_dir = bundles_dir
+
+    headers = {"X-Service-Token": WEB_TOKEN, "X-Verified-Owner": "owner@tailnet"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://vi-api"
+    ) as client:
+        # 1. Generate job with Phase 14 explainer_3d + cast/set/caption/diegetic brand sanitization
+        res = await client.post(
+            "/v1/jobs/generate",
+            headers=headers,
+            json={
+                "channel_profile_id": "tech_ai_explainers",
+                "source_kind": "custom_prompt",
+                "concept_title": "How To Extend New Year's Eve Across Time Zones",
+                "recipe": {
+                    "studio_style": "explainer_3d",
+                    "cast_preset": "explainer_mannequin",
+                    "starting_set": "set_world_map_aerial",
+                    "diegetic_brand_text": "V&I <script>STUDIO-14!@#",
+                },
+            },
+        )
+        assert res.status_code == 201
+        job = res.json()
+        assert job["studio_style"] == "explainer_3d"
+        assert job["cast_preset"] == "explainer_mannequin"
+        assert job["starting_set"] == "set_world_map_aerial"
+        # Default caption_style automatically resolves to shorts_clean for 3D CGI styles
+        assert job["caption_style"] == "shorts_clean"
+        assert job["diegetic_brand_text"] == "V&I scriptSTUDIO-14"
+        assert "<" not in job["diegetic_brand_text"]
+
+        # 2. character_story_3d top-level fields also normalize cleanly
+        res_story = await client.post(
+            "/v1/jobs/generate",
+            headers=headers,
+            json={
+                "channel_profile_id": "history_psych_stories",
+                "source_kind": "custom_prompt",
+                "concept_title": "The Surprise Gift Contest That Went Too Far",
+                "studio_style": "character_story_3d",
+                "cast_preset": "duo_story",
+                "starting_set": "set_living_room_warm",
+                "caption_style": "shorts_clean",
+                "diegetic_brand_text": "V&I",
+            },
+        )
+        assert res_story.status_code == 201
+        story_job = res_story.json()
+        assert story_job["studio_style"] == "character_story_3d"
+        assert story_job["cast_preset"] == "duo_story"
+        assert story_job["starting_set"] == "set_living_room_warm"
+        assert story_job["caption_style"] == "shorts_clean"
+        assert story_job["diegetic_brand_text"] == "V&I"
+
+        # 3. GET /v1/episodes/{episode_id}/blocking: 401 unauth, 400 bad id, 404 missing
+        assert (await client.get("/v1/episodes/ep-p14-01/blocking")).status_code == 401
+        assert (
+            await client.get("/v1/episodes/BAD_UPPER/blocking", headers=headers)
+        ).status_code == 400
+        assert (
+            await client.get("/v1/episodes/ep-p14-missing/blocking", headers=headers)
+        ).status_code == 404
+
+        # 4. Seed stage_blocking.json in render_bundles_dir and verify 200 payload
+        ep_bundle = bundles_dir / "ep-p14-stage-01"
+        ep_bundle.mkdir(parents=True, exist_ok=True)
+        blocking_payload = {
+            "schema_version": "3.0",
+            "episode_id": "ep-p14-stage-01",
+            "title": "New Year's Eve Extension",
+            "studio_style": "explainer_3d",
+            "render_mode": "stage_3d",
+            "shots": [
+                {
+                    "beat_id": "b01",
+                    "set_id": "set_world_map_aerial",
+                    "camera_shot_type": "aerial_chase",
+                    "camera_motion": "dolly_track",
+                    "characters": [
+                        {
+                            "character_id": "char_a",
+                            "rig": "explainer_mannequin",
+                            "action_clip": "point_at_target",
+                            "speaks": True,
+                        }
+                    ],
+                }
+            ],
+        }
+        (ep_bundle / "stage_blocking.json").write_text(
+            json.dumps(blocking_payload), encoding="utf-8"
+        )
+
+        blocking_res = await client.get("/v1/episodes/ep-p14-stage-01/blocking", headers=headers)
+        assert blocking_res.status_code == 200
+        data = blocking_res.json()
+        assert data["schema_version"] == "3.0"
+        assert data["studio_style"] == "explainer_3d"
+        assert data["shots"][0]["set_id"] == "set_world_map_aerial"
+        assert data["shots"][0]["camera_shot_type"] == "aerial_chase"

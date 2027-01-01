@@ -11,7 +11,22 @@ RUN if [ -f package-lock.json ]; then npm ci --ignore-scripts; \
     elif [ -f package.json ]; then npm install --ignore-scripts --no-audit --no-fund; fi
 COPY packages/media-runner/ ./
 
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS fonts-fetch
+ARG MONTSERRAT_URL="https://raw.githubusercontent.com/JulietaUla/Montserrat/555facfb2a18c72c3c0380f0d9c0f060453a9058/fonts/ttf/Montserrat-ExtraBold.ttf"
+ARG MONTSERRAT_SHA256="d3ac6a843d3ba6d5cafd44cf39e437055c8aed7e261010f595f57d3c7b3e2c1b"
+ARG RUBIK_URL="https://raw.githubusercontent.com/googlefonts/rubik/e337a5f69a9bea30e58d05bd40184d79cc099628/old/version-2/fonts/ttf/Rubik-Black.ttf"
+ARG RUBIK_SHA256="81f87c2c738af16123b17e3b23d57de58fec0e90b4ed5cfd6306d027a648e858"
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /opt/vi-ofl \
+    && curl -fsSL "${MONTSERRAT_URL}" -o /opt/vi-ofl/Montserrat-ExtraBold.ttf \
+    && echo "${MONTSERRAT_SHA256}  /opt/vi-ofl/Montserrat-ExtraBold.ttf" | sha256sum -c - \
+    && curl -fsSL "${RUBIK_URL}" -o /opt/vi-ofl/Rubik-Black.ttf \
+    && echo "${RUBIK_SHA256}  /opt/vi-ofl/Rubik-Black.ttf" | sha256sum -c -
+
 FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
+COPY --from=fonts-fetch /opt/vi-ofl /usr/share/fonts/truetype/vi-ofl
 # Install headless Chromium, FFmpeg, and offline fonts (so HTML/GSAP renders never fetch Google Fonts),
 # then strip npm/npx/corepack/yarn from the runtime image to reduce supply-chain & shell surface.
 RUN apt-get update \
@@ -25,6 +40,7 @@ RUN apt-get update \
         fonts-noto-core \
         fonts-noto-color-emoji \
         ca-certificates \
+    && fc-cache -f \
     && rm -rf /var/lib/apt/lists/* \
         /usr/local/lib/node_modules/npm \
         /usr/local/lib/node_modules/corepack \

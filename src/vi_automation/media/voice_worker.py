@@ -46,6 +46,8 @@ DRAMATIC_PRE_TWIST_PAUSE_MS = 320
 
 STUDIO_NARRATOR_VOICES: dict[str, tuple[str, float]] = {
     "zack_3d": ("am_michael", 1.04),
+    "explainer_3d": ("am_michael", 1.04),
+    "character_story_3d": ("am_adam", 1.01),
     "fern_mystery": ("bm_george", 0.94),
     "kurzgesagt_visual": ("af_bella", 1.02),
     "cinematic_thriller": ("am_adam", 0.97),
@@ -247,7 +249,7 @@ def resolve_inter_beat_pause_sec(
     if cur_emotion in {"suspense", "ominous", "whisper"}:
         return 0.26
 
-    if studio_style.strip().lower() == "zack_3d":
+    if studio_style.strip().lower() in {"zack_3d", "explainer_3d"}:
         return ZACK_RAPID_PAUSE_MS / 1000.0
 
     clamped_ms = max(80, min(500, int(default_pause_ms)))
@@ -647,6 +649,7 @@ def process_voice_request(
         work_dir = Path(tmp_dir_str)
         concat_parts: list[Path] = []
         timings: list[dict[str, Any]] = []
+        beat_wav_files: dict[str, str] = {}
         cursor = 0.0
 
         for idx, beat in enumerate(beats):
@@ -668,6 +671,13 @@ def process_voice_request(
                 kokoro_engine=resolved_kokoro,
                 work_dir=work_dir,
             )
+            # Phase 14: persist individual beat WAV slice for offline Rhubarb lip-sync
+            beat_wav_fname = f"beat_{beat_id}.wav"
+            beat_wav_dst = ep_out_dir / beat_wav_fname
+            shutil.copyfile(beat_wav, beat_wav_dst)
+            os.chmod(beat_wav_dst, 0o644)
+            beat_wav_files[beat_id] = beat_wav_fname
+
             dur = _wav_duration_sec(beat_wav)
             start_sec = round(cursor, 4)
             end_sec = round(cursor + dur, 4)
@@ -701,6 +711,7 @@ def process_voice_request(
                     "voice_id": voice_id,
                     "emotion": emotion,
                     "narration": narration,
+                    "wav_file": beat_wav_fname,
                     "start_sec": start_sec,
                     "end_sec": end_sec,
                     "start_ms": round(start_sec * 1000),
@@ -740,6 +751,7 @@ def process_voice_request(
         "beat_count": len(timings),
         "narration_wav": str(narration_wav),
         "narration_sha256": _sha256_file(narration_wav),
+        "beat_wav_files": beat_wav_files,
         "raw_license_detail": used_license,
     }
     _atomic_write_json(ep_out_dir / "voice_result.json", result_doc)
