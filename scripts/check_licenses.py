@@ -22,6 +22,29 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PROFILES_DIR = REPO_ROOT / "config" / "profiles"
 
 _CONFIG_SUFFIXES = {".yaml", ".yml", ".json", ".toml"}
+_CODE_SUFFIXES = {".py", ".mjs", ".js", ".ts", ".tsx", ".yaml", ".yml", ".json", ".toml", ".txt"}
+_PHASE14_BANNED_PATTERNS: tuple[str, ...] = (
+    "insightface",
+    "nvdiffrast",
+    "amass",
+    "smpl",
+    "hunyuanvideo",
+    "hunyuan3d",
+    "hy-motion",
+    "framepack",
+    "kandinsky-5",
+    "readyplayerme",
+    "sonic",
+    "latentsync",
+    "hallo2",
+    "hallo3",
+)
+# Token-bounded match avoids false positives on harmless substrings like "supersonic" or "samples".
+_PHASE14_BANNED_RE = re.compile(
+    r"(?:^|[^a-z0-9])("
+    + "|".join(re.escape(p) for p in _PHASE14_BANNED_PATTERNS)
+    + r")(?:$|[^a-z0-9])"
+)
 
 
 def _norm(value: str) -> str:
@@ -73,7 +96,10 @@ def scan_banned_terms_in_configs(config_dirs: list[Path]) -> list[str]:
     """Ensure active config files never reference banned model/source/license identifiers."""
     errors: list[str] = []
     patterns = sorted(
-        set(BANNED_MODEL_PATTERNS) | set(BANNED_SOURCE_PATTERNS) | set(BANNED_LICENSE_SUBSTRINGS)
+        set(BANNED_MODEL_PATTERNS)
+        | set(BANNED_SOURCE_PATTERNS)
+        | set(BANNED_LICENSE_SUBSTRINGS)
+        | set(_PHASE14_BANNED_PATTERNS)
     )
     for directory in config_dirs:
         if not directory.exists():
@@ -88,6 +114,36 @@ def scan_banned_terms_in_configs(config_dirs: list[Path]) -> list[str]:
     return errors
 
 
+def scan_phase14_banned_in_paths(paths: list[Path]) -> list[str]:
+    """Scan code/infra/packages (excl. docs & blocklists) for Phase 14 VSEC-39 bans."""
+    errors: list[str] = []
+    ignored_dirs = {"__pycache__", "node_modules", ".next", ".venv", ".git", "tests"}
+    ignored_files = {"licenses.py", "check_licenses.py", "runtime.mjs"}
+    for target in paths:
+        if not target.exists():
+            continue
+        candidates = [target] if target.is_file() else sorted(target.rglob("*"))
+        for file_path in candidates:
+            if not file_path.is_file():
+                continue
+            if any(part in ignored_dirs for part in file_path.parts):
+                continue
+            if file_path.name in ignored_files:
+                continue
+            if file_path.suffix.lower() not in _CODE_SUFFIXES and not file_path.name.startswith(
+                "Dockerfile"
+            ):
+                continue
+            text = file_path.read_text(encoding="utf-8", errors="ignore").lower()
+            normalized = re.sub(r"[^a-z0-9]+", "-", text)
+            for match in _PHASE14_BANNED_RE.finditer(normalized):
+                errors.append(
+                    f"{file_path}: references VSEC-39 Phase 14 banned term {match.group(1)!r}"
+                )
+                break
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Enforce VSEC-39 commercial license policy")
     parser.add_argument("--profiles-dir", type=Path, default=DEFAULT_PROFILES_DIR)
@@ -96,6 +152,18 @@ def main(argv: list[str] | None = None) -> int:
 
     errors = check_profiles(args.profiles_dir)
     errors.extend(scan_banned_terms_in_configs([args.profiles_dir]))
+    if args.profiles_dir == DEFAULT_PROFILES_DIR:
+        errors.extend(
+            scan_phase14_banned_in_paths(
+                [
+                    REPO_ROOT / "src",
+                    REPO_ROOT / "scripts",
+                    REPO_ROOT / "infra",
+                    REPO_ROOT / "pyproject.toml",
+                    REPO_ROOT / "packages",
+                ]
+            )
+        )
     errors.extend(check_manifests(args.manifests))
 
     if errors:

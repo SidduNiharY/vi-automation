@@ -22,6 +22,8 @@ import { escapeHtml } from "../components/editorial-ui-frames.mjs";
 
 export const STUDIO_STYLES = Object.freeze([
   "auto_mix",
+  "explainer_3d",
+  "character_story_3d",
   "zack_3d",
   "fern_mystery",
   "kurzgesagt_visual",
@@ -30,11 +32,174 @@ export const STUDIO_STYLES = Object.freeze([
 
 function resolveEffectiveStyle(studioStyle, beatIndex) {
   const norm = String(studioStyle || "auto_mix").trim().toLowerCase();
+  if (norm === "explainer_3d") {
+    return "zack_3d";
+  }
+  if (norm === "character_story_3d") {
+    return "cinematic_thriller";
+  }
   if (norm === "auto_mix" || !STUDIO_STYLES.includes(norm)) {
     const cycle = ["zack_3d", "fern_mystery", "kurzgesagt_visual", "cinematic_thriller"];
     return cycle[beatIndex % cycle.length];
   }
   return norm;
+}
+
+function formatAssCentiseconds(totalCs) {
+  const safeCs = Math.max(0, Math.round(Number(totalCs) || 0));
+  const cs = safeCs % 100;
+  const totalSec = Math.floor(safeCs / 100);
+  const sec = totalSec % 60;
+  const min = Math.floor(totalSec / 60) % 60;
+  const hr = Math.floor(totalSec / 3600);
+  return `${hr}:${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+}
+
+function escapeAssPlainText(raw) {
+  return String(raw ?? "")
+    .replaceAll("\\", "\\\\")
+    .replaceAll("{", "\\{")
+    .replaceAll("}", "\\}")
+    .replace(/\r?\n/g, " ")
+    .trim();
+}
+
+/**
+ * Phase 14 clean solid-white outlined Shorts captions (`@zackdfilms` & `@HisYTStory` grammar).
+ * - Universal 9:16 safe zone: `MarginL=192, MarginR=192, MarginV=680` (`x in [192, 888]`, `y_bottom = 1240`).
+ * - Solid white (`&H00FFFFFF`), thick black outline (`7.5`), soft shadow (`3`), ZERO yellow karaoke flashes.
+ * - Strictly clamped so `chunk[i].endCs <= chunk[i + 1].startCs` (zero overlapping Dialogue lines).
+ */
+export function buildCleanShortsAssSubtitle(
+  beats,
+  {
+    width = 1080,
+    height = 1920,
+    studioStyle = "explainer_3d",
+    captionFont = null,
+    captionWordsPerChunk = null,
+  } = {},
+) {
+  const normStyle = String(studioStyle || "explainer_3d").trim().toLowerCase();
+  const defaultFont =
+    normStyle === "character_story_3d" ? "Rubik ExtraBold" : "Montserrat ExtraBold";
+  const fontName =
+    typeof captionFont === "string" && captionFont.trim().length > 0
+      ? captionFont.trim()
+      : defaultFont;
+
+  const defaultChunkSize = normStyle === "character_story_3d" ? 1 : 2;
+  const parsedChunk = Number(captionWordsPerChunk);
+  const wordsPerChunk = Number.isFinite(parsedChunk) && parsedChunk >= 1
+    ? Math.min(3, Math.max(1, Math.round(parsedChunk)))
+    : defaultChunkSize;
+
+  const isVertical = height > width;
+  const fontSize = isVertical ? 84 : 64;
+  const marginL = isVertical ? 192 : 180;
+  const marginR = isVertical ? 192 : 180;
+  const marginV = isVertical ? 680 : 84;
+  const outline = isVertical ? "7.5" : "5.5";
+
+  const headerLines = [
+    "[Script Info]",
+    "ScriptType: v4.00+",
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    "ScaledBorderAndShadow: yes",
+    "WrapStyle: 2",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    `Style: ShortsClean,${fontName},${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H99000000,0,0,0,0,100,100,0,0,1,${outline},3,2,${marginL},${marginR},${marginV},1`,
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+  ];
+
+  // Collect raw word chunks across all beats first so cross-beat boundaries never overlap
+  const rawChunks = [];
+  let fallbackCursorMs = 0;
+
+  for (const beat of beats || []) {
+    const beatDurMs = Math.max(
+      600,
+      Math.round(Number(beat.duration_sec || beat.target_duration_sec || 2.5) * 1000),
+    );
+    const beatStartMs = Number.isFinite(Number(beat.start_ms))
+      ? Number(beat.start_ms)
+      : Number.isFinite(Number(beat.start_sec))
+        ? Math.round(Number(beat.start_sec) * 1000)
+        : fallbackCursorMs;
+
+    const rawWords = Array.isArray(beat.word_timestamps) ? beat.word_timestamps : [];
+    const wordEntries =
+      rawWords.length > 0
+        ? rawWords
+        : String(beat.narration || beat.on_screen_caption || "")
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((word, idx, arr) => {
+              const step = beatDurMs / Math.max(1, arr.length);
+              return {
+                word,
+                start_ms: Math.round(beatStartMs + idx * step),
+                end_ms: Math.round(beatStartMs + (idx + 1) * step),
+              };
+            });
+
+    for (let i = 0; i < wordEntries.length; i += wordsPerChunk) {
+      const slice = wordEntries.slice(i, i + wordsPerChunk);
+      const text = slice
+        .map((item) => escapeAssPlainText(item.word))
+        .filter(Boolean)
+        .join(" ");
+      if (!text) continue;
+      const startMs = Math.max(0, Number(slice[0]?.start_ms ?? beatStartMs));
+      const endMs = Math.max(
+        startMs + 60,
+        Number(slice[slice.length - 1]?.end_ms ?? startMs + 250),
+      );
+      rawChunks.push({
+        startCs: Math.round(startMs / 10),
+        endCs: Math.round(endMs / 10),
+        text,
+      });
+    }
+
+    fallbackCursorMs = Math.max(fallbackCursorMs + beatDurMs, beatStartMs + beatDurMs);
+  }
+
+  // Sort monotonically and strictly clamp chunk[i].endCs <= chunk[i+1].startCs (ZERO overlap!)
+  rawChunks.sort((a, b) => a.startCs - b.startCs || a.endCs - b.endCs);
+  const dialogueLines = [];
+  let prevEndCs = 0;
+  for (let i = 0; i < rawChunks.length; i += 1) {
+    const curr = rawChunks[i];
+    const startCs = Math.max(prevEndCs, curr.startCs);
+    const nextStartCs = i + 1 < rawChunks.length ? rawChunks[i + 1].startCs : null;
+    let endCs = Math.max(startCs + 1, curr.endCs);
+    if (nextStartCs !== null && nextStartCs > startCs) {
+      endCs = Math.min(endCs, nextStartCs);
+    }
+    if (endCs <= startCs) {
+      continue;
+    }
+    prevEndCs = endCs;
+    dialogueLines.push(
+      `Dialogue: 0,${formatAssCentiseconds(startCs)},${formatAssCentiseconds(endCs)},ShortsClean,,0,0,0,,${curr.text}`,
+    );
+  }
+
+  return {
+    assText: `${[...headerLines, ...dialogueLines].join("\n")}\n`,
+    eventCount: dialogueLines.length,
+    fontName,
+    wordsPerChunk,
+    marginL,
+    marginR,
+    marginV,
+  };
 }
 
 function compactKineticSubtitle(beat) {

@@ -94,6 +94,29 @@ def test_check_licenses_and_model_files(tmp_path: Path) -> None:
     assert any("pixabay-audio" in err for err in term_errors)
     assert any("cc-by-sa" in err for err in term_errors)
 
+    bad_phase14_dir = tmp_path / "p14_src"
+    bad_phase14_dir.mkdir()
+    (bad_phase14_dir / "rig.py").write_text(
+        "BACKEND = 'nvdiffrast'\nMOTION = 'amass'\nLIP = 'latentsync'\nMODEL = 'hy-motion'\n",
+        encoding="utf-8",
+    )
+    p14_errors = check_licenses.scan_phase14_banned_in_paths([bad_phase14_dir])
+    assert len(p14_errors) == 1
+    assert "nvdiffrast" in p14_errors[0]
+    (bad_phase14_dir / "other.py").write_text(
+        "USE_SONIC = True\nAVATAR = 'readyplayerme'\n", encoding="utf-8"
+    )
+    p14_errors_multi = check_licenses.scan_phase14_banned_in_paths([bad_phase14_dir])
+    assert len(p14_errors_multi) == 2
+
+    # Ensure harmless substrings like "supersonic" / "sample" do NOT false-positive
+    clean_p14_dir = tmp_path / "p14_clean"
+    clean_p14_dir.mkdir()
+    (clean_p14_dir / "ok.py").write_text(
+        "MODE = 'supersonic_boom'\nCOUNT = 'examples'\n", encoding="utf-8"
+    )
+    assert check_licenses.scan_phase14_banned_in_paths([clean_p14_dir]) == []
+
     check_models = _load_script("check_model_files")
     safe_dir = tmp_path / "safe"
     safe_dir.mkdir()

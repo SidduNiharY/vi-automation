@@ -222,10 +222,44 @@ def _extract_genre_pack(job: GenerationJob, studio_style: str) -> str:
     return str(select_genre_pack(job.concept_title, studio_style))
 
 
+_STAGE_3D_STYLES: frozenset[str] = frozenset({"explainer_3d", "character_story_3d"})
+
+
+def _extract_caption_settings(job: GenerationJob, studio_style: str) -> tuple[str, str, int]:
+    """Return `(caption_style, caption_font, caption_words_per_chunk)` per Phase 14 contract."""
+    recipe = job.recipe_json or {}
+    is_stage = studio_style in _STAGE_3D_STYLES
+    raw_style = str(recipe.get("caption_style") or "").strip().lower()
+    caption_style = (
+        raw_style
+        if raw_style in {"shorts_clean", "karaoke_gold"}
+        else ("shorts_clean" if is_stage else "karaoke_gold")
+    )
+    default_font = (
+        "Rubik ExtraBold"
+        if studio_style == "character_story_3d"
+        else ("Montserrat ExtraBold" if studio_style == "explainer_3d" else "Liberation Sans")
+    )
+    caption_font = str(recipe.get("caption_font") or default_font).strip() or default_font
+    default_chunk = (
+        1 if studio_style == "character_story_3d" else (2 if studio_style == "explainer_3d" else 3)
+    )
+    try:
+        chunk_raw = int(recipe.get("caption_words_per_chunk") or default_chunk)
+    except (TypeError, ValueError):
+        chunk_raw = default_chunk
+    return caption_style, caption_font, max(1, min(4, chunk_raw))
+
+
 def _extract_render_mode(job: GenerationJob) -> str:
     recipe = job.recipe_json or {}
-    raw = str(recipe.get("render_mode") or "animation").strip().lower()
-    return "still" if raw == "still" else "animation"
+    style = _extract_studio_style(job)
+    raw = str(recipe.get("render_mode") or "").strip().lower()
+    if raw == "still":
+        return "still"
+    if raw == "stage_3d" or style in _STAGE_3D_STYLES:
+        return "stage_3d"
+    return "animation"
 
 
 def _hex_to_rgb(hex_color: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -638,6 +672,12 @@ class LivePipelineStageRunner:
         if manifest_path.is_file():
             state.setdefault("beat_manifest", json.loads(manifest_path.read_text(encoding="utf-8")))
 
+        blocking_path = bundle_dir / "stage_blocking.json"
+        if blocking_path.is_file():
+            state.setdefault(
+                "stage_blocking", json.loads(blocking_path.read_text(encoding="utf-8"))
+            )
+
         voice_res_path = self.voice_out_dir / episode_id / "voice_result.json"
         if voice_res_path.is_file():
             state.setdefault("voice_result", json.loads(voice_res_path.read_text(encoding="utf-8")))
@@ -860,6 +900,23 @@ class LivePipelineStageRunner:
         _atomic_copy_file(wav_src, bundle_dir / "narration.wav")
         _atomic_copy_file(timing_src, bundle_dir / "beats_timing.json")
 
+        # Phase 14: copy per-beat WAV slices into bundle_dir/ for offline Rhubarb lip-sync
+        beat_wavs_copied = 0
+        raw_beat_wavs = voice_result.get("beat_wav_files")
+        if isinstance(raw_beat_wavs, dict):
+            for _bid, wav_name in raw_beat_wavs.items():
+                if not isinstance(wav_name, str) or not wav_name.endswith(".wav"):
+                    continue
+                b_src = voice_ep_dir / Path(wav_name).name
+                if b_src.is_file():
+                    _atomic_copy_file(b_src, bundle_dir / b_src.name)
+                    beat_wavs_copied += 1
+        else:
+            for b_src in sorted(voice_ep_dir.glob("beat_*.wav")):
+                if b_src.is_file():
+                    _atomic_copy_file(b_src, bundle_dir / b_src.name)
+                    beat_wavs_copied += 1
+
         # Stage 2 Preview Artifacts: promote narration.wav + fast storyboard-preview.jpg right away!
         review_ep_dir = self.review_out_dir / episode_id
         review_ep_dir.mkdir(parents=True, exist_ok=True)
@@ -898,12 +955,44 @@ class LivePipelineStageRunner:
         state["genre_pack"] = manifest_obj.genre_pack
 
         recipe = job.recipe_json or {}
+        # Phase 14: Audio-first 3D stage blocking for `explainer_3d` and `character_story_3d`
+        stage_blocking_path: Path | None = None
+        if studio_style in _STAGE_3D_STYLES:
+            writers_room = CinemaWritersRoom(
+                ollama_base_url=self.ollama_base_url or None,
+                post_json=self._http_ollama_post if self._can_call_ollama() else None,
+                get_json=self._http_ollama_get if self._can_call_ollama() else None,
+                blackout_checker=lambda: not self._can_call_ollama(),
+            )
+            blocking_dsl = writers_room.compile_stage_blocking(
+                episode_id=episode_id,
+                title=job.concept_title,
+                studio_style=studio_style,
+                beats=beats,
+                beat_timings=timings.get("beats", []) if isinstance(timings, dict) else [],
+                cast_preset=str(recipe.get("cast_preset") or "auto"),
+                starting_set=str(recipe.get("starting_set") or "auto"),
+                diegetic_brand_text=recipe.get("diegetic_brand_text"),
+            )
+            if is_long:
+                blocking_dsl = blocking_dsl.model_copy(
+                    update={"aspect_ratio": "16:9", "width": 1920, "height": 1080}
+                )
+            blocking_dict = blocking_dsl.model_dump(mode="json")
+            stage_blocking_path = _atomic_write_json(
+                bundle_dir / "stage_blocking.json", blocking_dict
+            )
+            _atomic_copy_file(stage_blocking_path, review_ep_dir / "stage_blocking.json")
+            state["stage_blocking"] = blocking_dict
+
         pause_for_approval = _extract_production_mode(job) == "preview_first" and not bool(
             recipe.get("cinema_approved", False)
         )
         return {
             "request_path": str(req_path),
             "beat_manifest_path": str(manifest_path),
+            "stage_blocking_path": str(stage_blocking_path) if stage_blocking_path else None,
+            "beat_wavs_copied": beat_wavs_copied,
             "genre_pack": manifest_obj.genre_pack,
             "engine": voice_result.get("engine", "kokoro-onnx"),
             "alignment_engine": voice_result.get("alignment_engine", "syllable_fallback"),
@@ -929,6 +1018,20 @@ class LivePipelineStageRunner:
         plate_refs: dict[str, str] = {}
         ai_art_count = 0
         cache_hits = 0
+
+        # Phase 14: Full-motion 3D stage styles (`explainer_3d`, `character_story_3d`) render
+        # 100% animated CGI via Blender 4.5 EEVEE Next; skip slow static Z-Image-Turbo plates.
+        if studio_style in _STAGE_3D_STYLES:
+            state["plate_refs"] = {}
+            state["art_engine"] = "stage_3d_cgi"
+            return {
+                "art_engine": "stage_3d_cgi",
+                "ai_art_generated": 0,
+                "plates_generated": 0,
+                "skipped_for_stage_3d": True,
+                "cache_hits": 0,
+                "canvas": f"{width}x{height}",
+            }
 
         # VSEC-40 VRAM hygiene: ensure any Ollama LLM is unloaded before GPU art generation
         self._unload_ollama_models(
@@ -1035,6 +1138,83 @@ class LivePipelineStageRunner:
         plate_refs = state.get("plate_refs") or {}
         is_long = state["target_format"] == "youtube_long"
         width, height = (1920, 1080) if is_long else (1080, 1920)
+
+        # Phase 14: Full-motion 3D Stage Director dispatch (`explainer_3d`, `character_story_3d`)
+        stage_blocking_path = bundle_dir / "stage_blocking.json"
+        if studio_style in _STAGE_3D_STYLES and stage_blocking_path.is_file():
+            self._unload_ollama_models(
+                [
+                    str(state.get("director_model") or ""),
+                    str(state.get("critic_model") or ""),
+                ]
+            )
+            stage_doc = json.loads(stage_blocking_path.read_text(encoding="utf-8"))
+            stage_shots = list(stage_doc.get("shots") or [])
+            blender_job_v3 = {
+                "schema_version": "3.0",
+                "compiler": "stage_3d",
+                "episode_id": episode_id,
+                "studio_style": studio_style,
+                "render_mode": "stage_3d",
+                "stage_blocking_path": "stage_blocking.json",
+                "width": width,
+                "height": height,
+                "fps": int(stage_doc.get("fps") or 24),
+                "samples": 24,
+                "shots": stage_shots,
+            }
+            _atomic_write_json(bundle_dir / "blender_job.json", blender_job_v3)
+
+            blender_out_dir = self.render_out_dir / episode_id
+            blender_refs_v3: dict[str, str] = {}
+            blender_video_refs_v3: dict[str, str] = {}
+            blender_engine_used = "BLENDER_EEVEE_NEXT"
+            try:
+                blender_res = self._poll_for_json(
+                    blender_out_dir / "blender_result.json",
+                    timeout_s=self.blender_timeout_s,
+                    label="vi-blender stage_3d blender_result.json",
+                )
+                blender_engine_used = str(blender_res.get("engine") or blender_engine_used)
+                if str(blender_res.get("status", "")).lower() == "ok":
+                    assets_dir = bundle_dir / "assets"
+                    assets_dir.mkdir(parents=True, exist_ok=True)
+                    for shot in blender_res.get("shots", []):
+                        if not isinstance(shot, dict):
+                            continue
+                        bid = str(shot.get("beat_id") or "")
+                        if not bid:
+                            continue
+                        video_fname = str(shot.get("video_filename") or f"beat_{bid}_3d.mp4")
+                        vsrc = blender_out_dir / video_fname
+                        if vsrc.is_file():
+                            vdst = _atomic_copy_file(vsrc, assets_dir / video_fname)
+                            blender_video_refs_v3[bid] = f"assets/{vdst.name}"
+                        fname = str(shot.get("filename") or f"beat_{bid}_mid.png")
+                        src = blender_out_dir / fname
+                        if src.is_file():
+                            dst = _atomic_copy_file(src, assets_dir / fname)
+                            blender_refs_v3[bid] = f"assets/{dst.name}"
+            except TimeoutError:
+                logger.warning(
+                    "vi-blender stage_3d timed out after %.1fs for %s; falling back",
+                    self.blender_timeout_s,
+                    episode_id,
+                )
+
+            state["blender_refs"] = blender_refs_v3
+            state["blender_video_refs"] = blender_video_refs_v3
+            state["blender_engine"] = blender_engine_used
+            return {
+                "compiler": "stage_3d",
+                "engine": blender_engine_used,
+                "blender_shots_requested": len(stage_shots),
+                "blender_shots_rendered": len(blender_refs_v3),
+                "blender_videos_rendered": len(blender_video_refs_v3),
+                "genre_pack": genre_pack,
+                "render_mode": "stage_3d",
+                "fallback": len(blender_video_refs_v3) == 0 and len(blender_refs_v3) == 0,
+            }
 
         # When Z-Image-Turbo already generated cohesive bespoke cinema art for every beat in a
         # cinematic/mystery/animated style, preserve those cohesive AI frames instead of splicing
@@ -1312,8 +1492,11 @@ class LivePipelineStageRunner:
         use_mixed = (
             bool(state.get("mixed_master_ready")) and (bundle_dir / "mixed_master.wav").is_file()
         )
+        caption_style, caption_font, caption_words_per_chunk = _extract_caption_settings(
+            job, studio_style
+        )
         render_job = {
-            "schema_version": "2.1",
+            "schema_version": "2.2",
             "episode_id": episode_id,
             "job_id": job.job_id,
             "title": job.concept_title,
@@ -1325,6 +1508,9 @@ class LivePipelineStageRunner:
             "width": width,
             "height": height,
             "fps": 60,
+            "caption_style": caption_style,
+            "caption_font": caption_font,
+            "caption_words_per_chunk": caption_words_per_chunk,
             "audio_wav": "mixed_master.wav" if use_mixed else "narration.wav",
             "audio_already_mastered": use_mixed,
             "audio_mix": state.get("audio_mix") or {},

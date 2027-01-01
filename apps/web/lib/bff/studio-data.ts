@@ -186,12 +186,31 @@ export interface ConceptCard {
 
 export type StudioStyleId =
   | "auto_mix"
+  | "explainer_3d"
+  | "character_story_3d"
   | "zack_3d"
   | "fern_mystery"
   | "kurzgesagt_visual"
   | "cinematic_thriller";
 
 export type ProductionMode = "preview_first" | "full_autopilot";
+
+export type CastPresetId =
+  | "auto"
+  | "solo_host"
+  | "duo_story"
+  | "explainer_mannequin";
+
+export type StartingSetId =
+  | "auto"
+  | "set_living_room_warm"
+  | "set_airplane_cabin"
+  | "set_world_map_aerial"
+  | "set_office_desk"
+  | "set_street_sidewalk"
+  | "set_studio_limbo";
+
+export type CaptionStyleId = "shorts_clean" | "karaoke_gold";
 
 export interface ViralCriticBreakdown {
   totalScore: number;
@@ -218,6 +237,10 @@ export interface GenerationRecipe {
   targetFormat: "short_9x16" | "mini_film_16x9" | "long_16x9" | "long_plus_3_shorts";
   studioStyle: StudioStyleId;
   genrePack?: GenrePackId;
+  castPreset?: CastPresetId;
+  startingSet?: StartingSetId;
+  captionStyle?: CaptionStyleId;
+  diegeticBrandText?: string;
   productionMode: ProductionMode;
   styleKit: "cobalt-studio" | "warm-archival" | "amber-cinema" | "neutral-studio";
   voiceCast: "multi_speaker_cast" | "blended_solo_narrator";

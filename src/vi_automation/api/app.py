@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import os
 import re
@@ -332,6 +333,117 @@ def _default_mac_uploads_dir() -> Path:
     return _default_data_subdir("VI_MAC_UPLOADS_DIR", "mac-uploads")
 
 
+def _default_render_bundles_dir() -> Path:
+    return _default_data_subdir("VI_RENDER_BUNDLES_DIR", "render-bundles")
+
+
+_STAGE_3D_STYLES: frozenset[str] = frozenset({"explainer_3d", "character_story_3d"})
+_ALLOWED_CAST_PRESETS: frozenset[str] = frozenset(
+    {"auto", "solo_host", "duo_story", "explainer_mannequin"}
+)
+_ALLOWED_STARTING_SETS: frozenset[str] = frozenset(
+    {
+        "auto",
+        "set_living_room_warm",
+        "set_airplane_cabin",
+        "set_world_map_aerial",
+        "set_office_desk",
+        "set_street_sidewalk",
+        "set_studio_limbo",
+    }
+)
+_ALLOWED_CAPTION_STYLES: frozenset[str] = frozenset({"shorts_clean", "karaoke_gold"})
+_DIEGETIC_BRAND_DISALLOWED_RE = re.compile(r"[^A-Za-z0-9 &\-]")
+
+
+def _sanitize_diegetic_brand_text(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    cleaned = _DIEGETIC_BRAND_DISALLOWED_RE.sub("", raw)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()[:24]
+    return cleaned or None
+
+
+def _normalize_phase14_recipe(
+    recipe: dict[str, Any],
+    *,
+    studio_style: str | None = None,
+    cast_preset: str | None = None,
+    starting_set: str | None = None,
+    caption_style: str | None = None,
+    diegetic_brand_text: str | None = None,
+) -> dict[str, Any]:
+    merged = dict(recipe)
+    resolved_style = str(
+        studio_style or merged.get("studio_style") or merged.get("studioStyle") or "auto_mix"
+    ).strip()
+    if not resolved_style:
+        resolved_style = "auto_mix"
+    merged["studio_style"] = resolved_style
+
+    raw_cast = str(
+        cast_preset or merged.get("cast_preset") or merged.get("castPreset") or "auto"
+    ).strip()
+    merged["cast_preset"] = raw_cast if raw_cast in _ALLOWED_CAST_PRESETS else "auto"
+
+    raw_set = str(
+        starting_set or merged.get("starting_set") or merged.get("startingSet") or "auto"
+    ).strip()
+    merged["starting_set"] = raw_set if raw_set in _ALLOWED_STARTING_SETS else "auto"
+
+    default_caption = "shorts_clean" if resolved_style in _STAGE_3D_STYLES else "karaoke_gold"
+    raw_caption = str(
+        caption_style
+        or merged.get("caption_style")
+        or merged.get("captionStyle")
+        or default_caption
+    ).strip()
+    merged["caption_style"] = (
+        raw_caption if raw_caption in _ALLOWED_CAPTION_STYLES else default_caption
+    )
+
+    raw_brand = (
+        diegetic_brand_text
+        if diegetic_brand_text is not None
+        else merged.get("diegetic_brand_text", merged.get("diegeticBrandText"))
+    )
+    sanitized_brand = _sanitize_diegetic_brand_text(raw_brand)
+    if sanitized_brand is not None:
+        merged["diegetic_brand_text"] = sanitized_brand
+    else:
+        merged.pop("diegetic_brand_text", None)
+
+    return merged
+
+
+def _read_confined_json_file(
+    root_dir: Path, episode_id: str, filename: str
+) -> dict[str, Any] | None:
+    """Safely load `root_dir/episode_id/filename` as JSON with O_NOFOLLOW confinement."""
+    if not root_dir.exists() or root_dir.is_symlink():
+        return None
+    ep_dir = root_dir / episode_id
+    if not ep_dir.exists() or ep_dir.is_symlink() or not ep_dir.is_dir():
+        return None
+    candidate = ep_dir / filename
+    if not candidate.exists() or candidate.is_symlink() or not candidate.is_file():
+        return None
+    try:
+        root_resolved = root_dir.resolve()
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(root_resolved):
+            return None
+        open_flags = os.O_RDONLY
+        if hasattr(os, "O_NOFOLLOW"):
+            open_flags |= os.O_NOFOLLOW
+        fd = os.open(resolved, open_flags)
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 def _inspect_media_availability(review_out_dir: Path, episode_id: str) -> dict[str, bool]:
     """Safely check which preview/master artifacts exist without following symlinks."""
     availability = {variant: False for variant in _MEDIA_VARIANT_FILES}
@@ -450,6 +562,22 @@ class GenerateJobRequest(BaseModel):
     concept_title: str = Field(min_length=3, max_length=512)
     concept_payload: dict[str, Any] = Field(default_factory=dict)
     recipe: dict[str, Any] = Field(default_factory=dict)
+    studio_style: str | None = Field(default=None, max_length=64)
+    cast_preset: Literal["auto", "solo_host", "duo_story", "explainer_mannequin"] | None = None
+    starting_set: (
+        Literal[
+            "auto",
+            "set_living_room_warm",
+            "set_airplane_cabin",
+            "set_world_map_aerial",
+            "set_office_desk",
+            "set_street_sidewalk",
+            "set_studio_limbo",
+        ]
+        | None
+    ) = None
+    caption_style: Literal["shorts_clean", "karaoke_gold"] | None = None
+    diegetic_brand_text: str | None = Field(default=None, max_length=24)
     hook_candidates: list[dict[str, Any]] = Field(default_factory=list)
     selected_hook_idx: int | None = Field(default=None, ge=0, le=9)
     owner_overrides: dict[str, Any] = Field(default_factory=dict)
@@ -494,6 +622,7 @@ class ApiState:
     profiles_dir: Path = Path("config/profiles")
     mac_uploads_dir: Path = Path("data/mac-uploads")
     review_out_dir: Path = Path("data/review-out")
+    render_bundles_dir: Path = Path("data/render-bundles")
     model_catalog_path: Path = Path("config/model_catalog.yaml")
     status_dir: Path = Path("data/status")
     allow_cloud_ai_path: Path = Path("infra/squid/allow_cloud_ai.txt")
@@ -577,6 +706,13 @@ def _enrich_job_payload(
     enriched["production_mode"] = production_mode
     enriched["genre_pack"] = recipe.get("genre_pack")
     enriched["render_mode"] = recipe.get("render_mode")
+    enriched["cast_preset"] = recipe.get("cast_preset", "auto")
+    enriched["starting_set"] = recipe.get("starting_set", "auto")
+    enriched["caption_style"] = recipe.get(
+        "caption_style",
+        "shorts_clean" if studio_style in _STAGE_3D_STYLES else "karaoke_gold",
+    )
+    enriched["diegetic_brand_text"] = recipe.get("diegetic_brand_text")
     enriched["viral_critic_score"] = viral_score
     enriched["viral_critic_report"] = viral_report if isinstance(viral_report, dict) else None
     enriched["preview_ready"] = preview_ready
@@ -985,6 +1121,7 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
         allow_cloud_ai=os.environ.get("VI_ALLOW_CLOUD_AI", "false").strip().lower() == "true",
         mac_uploads_dir=_default_mac_uploads_dir(),
         review_out_dir=_default_review_out_dir(),
+        render_bundles_dir=_default_render_bundles_dir(),
         model_catalog_path=Path(
             os.environ.get("VI_MODEL_CATALOG_PATH", "config/model_catalog.yaml")
         ),
@@ -1154,6 +1291,31 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Episode not found: {episode_id}",
+        )
+
+    @app.get("/v1/episodes/{episode_id}/blocking", dependencies=[Depends(require_bff_token)])
+    @app.get("/api/v1/episodes/{episode_id}/blocking", dependencies=[Depends(require_bff_token)])
+    async def get_episode_blocking(episode_id: str) -> dict[str, object]:
+        """Return Phase 14 `stage_blocking.json` for an episode (404 if none exists yet)."""
+        if not _EPISODE_ID_RE.match(episode_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid episode_id format rejected (VSEC-24).",
+            )
+        for root_dir in (api_state.render_bundles_dir, api_state.review_out_dir):
+            loaded = _read_confined_json_file(root_dir, episode_id, "stage_blocking.json")
+            if loaded is not None:
+                return loaded
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                row = session.scalar(select(Episode).where(Episode.episode_id == episode_id))
+                if row is not None and isinstance(row.story_spec_json, dict):
+                    embedded = row.story_spec_json.get("stage_blocking")
+                    if isinstance(embedded, dict):
+                        return embedded
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Stage blocking not found for episode: {episode_id}",
         )
 
     @app.get("/v1/graph", dependencies=[Depends(require_bff_token)])
@@ -1570,11 +1732,18 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                         }
                     )
 
-        recipe_payload = {
-            "studio_style": "auto_mix",
-            "production_mode": "full_autopilot",
-            **payload.recipe,
-        }
+        recipe_payload = _normalize_phase14_recipe(
+            {
+                "studio_style": "auto_mix",
+                "production_mode": "full_autopilot",
+                **payload.recipe,
+            },
+            studio_style=payload.studio_style,
+            cast_preset=payload.cast_preset,
+            starting_set=payload.starting_set,
+            caption_style=payload.caption_style,
+            diegetic_brand_text=payload.diegetic_brand_text,
+        )
 
         if api_state.session_factory is not None:
             with api_state.session_factory() as session:

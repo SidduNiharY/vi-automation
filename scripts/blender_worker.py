@@ -39,8 +39,10 @@ DEFAULT_RENDER_OUT_DIR = Path("/data/render-out")
 DEFAULT_MODELS_DIR = Path("/opt/models")
 DEFAULT_GPU_LOCK_PATH = Path("/run/gpu-arbiter/gpu.lock")
 DEFAULT_COMPILER_SCRIPT = Path("/app/scripts/blender_scene_compiler.py")
+DEFAULT_STAGE_COMPILER_SCRIPT = Path("/app/scripts/blender_stage_compiler.py")
 DEFAULT_BLENDER_BIN = "blender"
 DEFAULT_SD_CLI_BIN = "sd-cli"
+DEFAULT_RHUBARB_BIN = "rhubarb"
 
 DEFAULT_NEGATIVE_PROMPT = (
     "text, words, letters, captions, watermark, logo, signature, ui boxes, "
@@ -317,30 +319,138 @@ def process_art_job(
     return doc
 
 
+def build_gpu_probe_command(blender_bin: str = DEFAULT_BLENDER_BIN) -> list[str]:
+    """Build fast headless OpenGL/EGL GPU renderer probe command (Phase 14)."""
+    return [
+        blender_bin,
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+        "--gpu-backend",
+        "opengl",
+        "--python-expr",
+        "import gpu; print(gpu.platform.renderer_get())",
+    ]
+
+
+def probe_blender_gpu(
+    *,
+    blender_bin: str = DEFAULT_BLENDER_BIN,
+    runner: SubprocessRunner | None = None,
+    timeout_s: float = 20.0,
+) -> str:
+    """Run non-fatal GPU EGL probe on startup and return detected renderer string."""
+    exec_fn = runner or _default_run_subprocess
+    try:
+        code, stdout, stderr = exec_fn(build_gpu_probe_command(blender_bin), timeout_s)
+        lines = [ln.strip() for ln in (stdout or "").splitlines() if ln.strip()]
+        if code == 0 and lines:
+            return lines[-1]
+        return f"probe_unavailable(code={code}): {(stderr or '').strip()[-120:]}"
+    except Exception as exc:
+        return f"probe_error: {exc}"
+
+
+def build_rhubarb_command(
+    wav_path: Path,
+    cues_out_path: Path,
+    *,
+    rhubarb_bin: str = DEFAULT_RHUBARB_BIN,
+) -> list[str]:
+    """Build offline Rhubarb Lip Sync v1.14.0 JSON viseme command."""
+    for label, p in (("wav_path", wav_path), ("cues_out_path", cues_out_path)):
+        if str(p).startswith("-"):
+            raise ValueError(f"{label} cannot start with '-': {p!s}")
+    return [
+        rhubarb_bin,
+        "-f",
+        "json",
+        "--extendedShapes",
+        "GHX",
+        "-o",
+        str(cues_out_path),
+        str(wav_path),
+    ]
+
+
+def generate_rhubarb_cues_for_bundle(
+    bundle_dir: Path,
+    *,
+    cues_out_dir: Path | None = None,
+    rhubarb_bin: str = DEFAULT_RHUBARB_BIN,
+    runner: SubprocessRunner | None = None,
+    per_beat_timeout_s: float = 45.0,
+) -> list[str]:
+    """Run offline Rhubarb on every `beat_*.wav` slice into writable `cues_out_dir`."""
+    resolved_bin = (
+        rhubarb_bin
+        if runner is not None
+        else (
+            shutil.which(rhubarb_bin)
+            or ("/opt/rhubarb/rhubarb" if Path("/opt/rhubarb/rhubarb").is_file() else None)
+        )
+    )
+    if not resolved_bin:
+        logger.debug("Rhubarb binary not found; stage compiler will use synthetic cadence fallback")
+        return []
+
+    target_dir = cues_out_dir or bundle_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+    exec_fn = runner or _default_run_subprocess
+    generated: list[str] = []
+    for wav_path in sorted(bundle_dir.glob("beat_*.wav")):
+        cues_path = target_dir / f"{wav_path.stem}_cues.json"
+        if cues_path.is_file() and cues_path.stat().st_size > 2:
+            continue
+        argv = build_rhubarb_command(wav_path, cues_path, rhubarb_bin=resolved_bin)
+        try:
+            code, _stdout, stderr = exec_fn(argv, per_beat_timeout_s)
+            if code == 0 and cues_path.is_file():
+                generated.append(cues_path.name)
+            else:
+                logger.warning(
+                    "Rhubarb skipped %s (code=%s): %s",
+                    wav_path.name,
+                    code,
+                    (stderr or "").strip()[-160:],
+                )
+        except Exception as exc:
+            logger.warning("Rhubarb failed for %s: %s", wav_path.name, exc)
+    return generated
+
+
 def build_blender_command(
     job_path: Path,
     out_dir: Path,
     *,
     blender_bin: str = DEFAULT_BLENDER_BIN,
     compiler_script: Path = DEFAULT_COMPILER_SCRIPT,
+    gpu_backend: str | None = None,
 ) -> list[str]:
     """Build headless Blender args (`--background --factory-startup --disable-autoexec`)."""
     for label, p in (("job_path", job_path), ("out_dir", out_dir), ("compiler", compiler_script)):
         if str(p).startswith("-"):
             raise ValueError(f"{label} cannot start with '-': {p!s}")
-    return [
+    cmd = [
         blender_bin,
         "--background",
         "--factory-startup",
         "--disable-autoexec",
-        "--python-exit-code",
-        "1",
-        "--python",
-        str(compiler_script),
-        "--",
-        str(job_path),
-        str(out_dir),
     ]
+    if gpu_backend:
+        cmd.extend(["--gpu-backend", gpu_backend])
+    cmd.extend(
+        [
+            "--python-exit-code",
+            "1",
+            "--python",
+            str(compiler_script),
+            "--",
+            str(job_path),
+            str(out_dir),
+        ]
+    )
+    return cmd
 
 
 def process_blender_job(
@@ -349,6 +459,8 @@ def process_blender_job(
     out_root: Path = DEFAULT_RENDER_OUT_DIR,
     blender_bin: str = DEFAULT_BLENDER_BIN,
     compiler_script: Path = DEFAULT_COMPILER_SCRIPT,
+    stage_compiler_script: Path = DEFAULT_STAGE_COMPILER_SCRIPT,
+    rhubarb_bin: str = DEFAULT_RHUBARB_BIN,
     gpu_lock_path: Path = DEFAULT_GPU_LOCK_PATH,
     timeout_s: float = 600.0,
     runner: SubprocessRunner | None = None,
@@ -363,20 +475,41 @@ def process_blender_job(
     ep_out_dir.mkdir(parents=True, exist_ok=True)
     result_path = ep_out_dir / "blender_result.json"
 
+    is_stage_3d = (
+        str(payload.get("compiler") or "").strip().lower() == "stage_3d"
+        or str(payload.get("schema_version") or "").strip() == "3.0"
+        or str(payload.get("render_mode") or "").strip().lower() == "stage_3d"
+    )
+    if is_stage_3d:
+        generate_rhubarb_cues_for_bundle(
+            job_path.parent,
+            cues_out_dir=ep_out_dir,
+            rhubarb_bin=rhubarb_bin,
+            runner=runner,
+        )
+        effective_script = stage_compiler_script
+        effective_timeout = max(timeout_s, 1200.0)
+        gpu_backend: str | None = "opengl"
+    else:
+        effective_script = compiler_script
+        effective_timeout = timeout_s
+        gpu_backend = None
+
     argv = build_blender_command(
         job_path,
         ep_out_dir,
         blender_bin=blender_bin,
-        compiler_script=compiler_script,
+        compiler_script=effective_script,
+        gpu_backend=gpu_backend,
     )
     exec_fn = runner or _default_run_subprocess
     try:
         with _optional_gpu_lock(gpu_lock_path):
-            code, _stdout, stderr = exec_fn(argv, timeout_s)
+            code, _stdout, stderr = exec_fn(argv, effective_timeout)
     except subprocess.TimeoutExpired:
-        err_msg = f"blender timed out after {timeout_s:.0f}s"
+        err_msg = f"blender timed out after {effective_timeout:.0f}s"
         error_doc = {
-            "schema_version": "2.0",
+            "schema_version": "3.0" if is_stage_3d else "2.0",
             "status": "error",
             "episode_id": episode_id,
             "error": err_msg,
@@ -467,7 +600,9 @@ def scan_once(
     models_dir: Path = DEFAULT_MODELS_DIR,
     blender_bin: str = DEFAULT_BLENDER_BIN,
     sd_cli_bin: str = DEFAULT_SD_CLI_BIN,
+    rhubarb_bin: str = DEFAULT_RHUBARB_BIN,
     compiler_script: Path = DEFAULT_COMPILER_SCRIPT,
+    stage_compiler_script: Path = DEFAULT_STAGE_COMPILER_SCRIPT,
     gpu_lock_path: Path = DEFAULT_GPU_LOCK_PATH,
     runner: SubprocessRunner | None = None,
 ) -> list[str]:
@@ -515,6 +650,8 @@ def scan_once(
                 out_root=out_root,
                 blender_bin=blender_bin,
                 compiler_script=compiler_script,
+                stage_compiler_script=stage_compiler_script,
+                rhubarb_bin=rhubarb_bin,
                 gpu_lock_path=gpu_lock_path,
                 runner=runner,
             )
@@ -548,14 +685,22 @@ def main() -> int:
     models_dir = Path(os.environ.get("VI_MODELS_DIR", str(DEFAULT_MODELS_DIR)))
     blender_bin = os.environ.get("VI_BLENDER_BIN", DEFAULT_BLENDER_BIN)
     sd_cli_bin = os.environ.get("VI_SD_CLI_BIN", DEFAULT_SD_CLI_BIN)
+    rhubarb_bin = os.environ.get("VI_RHUBARB_BIN", DEFAULT_RHUBARB_BIN)
     compiler_script = Path(os.environ.get("VI_BLENDER_COMPILER", str(DEFAULT_COMPILER_SCRIPT)))
+    stage_compiler_script = Path(
+        os.environ.get("VI_BLENDER_STAGE_COMPILER", str(DEFAULT_STAGE_COMPILER_SCRIPT))
+    )
     poll_seconds = max(1.0, float(os.environ.get("VI_BLENDER_POLL_SECONDS", "2")))
 
     has_sd = bool(shutil.which(sd_cli_bin) or Path("/opt/sdcpp/sd-cli").is_file())
     has_zimage = resolve_zimage_weights(models_dir) is not None
+    has_rhubarb = bool(shutil.which(rhubarb_bin) or Path("/opt/rhubarb/rhubarb").is_file())
+    gpu_renderer = probe_blender_gpu(blender_bin=blender_bin)
     logger.info(
-        "vi-blender ready (network_mode=none, hf_offline=1, sd_cli=%s, zimage_ready=%s, "
-        "bundles=%s, out=%s)",
+        "vi-blender ready (network_mode=none, hf_offline=1, gpu_renderer=%s, rhubarb=%s, "
+        "sd_cli=%s, zimage_ready=%s, bundles=%s, out=%s)",
+        gpu_renderer,
+        has_rhubarb,
         has_sd,
         has_zimage,
         bundles_dir,
@@ -570,7 +715,9 @@ def main() -> int:
                     models_dir=models_dir,
                     blender_bin=blender_bin,
                     sd_cli_bin=sd_cli_bin,
+                    rhubarb_bin=rhubarb_bin,
                     compiler_script=compiler_script,
+                    stage_compiler_script=stage_compiler_script,
                 )
             time.sleep(poll_seconds)
     finally:

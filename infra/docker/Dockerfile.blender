@@ -1,52 +1,73 @@
-# Multi-stage hardened headless Cinema GPU Studio Engine (`vi-blender`, U34, VSEC-06/07/08/19).
+# Multi-stage hardened headless Cinema GPU Studio Engine (`vi-blender`, U34/Phase 14, VSEC-06/07/08/19).
 # Bundles:
-#   - Blender 4.0.2 CLI (procedural 3D cutaways & GLB choreography)
+#   - Blender 4.5.18 LTS (official tarball, SHA-256 verified) with headless NVIDIA EGL/GLVND
+#   - Rhubarb Lip Sync v1.14.0 (MIT, SHA-256 verified) for offline phoneme mouth animation
 #   - stable-diffusion.cpp CUDA 12 (`sd-cli`, MIT, SHA-256 verified) for offline Apache-2.0
 #     Z-Image-Turbo GGUF cinema keyframe synthesis on RTX 3060 6 GB VRAM.
-# Runs strictly inside network_mode: none as UID/GID 1000:1000 with read_only: true.
+# Runs strictly inside network_mode: none as UID/GID 1000:1000 with read_only: true (EGL surfaceless).
 
-FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS sdcpp-fetch
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS tools-fetch
 ARG SDCPP_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1352-400a530/sd-master-400a530-bin-Linux-Ubuntu-24.04-x86_64-cuda12.zip"
 ARG SDCPP_SHA256="371de58a09cde25469771796e8d7fdd49d81d902bd8c722ec7bf110aa2abb4ef"
+ARG BLENDER_VERSION="4.5.18"
+ARG BLENDER_URL="https://download.blender.org/release/Blender4.5/blender-4.5.18-linux-x64.tar.xz"
+ARG BLENDER_SHA256="1109ac2261edee8d1074283ddefc6f150a7590e1d6c73ac00144ce64cc81ffad"
+ARG RHUBARB_URL="https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip"
+ARG RHUBARB_SHA256="a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667"
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
         unzip \
+        xz-utils \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /opt/sdcpp \
+    && mkdir -p /opt/sdcpp /opt/blender /opt/rhubarb \
     && curl -fsSL "${SDCPP_URL}" -o /tmp/sdcpp.zip \
     && echo "${SDCPP_SHA256}  /tmp/sdcpp.zip" | sha256sum -c - \
     && unzip -q /tmp/sdcpp.zip -d /opt/sdcpp \
     && rm -f /tmp/sdcpp.zip \
-    && chmod 0755 /opt/sdcpp/sd-cli
+    && chmod 0755 /opt/sdcpp/sd-cli \
+    && curl -fsSL "${BLENDER_URL}" -o /tmp/blender.tar.xz \
+    && echo "${BLENDER_SHA256}  /tmp/blender.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/blender.tar.xz --strip-components=1 -C /opt/blender \
+    && rm -f /tmp/blender.tar.xz \
+    && chmod 0755 /opt/blender/blender \
+    && curl -fsSL "${RHUBARB_URL}" -o /tmp/rhubarb.zip \
+    && echo "${RHUBARB_SHA256}  /tmp/rhubarb.zip" | sha256sum -c - \
+    && unzip -q /tmp/rhubarb.zip -d /tmp/rhubarb-extract \
+    && mv /tmp/rhubarb-extract/Rhubarb-Lip-Sync-1.14.0-Linux/* /opt/rhubarb/ \
+    && rm -rf /tmp/rhubarb.zip /tmp/rhubarb-extract \
+    && chmod 0755 /opt/rhubarb/rhubarb
 
 FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS runtime
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        blender \
-        ffmpeg \
+        libglvnd0 \
         libgl1 \
         libegl1 \
+        libgles2 \
         libgomp1 \
         libxi6 \
         libxrender1 \
         libxxf86vm1 \
+        libxcursor1 \
         libxfixes3 \
         libsm6 \
         libxkbcommon0 \
+        ffmpeg \
         python3 \
         python3-numpy \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/scripts /opt/assets-3d /opt/models /data/render-bundles /data/render-out \
     && chown -R 1000:1000 /app /opt/assets-3d /opt/models /data
 
-COPY --from=sdcpp-fetch --chown=1000:1000 /opt/sdcpp /opt/sdcpp
-COPY --chown=1000:1000 scripts/blender_worker.py /app/scripts/blender_worker.py
-COPY --chown=1000:1000 scripts/blender_scene_compiler.py /app/scripts/blender_scene_compiler.py
-COPY --chown=1000:1000 scripts/build_3d_asset_catalog.py /app/scripts/build_3d_asset_catalog.py
+COPY --from=tools-fetch --chown=1000:1000 /opt/sdcpp /opt/sdcpp
+COPY --from=tools-fetch --chown=1000:1000 /opt/blender /opt/blender
+COPY --from=tools-fetch --chown=1000:1000 /opt/rhubarb /opt/rhubarb
+COPY --chown=1000:1000 scripts/blender_*.py /app/scripts/
+COPY --chown=1000:1000 scripts/build_3d_*.py /app/scripts/
 
-ENV PATH="/opt/sdcpp:${PATH}" \
+ENV PATH="/opt/blender:/opt/rhubarb:/opt/sdcpp:${PATH}" \
     LD_LIBRARY_PATH="/opt/sdcpp:/usr/local/nvidia/lib:/usr/local/nvidia/lib64" \
     HOME=/tmp \
     XDG_CACHE_HOME=/tmp/cache \

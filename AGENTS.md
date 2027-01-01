@@ -9,6 +9,8 @@ Read the specifications before changing code:
 - [03_Media_Tier_Matrix_and_Plugins.md](03_Media_Tier_Matrix_and_Plugins.md)
 - [04_Upgrades_Cinema_Studio_30Min_Viral_Storytelling.md](04_Upgrades_Cinema_Studio_30Min_Viral_Storytelling.md)
 - [05_Upgrades_3D_Motion_Grammar_and_Second_Brain.md](05_Upgrades_3D_Motion_Grammar_and_Second_Brain.md)
+- [06_Upgrades_3D_Character_Motion_Studio_Phase14.md](06_Upgrades_3D_Character_Motion_Studio_Phase14.md)
+- [docs/research/2027-01-01-3d-character-motion-shorts-pipeline.md](docs/research/2027-01-01-3d-character-motion-shorts-pipeline.md)
 - [docs/research/05-viral-youtube-storytelling-and-30min-studio-video-models.md](docs/research/05-viral-youtube-storytelling-and-30min-studio-video-models.md)
 - [docs/TUF_GO_LIVE.md](docs/TUF_GO_LIVE.md)
 

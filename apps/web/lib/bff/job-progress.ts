@@ -9,6 +9,8 @@ export interface JobProgressDescriptor {
 
 export const STUDIO_STYLE_LABELS: Record<StudioStyleId, string> = {
   auto_mix: "Auto-Mix Studio",
+  explainer_3d: "3D Explainer (Zack D. Style)",
+  character_story_3d: "3D Character Story (His Story Style)",
   zack_3d: "Zack D. 3D",
   fern_mystery: "Moody Mystery",
   kurzgesagt_visual: "Kurzgesagt Visuals",
