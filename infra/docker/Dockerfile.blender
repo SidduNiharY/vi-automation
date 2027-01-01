@@ -36,6 +36,7 @@ RUN apt-get update \
         libsm6 \
         libxkbcommon0 \
         python3 \
+        python3-numpy \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/scripts /opt/assets-3d /opt/models /data/render-bundles /data/render-out \
     && chown -R 1000:1000 /app /opt/assets-3d /opt/models /data
@@ -43,6 +44,7 @@ RUN apt-get update \
 COPY --from=sdcpp-fetch --chown=1000:1000 /opt/sdcpp /opt/sdcpp
 COPY --chown=1000:1000 scripts/blender_worker.py /app/scripts/blender_worker.py
 COPY --chown=1000:1000 scripts/blender_scene_compiler.py /app/scripts/blender_scene_compiler.py
+COPY --chown=1000:1000 scripts/build_3d_asset_catalog.py /app/scripts/build_3d_asset_catalog.py
 
 ENV PATH="/opt/sdcpp:${PATH}" \
     LD_LIBRARY_PATH="/opt/sdcpp:/usr/local/nvidia/lib:/usr/local/nvidia/lib64" \

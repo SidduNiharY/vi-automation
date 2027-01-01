@@ -35,6 +35,19 @@ DEFAULT_SFX_PACK_DIRS: tuple[Path, ...] = (
 )
 TARGET_SAMPLE_RATE_HZ = 48000
 SILENCE_DROP_LEAD_SEC = 0.40
+DEFAULT_CAUSAL_OFFSET_MS = 33
+
+# "Light arrives before sound" (+1 frame @ 30fps) for impact/cutaway/reveal hits (§2.2 & §3.5)
+CAUSAL_OFFSET_SFX_CUES: frozenset[str] = frozenset(
+    {
+        "impact_sub",
+        "bass_drop",
+        "reveal_chime",
+        "ui_pop",
+        "heartbeat_thud",
+        "glitch_burst",
+    }
+)
 
 STYLE_SCORE_TRACKS: dict[str, str] = {
     "zack_3d": "score_zack_pulse",
@@ -93,6 +106,7 @@ class CinemaMixResult(BaseModel):
     output_wav: str
     score_track: str | None = None
     sfx_placed_count: int = 0
+    causal_offset_ms: int = DEFAULT_CAUSAL_OFFSET_MS
     silence_drop_windows: list[tuple[float, float]] = Field(default_factory=list)
     ffmpeg_argv: list[str] = Field(default_factory=list)
     license_code: str = "CC0-1.0"
@@ -188,9 +202,12 @@ def build_cinema_audio_mix_command(
     sfx_gain_db: float = -10.0,
     duck_threshold_linear: float = 0.035,
     duck_ratio: float = 5.5,
+    causal_offset_ms: int = DEFAULT_CAUSAL_OFFSET_MS,
 ) -> tuple[list[str], str | None, int, list[tuple[float, float]]]:
     """Build bounded-thread multi-bus FFmpeg command mixing voice + CC0 score + synced micro-SFX.
 
+    Applies `+causal_offset_ms` (`+33 ms`, +1 frame at 30 fps) on impact/cutaway/reveal cues so
+    visual motion arrives before transient sound ("light arrives before sound").
     Returns `(argv, resolved_score_name, sfx_placed_count, silence_drop_windows)`.
     """
     narr_str = _reject_dash(narration_wav)
@@ -208,6 +225,7 @@ def build_cinema_audio_mix_command(
     resolved_score_name = desired_score if score_path is not None else None
 
     # Resolve action-synced CC0 SFX events (cap at 24 cues to keep filtergraph lean)
+    safe_causal_ms = max(0, int(causal_offset_ms))
     sfx_events: list[tuple[Path, int]] = []
     for beat in beats:
         if len(sfx_events) >= 24:
@@ -218,7 +236,8 @@ def build_cinema_audio_mix_command(
         canonical = SFX_CUE_ALIASES.get(raw_cue, raw_cue)
         sfx_path = pack_index.get(canonical) or pack_index.get(raw_cue)
         if sfx_path is not None:
-            delay_ms = max(0, round(beat.start_sec * 1000))
+            extra_ms = safe_causal_ms if canonical in CAUSAL_OFFSET_SFX_CUES else 0
+            delay_ms = max(0, round(beat.start_sec * 1000) + extra_ms)
             sfx_events.append((sfx_path, delay_ms))
 
     silence_windows = compute_silence_drop_windows(beats)
@@ -329,6 +348,7 @@ def mix_cinema_audio(
     score_track_override: str | None = None,
     sfx_pack_dir: Path | None = None,
     ffmpeg_bin: str = "ffmpeg",
+    causal_offset_ms: int = DEFAULT_CAUSAL_OFFSET_MS,
 ) -> CinemaMixResult:
     """Execute FFmpeg cinema multi-bus mix atomically into `output_wav` (48 kHz stereo)."""
     output_wav.parent.mkdir(parents=True, exist_ok=True)
@@ -344,6 +364,7 @@ def mix_cinema_audio(
         score_track_override=score_track_override,
         sfx_pack_dir=sfx_pack_dir,
         ffmpeg_bin=ffmpeg_bin,
+        causal_offset_ms=causal_offset_ms,
     )
     try:
         resolved_ffmpeg = shutil.which(ffmpeg_bin)
@@ -363,6 +384,7 @@ def mix_cinema_audio(
         output_wav=str(output_wav),
         score_track=score_name,
         sfx_placed_count=sfx_count,
+        causal_offset_ms=max(0, int(causal_offset_ms)),
         silence_drop_windows=silence_windows,
         ffmpeg_argv=argv,
         license_code="CC0-1.0",

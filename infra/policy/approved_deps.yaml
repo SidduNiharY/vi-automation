@@ -104,6 +104,10 @@ python:
       license: BSD-3-Clause
       extra: voice
       reason: Numeric audio buffer processing for Kokoro-82M ONNX runtime
+    faster-whisper:
+      license: MIT
+      extra: voice
+      reason: Offline word-level timestamp alignment for voice_worker.py (U32)
 
   dev:
     pytest:

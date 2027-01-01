@@ -205,10 +205,19 @@ export interface ViralCriticBreakdown {
   summary?: string;
 }
 
+export type GenrePackId =
+  | "auto"
+  | "medical-anatomy"
+  | "mechanical-engineering"
+  | "space-physics"
+  | "cs-systems-ai"
+  | "history-diorama";
+
 export interface GenerationRecipe {
   channelProfileId: ChannelProfileId;
   targetFormat: "short_9x16" | "mini_film_16x9" | "long_16x9" | "long_plus_3_shorts";
   studioStyle: StudioStyleId;
+  genrePack?: GenrePackId;
   productionMode: ProductionMode;
   styleKit: "cobalt-studio" | "warm-archival" | "amber-cinema" | "neutral-studio";
   voiceCast: "multi_speaker_cast" | "blended_solo_narrator";

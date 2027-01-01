@@ -63,6 +63,7 @@ export function buildOfflineBeatSceneHtml({
   totalBeats = 12,
   blenderImageDataUri = null,
   bgDataUri = null,
+  omitSubtitle = false,
 }) {
   return buildCinemaBeatSceneHtml({
     beat,
@@ -71,7 +72,170 @@ export function buildOfflineBeatSceneHtml({
     totalBeats,
     blenderImageDataUri,
     bgDataUri,
+    omitSubtitle,
   });
+}
+
+function formatAssTime(ms) {
+  const clamped = Math.max(0, Math.round(Number(ms) || 0));
+  const cs = Math.floor((clamped % 1000) / 10);
+  const totalSec = Math.floor(clamped / 1000);
+  const sec = totalSec % 60;
+  const min = Math.floor(totalSec / 60) % 60;
+  const hr = Math.floor(totalSec / 3600);
+  return `${hr}:${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+}
+
+function escapeAssText(raw) {
+  return String(raw ?? "")
+    .replaceAll("\\", "\\\\")
+    .replaceAll("{", "\\{")
+    .replaceAll("}", "\\}")
+    .replace(/\r?\n/g, " ")
+    .trim();
+}
+
+function escapeFfmpegFilterPath(filePath) {
+  return String(filePath).replaceAll("\\", "\\\\").replaceAll(":", "\\:").replaceAll("'", "\\'");
+}
+
+/**
+ * Generate offline word-synced ASS karaoke/highlight subtitles strictly inside 9:16 safe zone.
+ * Vertical (`1080x1920`): `Alignment=2`, `MarginV=720` places baseline at `y = 1920 - 720 = 1200 <= 1248`,
+ * `MarginL=120`, `MarginR=192` keeps text strictly within `x in [120, 888]`.
+ */
+export function buildWordSyncedAssSubtitle(beats, width = 1080, height = 1920) {
+  const isVertical = height > width;
+  const fontSize = isVertical ? 58 : 48;
+  const marginV = isVertical ? Math.max(672, height - 1200) : 92;
+  const marginL = isVertical ? 120 : 140;
+  const marginR = isVertical ? 192 : 140;
+
+  const lines = [
+    "[Script Info]",
+    "ScriptType: v4.00+",
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    "ScaledBorderAndShadow: yes",
+    "WrapStyle: 2",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    `Style: CinemaCap,Liberation Sans,${fontSize},&H00FFFFFF,&H0000D4FF,&H00080D18,&H90020617,-1,0,0,0,100,100,0,0,1,4,2,2,${marginL},${marginR},${marginV},1`,
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+  ];
+
+  let eventCount = 0;
+  let fallbackCursorMs = 0;
+
+  for (const beat of beats || []) {
+    const beatDurMs = Math.max(800, Math.round(Number(beat.duration_sec || beat.target_duration_sec || 2.8) * 1000));
+    const beatStartMs = Number.isFinite(Number(beat.start_ms))
+      ? Number(beat.start_ms)
+      : Number.isFinite(Number(beat.start_sec))
+        ? Math.round(Number(beat.start_sec) * 1000)
+        : fallbackCursorMs;
+
+    const rawWords = Array.isArray(beat.word_timestamps) ? beat.word_timestamps : [];
+    const wordEntries =
+      rawWords.length > 0
+        ? rawWords
+        : String(beat.narration || beat.on_screen_caption || "")
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((word, idx, arr) => {
+              const step = beatDurMs / Math.max(1, arr.length);
+              return {
+                word,
+                start_ms: Math.round(beatStartMs + idx * step),
+                end_ms: Math.round(beatStartMs + (idx + 1) * step),
+              };
+            });
+
+    // Group into snappy 3-word active karaoke chunks with active-word gold/cyan highlight
+    const chunkSize = 3;
+    for (let i = 0; i < wordEntries.length; i += chunkSize) {
+      const chunk = wordEntries.slice(i, i + chunkSize);
+      for (let activeIdx = 0; activeIdx < chunk.length; activeIdx += 1) {
+        const w = chunk[activeIdx];
+        const wStart = Number(w.start_ms ?? beatStartMs);
+        const wEnd = Math.max(wStart + 50, Number(w.end_ms ?? wStart + 250));
+        const styledChunk = chunk
+          .map((item, j) => {
+            const safeWord = escapeAssText(item.word);
+            return j === activeIdx
+              ? `{\\c&H0038BDF8&\\b1}${safeWord}{\\c&H00FFFFFF&}`
+              : safeWord;
+          })
+          .join(" ");
+        lines.push(
+          `Dialogue: 0,${formatAssTime(wStart)},${formatAssTime(wEnd)},CinemaCap,,0,0,0,,${styledChunk}`,
+        );
+        eventCount += 1;
+      }
+    }
+
+    fallbackCursorMs = Math.max(fallbackCursorMs + beatDurMs, beatStartMs + beatDurMs);
+  }
+
+  return { assText: `${lines.join("\n")}\n`, eventCount, marginV };
+}
+
+/**
+ * Normalize an animated Blender 3D MP4 clip smoothly to 60fps CFR matching target canvas geometry.
+ */
+export function buildAnimatedClipNormArgs({
+  videoPath,
+  outputClipPath,
+  durationSec,
+  width,
+  height,
+  fps = 60,
+  ffmpegBin = DEFAULT_FFMPEG_BIN,
+}) {
+  const safeDur = Math.max(0.8, Number(durationSec || 2.8));
+  const vf =
+    `scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,` +
+    `crop=${width}:${height},` +
+    `fps=${fps},setpts=PTS-STARTPTS,vignette=angle=0.22,format=yuv420p,setsar=1`;
+
+  return {
+    command: ffmpegBin,
+    args: [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-threads",
+      "2",
+      "-filter_threads",
+      "1",
+      "-stream_loop",
+      "-1",
+      "-i",
+      videoPath,
+      "-t",
+      safeDur.toFixed(3),
+      "-vf",
+      vf,
+      "-r",
+      String(fps),
+      "-vsync",
+      "cfr",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "18",
+      "-pix_fmt",
+      "yuv420p",
+      "-an",
+      outputClipPath,
+    ],
+  };
 }
 
 function renderHtmlToPng({ htmlPath, pngPath, width, height, chromePath }) {
@@ -183,6 +347,7 @@ export function buildClipsCompositeArgs({
   fps = 60,
   xfadeSec = DEFAULT_XFADE_SEC,
   audioAlreadyMastered = false,
+  assSubtitlePath = null,
   ffmpegBin = DEFAULT_FFMPEG_BIN,
 }) {
   const args = [
@@ -219,6 +384,12 @@ export function buildClipsCompositeArgs({
       `[${currentVideo}][v${i}]xfade=transition=${transition}:duration=${xfadeSec.toFixed(2)}:offset=${runningOffset.toFixed(3)}[${nextLabel}]`,
     );
     currentVideo = nextLabel;
+  }
+
+  if (assSubtitlePath) {
+    const escapedAss = escapeFfmpegFilterPath(assSubtitlePath);
+    filterLines.push(`[${currentVideo}]ass='${escapedAss}',format=yuv420p[vsub]`);
+    currentVideo = "vsub";
   }
 
   // Clean audio bus — uses pre-mixed CC0 Foley/Score WAV or masters voice cleanly (ZERO sine hum!)
@@ -509,6 +680,30 @@ function readConfinedImageDataUri(baseDir, relPath) {
   return `data:${mime};base64,${fs.readFileSync(abs).toString("base64")}`;
 }
 
+function resolveConfinedAssetPath(baseDir, relPath) {
+  if (!relPath) {
+    return null;
+  }
+  const abs = path.resolve(baseDir, String(relPath));
+  if (!abs.startsWith(path.resolve(baseDir)) || !fs.existsSync(abs)) {
+    return null;
+  }
+  return abs;
+}
+
+function hasFfmpegAssFilter(ffmpegBin) {
+  try {
+    const out = execFileSync(ffmpegBin, ["-hide_banner", "-filters"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 10_000,
+    });
+    return /\bass\b/.test(out);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Process a single `render_job.json` bundle inside `network_mode: none`.
  */
@@ -556,20 +751,41 @@ export function processRenderJob(
 
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `vi-render-${episodeId}-`));
   try {
+    const hasWordTimestamps = beats.some(
+      (b) => Array.isArray(b.word_timestamps) && b.word_timestamps.length > 0,
+    );
+    const canBurnAss = hasWordTimestamps && hasFfmpegAssFilter(ffmpegBin);
+    let assSubtitlePath = null;
+    if (canBurnAss) {
+      const { assText, eventCount } = buildWordSyncedAssSubtitle(beats, width, height);
+      if (eventCount > 0) {
+        assSubtitlePath = path.join(workDir, "captions.ass");
+        fs.writeFileSync(assSubtitlePath, assText, "utf8");
+      }
+    }
+
     const beatPngs = [];
+    const beatVideoInputs = [];
     const beatDurations = [];
     let blenderShotsUsed = 0;
+    let animatedBlenderClipsUsed = 0;
 
     for (let i = 0; i < beats.length; i += 1) {
       const beat = beats[i];
+      const blenderVideoAbs = resolveConfinedAssetPath(bundleDir, beat.blender_video_path);
       const blenderImageDataUri = readConfinedImageDataUri(bundleDir, beat.blender_media_path);
-      if (blenderImageDataUri) {
+      if (blenderVideoAbs || blenderImageDataUri) {
         blenderShotsUsed += 1;
       }
-      const bgDataUri = blenderImageDataUri
-        ? null
-        : readConfinedImageDataUri(bundleDir, beat.bg_image);
+      if (blenderVideoAbs) {
+        animatedBlenderClipsUsed += 1;
+      }
+      const bgDataUri =
+        blenderVideoAbs || blenderImageDataUri
+          ? null
+          : readConfinedImageDataUri(bundleDir, beat.bg_image);
 
+      // Omit baked HTML subtitle whenever word-synced ASS captions will be burned (zero double captions!)
       const html = buildCinemaBeatSceneHtml({
         beat,
         job,
@@ -577,6 +793,7 @@ export function processRenderJob(
         totalBeats: beats.length,
         blenderImageDataUri,
         bgDataUri,
+        omitSubtitle: Boolean(assSubtitlePath),
       });
       const htmlPath = path.join(workDir, `beat_${i}.html`);
       const pngPath = path.join(workDir, `beat_${i}.png`);
@@ -588,50 +805,89 @@ export function processRenderJob(
         fs.copyFileSync(path.join(bundleDir, String(beat.blender_media_path)), pngPath);
       } else if (beat.bg_image && fs.existsSync(path.join(bundleDir, String(beat.bg_image)))) {
         fs.copyFileSync(path.join(bundleDir, String(beat.bg_image)), pngPath);
+      } else if (blenderVideoAbs) {
+        execFileSync(
+          ffmpegBin,
+          ["-hide_banner", "-loglevel", "error", "-y", "-i", blenderVideoAbs, "-frames:v", "1", pngPath],
+          { stdio: "pipe", timeout: 30_000 },
+        );
       } else {
         throw new Error(`Chromium binary missing at ${chromePath}`);
       }
 
       beatPngs.push(pngPath);
+      beatVideoInputs.push(blenderVideoAbs);
       beatDurations.push(Math.max(0.8, Number(beat.duration_sec || beat.target_duration_sec || 2.8)));
     }
 
     const masterMp4Path = path.join(epOutDir, `${variantPrefix}_master.mp4`);
     const proxyMp4Path = path.join(epOutDir, `${variantPrefix}_proxy.mp4`);
 
-    // Render each beat PNG sequentially into bounded-thread 60fps Ken Burns clips (peak RAM < 300 MB)
+    // Render each beat sequentially into bounded-thread 60fps CFR clips (animated MP4 OR still Ken Burns)
     const clipPaths = [];
     const clipDurations = [];
     for (let i = 0; i < beatPngs.length; i += 1) {
       const clipDur =
         i < beatPngs.length - 1 ? beatDurations[i] + DEFAULT_XFADE_SEC : beatDurations[i];
       const clipPath = path.join(workDir, `clip_${i}.mp4`);
-      const clipCmd = buildBeatClipArgs({
-        beatPngPath: beatPngs[i],
-        outputClipPath: clipPath,
-        durationSec: clipDur,
-        beatIndex: i,
-        width,
-        height,
-        fps,
-        ffmpegBin,
-      });
+      const clipCmd = beatVideoInputs[i]
+        ? buildAnimatedClipNormArgs({
+            videoPath: beatVideoInputs[i],
+            outputClipPath: clipPath,
+            durationSec: clipDur,
+            width,
+            height,
+            fps,
+            ffmpegBin,
+          })
+        : buildBeatClipArgs({
+            beatPngPath: beatPngs[i],
+            outputClipPath: clipPath,
+            durationSec: clipDur,
+            beatIndex: i,
+            width,
+            height,
+            fps,
+            ffmpegBin,
+          });
       execFileSync(clipCmd.command, clipCmd.args, { stdio: "pipe", timeout: 120_000 });
       clipPaths.push(clipPath);
       clipDurations.push(clipDur);
     }
 
-    const compositeCmd = buildClipsCompositeArgs({
-      clipPaths,
-      clipDurations,
-      narrationWavPath: audioWavPath,
-      masterMp4Path,
-      fps,
-      xfadeSec: DEFAULT_XFADE_SEC,
-      audioAlreadyMastered,
-      ffmpegBin,
-    });
-    execFileSync(compositeCmd.command, compositeCmd.args, { stdio: "pipe", timeout: 180_000 });
+    let wordSyncedCaptionsBurned = false;
+    try {
+      const compositeCmd = buildClipsCompositeArgs({
+        clipPaths,
+        clipDurations,
+        narrationWavPath: audioWavPath,
+        masterMp4Path,
+        fps,
+        xfadeSec: DEFAULT_XFADE_SEC,
+        audioAlreadyMastered,
+        assSubtitlePath,
+        ffmpegBin,
+      });
+      execFileSync(compositeCmd.command, compositeCmd.args, { stdio: "pipe", timeout: 180_000 });
+      wordSyncedCaptionsBurned = Boolean(assSubtitlePath);
+    } catch (err) {
+      if (!assSubtitlePath) {
+        throw err;
+      }
+      // Graceful fallback if libass/fontconfig fails inside container
+      const fallbackCmd = buildClipsCompositeArgs({
+        clipPaths,
+        clipDurations,
+        narrationWavPath: audioWavPath,
+        masterMp4Path,
+        fps,
+        xfadeSec: DEFAULT_XFADE_SEC,
+        audioAlreadyMastered,
+        assSubtitlePath: null,
+        ffmpegBin,
+      });
+      execFileSync(fallbackCmd.command, fallbackCmd.args, { stdio: "pipe", timeout: 180_000 });
+    }
 
     const proxyCmd = buildReviewProxyArgs({
       masterMp4Path,
@@ -652,7 +908,7 @@ export function processRenderJob(
       beatDurations.reduce((acc, d) => acc + d, 0).toFixed(3),
     );
     const result = {
-      schema_version: "2.0",
+      schema_version: "2.1",
       status: "ok",
       episode_id: episodeId,
       studio_style: String(job.studio_style || "auto_mix"),
@@ -662,6 +918,8 @@ export function processRenderJob(
       fps,
       duration_sec: totalDurationSec,
       blender_shots_used: blenderShotsUsed,
+      animated_blender_clips_used: animatedBlenderClipsUsed,
+      word_synced_captions_burned: wordSyncedCaptionsBurned,
       audio_already_mastered: audioAlreadyMastered,
       master_mp4: masterMp4Path,
       master_sha256: sha256File(masterMp4Path),

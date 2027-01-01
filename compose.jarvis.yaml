@@ -20,8 +20,11 @@ services:
       - vi_core
       - vi_web_internal
       - techradar_edge_llm
+    volumes:
+      - ${VI_TECHRADAR_VAULT_HOST_DIR:-/home/igniter_sid/TechRadarBrain/data/vault}:/data/techradar-vault:ro
     environment:
       VI_OLLAMA_BASE_URL: "http://techradar-ollama-guard-1:11435"
+      VI_TECHRADAR_VAULT_DIR: "/data/techradar-vault"
 
   vi-blender:
     deploy:

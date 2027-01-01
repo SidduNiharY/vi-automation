@@ -9,6 +9,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -737,5 +738,74 @@ class BeatRetentionCurve(Base):
     visual_grammar: Mapped[str | None] = mapped_column(String(64), nullable=True)
     registry_block_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+class ViKgNode(Base):
+    """Offline Postgres Concept Graph node linking episodes, topics, and Second Brain notes."""
+
+    __tablename__ = "vi_kg_nodes"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('concept', 'entity', 'episode', 'note', 'topic', 'event', 'mechanism')",
+            name="vi_kg_nodes_kind",
+        ),
+        Index("ix_vi_kg_nodes_kind_flagged", "kind", "flagged"),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_PK, Identity(always=False), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    label: Mapped[str] = mapped_column(String(80), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, default="concept", index=True)
+    channel_profile_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    source_ref: Mapped[str | None] = mapped_column(String(256), nullable=True, index=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    flagged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class ViKgEdge(Base):
+    """Directed relationship edge inside the offline Postgres Concept Graph."""
+
+    __tablename__ = "vi_kg_edges"
+    __table_args__ = (
+        CheckConstraint(
+            "relation IN ('explains', 'depends_on', 'causes', 'contrasts_with', "
+            "'part_of', 'covers', 'relates_to')",
+            name="vi_kg_edges_relation",
+        ),
+        CheckConstraint("weight >= 0.0 AND weight <= 10.0", name="vi_kg_edges_weight"),
+        UniqueConstraint(
+            "src_id",
+            "dst_id",
+            "relation",
+            "source_ref",
+            name="uq_vi_kg_edges_src_dst_rel_src",
+        ),
+        Index("ix_vi_kg_edges_src_flagged", "src_id", "flagged"),
+        Index("ix_vi_kg_edges_dst_flagged", "dst_id", "flagged"),
+    )
+
+    id: Mapped[int] = mapped_column(BIGINT_PK, Identity(always=False), primary_key=True)
+    src_id: Mapped[int] = mapped_column(
+        BIGINT_PK, ForeignKey("vi_kg_nodes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    dst_id: Mapped[int] = mapped_column(
+        BIGINT_PK, ForeignKey("vi_kg_nodes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    relation: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="relates_to", index=True
+    )
+    weight: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    source_ref: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    flagged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -59,7 +60,13 @@ from vi_automation.schemas.publish import (
 )
 from vi_automation.security.disk_guard import DEFAULT_MIN_FREE_DISK_GB, check_disk_space
 from vi_automation.security.gpu_arbiter import is_in_blackout_window
+from vi_automation.sourcing.techradar_bridge import (
+    EXCLUDED_SEGMENTS,
+    FilesystemVaultReader,
+    UntrustedVaultPathError,
+)
 
+_logger = logging.getLogger(__name__)
 MAX_MAC_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MiB cap (VSEC-21 / VSEC-36)
 _MEDIA_STREAM_CHUNK_BYTES = 256 * 1024  # 256 KiB chunked Range streaming (U20)
 _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -492,6 +499,7 @@ class ApiState:
     allow_cloud_ai_path: Path = Path("infra/squid/allow_cloud_ai.txt")
     ollama_base_url: str | None = None
     ollama_client: OllamaTransport | None = None
+    techradar_vault_dir: Path | None = None
     disk_usage_fn: Callable[[Path], Any] | None = None
     blackout_checker: Callable[[], bool] | None = None
     session_factory: Callable[[], Session] | None = None
@@ -567,6 +575,8 @@ def _enrich_job_payload(
     enriched = dict(job_doc)
     enriched["studio_style"] = studio_style
     enriched["production_mode"] = production_mode
+    enriched["genre_pack"] = recipe.get("genre_pack")
+    enriched["render_mode"] = recipe.get("render_mode")
     enriched["viral_critic_score"] = viral_score
     enriched["viral_critic_report"] = viral_report if isinstance(viral_report, dict) else None
     enriched["preview_ready"] = preview_ready
@@ -679,6 +689,8 @@ def _serialize_db_episode(
         "stage": row.status,
         "status": row.status,
         "studio_style": studio_style,
+        "genre_pack": spec.get("genre_pack"),
+        "render_mode": spec.get("render_mode"),
         "viral_critic_score": viral_score,
         "artifact_sha256": artifact_sha,
         "formats": formats,
@@ -807,6 +819,160 @@ def _serialize_oauth_row(row: OAuthTokenStateRow) -> dict[str, Any]:
     }
 
 
+_HTML_TAG_STRIP_RE = re.compile(r"<[^>]+>")
+_URL_STRIP_RE = re.compile(r"(?:https?://|ftp://|www\.)\S+", re.IGNORECASE)
+_NODE_ID_CLEAN_RE = re.compile(r"[^a-z0-9_]+")
+
+
+def _clean_diagram_text(raw: str, max_len: int) -> str:
+    no_html = _HTML_TAG_STRIP_RE.sub("", str(raw or ""))
+    no_url = _URL_STRIP_RE.sub("", no_html)
+    collapsed = re.sub(r"\s+", " ", no_url).strip()
+    return collapsed[:max_len] or "Scene"
+
+
+def _load_vault_concepts(vault_dir: Path | None, limit: int = 12) -> list[dict[str, Any]]:
+    """Read up to *limit* verified .md notes from TechRadarBrain vault (zero Clippings/)."""
+    if vault_dir is None or not vault_dir.exists() or vault_dir.is_symlink():
+        return []
+    reader = FilesystemVaultReader(vault_dir)
+    candidates: list[tuple[float, str]] = []
+    for dirpath, dirnames, filenames in os.walk(vault_dir, followlinks=False):
+        cur = Path(dirpath)
+        dirnames[:] = [
+            d
+            for d in sorted(dirnames)
+            if d.lower() not in EXCLUDED_SEGMENTS and not (cur / d).is_symlink()
+        ]
+        for filename in sorted(filenames):
+            if not filename.lower().endswith(".md"):
+                continue
+            fpath = cur / filename
+            if fpath.is_symlink():
+                continue
+            try:
+                mtime = fpath.stat().st_mtime
+                rel = fpath.relative_to(vault_dir).as_posix()
+                candidates.append((mtime, rel))
+            except OSError:
+                continue
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    items: list[dict[str, Any]] = []
+    for _mtime, rel in candidates:
+        if len(items) >= limit:
+            break
+        try:
+            note = reader.read_note(rel)
+        except (UntrustedVaultPathError, OSError):
+            continue
+        slug = hashlib.sha256(note.relative_path.encode("utf-8")).hexdigest()[:12]
+        snippet = re.sub(r"\s+", " ", note.body.strip())[:220]
+        items.append(
+            {
+                "concept_id": f"vault-{slug}",
+                "source_kind": "techradar_vault",
+                "channel_profile_id": "tech_ai_explainers",
+                "title": note.title,
+                "summary": snippet,
+                "source_count": 1,
+                "status": "vault_verified",
+                "is_starter": False,
+                "vault_path": note.relative_path,
+            }
+        )
+    return items
+
+
+def _build_episode_diagram(episode_id: str, title: str, spec: dict[str, Any]) -> dict[str, Any]:
+    """Build strict DiagramSpec dict using story-engine builder when available."""
+    try:
+        from vi_automation.pipeline.diagram_spec import build_story_diagram
+
+        payload = {"episode_id": episode_id, "title": title, **spec}
+        diagram = build_story_diagram(payload)
+        return diagram.model_dump(mode="json") if hasattr(diagram, "model_dump") else dict(diagram)
+    except Exception as exc:
+        _logger.debug("Falling back from build_story_diagram for %s: %s", episode_id, exc)
+
+    beats_raw = spec.get("beats") if isinstance(spec.get("beats"), list) else []
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    for idx, beat in enumerate(beats_raw[:12]):
+        if not isinstance(beat, dict):
+            continue
+        raw_id = str(beat.get("beat_id") or f"b{idx + 1}").lower()
+        node_id = _NODE_ID_CLEAN_RE.sub("_", raw_id).strip("_")[:24] or f"b{idx + 1}"
+        if any(n["id"] == node_id for n in nodes):
+            node_id = f"b{idx + 1}"
+        label = _clean_diagram_text(
+            str(beat.get("on_screen_title") or beat.get("narration") or f"Beat {idx + 1}"), 44
+        )
+        group = _clean_diagram_text(str(beat.get("act") or beat.get("visual_engine") or ""), 24)
+        nodes.append({"id": node_id, "label": label, "group": group or None, "citations": []})
+
+    if len(nodes) < 2:
+        nodes = [
+            {
+                "id": "hook",
+                "label": _clean_diagram_text(title, 44),
+                "group": "hook",
+                "citations": [],
+            },
+            {"id": "reveal", "label": "Core Mechanism", "group": "climax", "citations": []},
+            {"id": "payoff", "label": "Takeaway & Loop", "group": "payoff", "citations": []},
+        ]
+    for idx in range(len(nodes) - 1):
+        edges.append({"src": nodes[idx]["id"], "dst": nodes[idx + 1]["id"], "label": "leads to"})
+
+    return {
+        "kind": "flowchart",
+        "title": _clean_diagram_text(title, 80),
+        "episode_id": episode_id,
+        "nodes": nodes,
+        "edges": edges[:18],
+    }
+
+
+def _build_fallback_graph(
+    episodes: list[dict[str, Any]],
+    vault_concepts: list[dict[str, Any]],
+    *,
+    query: str,
+    limit: int,
+) -> dict[str, Any]:
+    needle = query.strip().lower()
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    node_ids: set[str] = set()
+
+    def _add_node(nid: str, label: str, kind: str) -> None:
+        if nid in node_ids or len(nodes) >= limit:
+            return
+        if needle and needle not in label.lower() and needle not in kind.lower():
+            return
+        node_ids.add(nid)
+        nodes.append({"id": nid, "slug": nid, "label": label[:80], "kind": kind})
+
+    for ep in episodes[:20]:
+        ep_id = f"ep:{ep['episode_id']}"
+        _add_node(ep_id, str(ep.get("title") or ep["episode_id"]), "episode")
+        prof = str(ep.get("channel_profile_id") or "")
+        if prof:
+            prof_id = f"profile:{prof}"
+            if prof_id not in node_ids and len(nodes) < limit:
+                node_ids.add(prof_id)
+                nodes.append({"id": prof_id, "slug": prof_id, "label": prof, "kind": "topic"})
+            if ep_id in node_ids and prof_id in node_ids:
+                edges.append({"src": ep_id, "dst": prof_id, "relation": "part_of", "weight": 1.0})
+
+    for note in vault_concepts[:20]:
+        nid = f"vault:{note['concept_id']}"
+        _add_node(nid, str(note.get("title") or note["concept_id"]), "concept")
+
+    return {"nodes": nodes, "edges": edges[: limit * 2], "source": "derived_fallback"}
+
+
 def create_api_app(state: ApiState | None = None) -> FastAPI:
     """Construct the model-free FastAPI backend (`vi-api`)."""
     api_state = state or ApiState(
@@ -827,6 +993,11 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
             os.environ.get("VI_ALLOW_CLOUD_AI_PATH", "infra/squid/allow_cloud_ai.txt")
         ),
         ollama_base_url=os.environ.get("VI_OLLAMA_BASE_URL", "").strip() or None,
+        techradar_vault_dir=(
+            Path(os.environ["VI_TECHRADAR_VAULT_DIR"])
+            if os.environ.get("VI_TECHRADAR_VAULT_DIR", "").strip()
+            else None
+        ),
         session_factory=_auto_session_factory_from_env(),
     )
 
@@ -940,6 +1111,82 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                 for ep in api_state.episodes.values()
             ]
         }
+
+    @app.get("/v1/episodes/{episode_id}", dependencies=[Depends(require_bff_token)])
+    @app.get("/api/v1/episodes/{episode_id}", dependencies=[Depends(require_bff_token)])
+    async def get_episode(episode_id: str) -> dict[str, object]:
+        if not _EPISODE_ID_RE.match(episode_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid episode_id format rejected (VSEC-24).",
+            )
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                row = session.scalar(select(Episode).where(Episode.episode_id == episode_id))
+                if row is not None:
+                    return _serialize_db_episode(row, review_out_dir=api_state.review_out_dir)
+        ep = api_state.episodes.get(episode_id)
+        if ep is not None:
+            return _serialize_memory_episode(ep, review_out_dir=api_state.review_out_dir)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Episode not found: {episode_id}",
+        )
+
+    @app.get("/v1/episodes/{episode_id}/diagram", dependencies=[Depends(require_bff_token)])
+    @app.get("/api/v1/episodes/{episode_id}/diagram", dependencies=[Depends(require_bff_token)])
+    async def get_episode_diagram(episode_id: str) -> dict[str, object]:
+        """Return sanitized read-only DiagramSpec JSON for an episode's causal beats."""
+        if not _EPISODE_ID_RE.match(episode_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid episode_id format rejected (VSEC-24).",
+            )
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                row = session.scalar(select(Episode).where(Episode.episode_id == episode_id))
+                if row is not None:
+                    spec = row.story_spec_json if isinstance(row.story_spec_json, dict) else {}
+                    return _build_episode_diagram(row.episode_id, row.title, spec)
+        ep = api_state.episodes.get(episode_id)
+        if ep is not None:
+            return _build_episode_diagram(ep.episode_id, ep.title, {})
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Episode not found: {episode_id}",
+        )
+
+    @app.get("/v1/graph", dependencies=[Depends(require_bff_token)])
+    @app.get("/api/v1/graph", dependencies=[Depends(require_bff_token)])
+    async def get_concept_graph(q: str = "", limit: int = 60) -> dict[str, object]:
+        """Read-only 2-hop concept graph with graceful episode+vault fallback on fresh DBs."""
+        capped_limit = max(1, min(limit, 120))
+        episodes_list: list[dict[str, Any]] = []
+        if api_state.session_factory is not None:
+            with api_state.session_factory() as session:
+                try:
+                    from vi_automation.sourcing.concept_graph import query_concept_subgraph
+
+                    sub = query_concept_subgraph(
+                        session,
+                        query=q,
+                        limit_nodes=capped_limit,
+                        limit_edges=capped_limit * 2,
+                    )
+                    if sub.get("nodes"):
+                        return {**sub, "source": "postgres_kg"}
+                except Exception as exc:
+                    _logger.debug("Concept graph DB fallback triggered: %s", exc)
+                episodes_list = _query_db_episodes(
+                    session, review_out_dir=api_state.review_out_dir, limit=25
+                )
+        else:
+            episodes_list = [
+                _serialize_memory_episode(ep, review_out_dir=api_state.review_out_dir)
+                for ep in api_state.episodes.values()
+            ]
+        vault_items = _load_vault_concepts(api_state.techradar_vault_dir, limit=12)
+        return _build_fallback_graph(episodes_list, vault_items, query=q, limit=capped_limit)
 
     @app.post(
         "/v1/episodes",
@@ -1078,6 +1325,8 @@ def create_api_app(state: ApiState | None = None) -> FastAPI:
                             "is_starter": False,
                         }
                     )
+        vault_items = _load_vault_concepts(api_state.techradar_vault_dir, limit=12)
+        items.extend(vault_items)
         if not items:
             items.extend(dict(card) for card in _STARTER_CONCEPTS)
         items.extend(api_state.concepts)

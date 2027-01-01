@@ -38,6 +38,10 @@ import {
 } from "@/lib/bff/studio-data";
 import { parseAllowedHosts } from "@/lib/security/guard";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
 describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", () => {
   beforeEach(() => {
     resetTicketLedgerForTests();
@@ -804,7 +808,7 @@ describe("BFF Proxy Forwarding, Live Hydration, Two-Step Tickets & Creator UI", 
     expect(createHtml).toContain("Pick Your Topic");
     expect(createHtml).toContain("What should your video be about?");
     expect(createHtml).toContain("Trending Ideas");
-    expect(createHtml).toContain("Your Tech Notes");
+    expect(createHtml).toContain("TechRadar Vault");
     expect(createHtml).toContain("Story Ideas");
     expect(createHtml).toContain("Next Step");
 
