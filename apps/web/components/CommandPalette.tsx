@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   BarChart3,
   BookOpen,
@@ -276,15 +277,17 @@ export function CommandPalette({ extraItems = [] }: CommandPaletteProps) {
         </kbd>
       </button>
 
-      {/* Modal Dialog */}
-      {open && (
-        <div
-          data-testid="cmdk-backdrop"
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 backdrop-blur-sm p-4 pt-16 sm:pt-24"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setOpen(false);
-          }}
-        >
+      {/* Modal Dialog (portaled to body so mobile/hidden sidebar never hides it) */}
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            data-testid="cmdk-backdrop"
+            className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 backdrop-blur-sm p-4 pt-16 sm:pt-24"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setOpen(false);
+            }}
+          >
           <div
             role="dialog"
             aria-modal="true"
@@ -392,8 +395,9 @@ export function CommandPalette({ extraItems = [] }: CommandPaletteProps) {
               <span>Esc to close</span>
             </div>
           </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }
