@@ -158,7 +158,7 @@ test.describe("V&I Creator Studio Live E2E Verification Suite (U31)", () => {
     await topicInput.fill("How a 6 GB Laptop Renders 60fps AI Videos Locally");
     await page.getByTestId("wizard-btn-next").click();
 
-    // Step 2: Studio Style, Video Length, Creation Mode & Voice
+    // Step 2: Studio Style, 3D Scene Pack, Video Length, Creation Mode & Voice
     await expect(page.getByTestId("wizard-step-2")).toBeVisible();
     await expect(page.getByTestId("studio-style-zack_3d")).toBeVisible();
     await page.getByTestId("studio-style-zack_3d").click();
@@ -166,6 +166,11 @@ test.describe("V&I Creator Studio Live E2E Verification Suite (U31)", () => {
       "aria-pressed",
       "true",
     );
+    await expect(page.getByTestId("genre-pack-selector")).toBeVisible();
+    await page.getByTestId("genre-pack-mechanical-engineering").click();
+    await expect(
+      page.getByTestId("genre-pack-mechanical-engineering"),
+    ).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("format-card-short_9x16").click();
     await expect(
       page.getByTestId("production-mode-preview_first"),
@@ -252,6 +257,12 @@ test.describe("V&I Creator Studio Live E2E Verification Suite (U31)", () => {
       await expect(secDrawer).toBeVisible();
       await secDrawer.locator("summary").click();
       await expect(page.getByTestId("artifact-sha256")).toBeVisible();
+
+      // Open Pure-SVG Story Flow & 3D Beat Map drawer
+      const diagramDrawer = page.getByTestId("story-flow-diagram-drawer");
+      await expect(diagramDrawer).toBeVisible();
+      await diagramDrawer.locator("summary").click();
+      await expect(page.getByTestId("diagram-view")).toBeVisible();
     } else {
       await expect(page.getByTestId("video-preview-unavailable")).toBeVisible();
     }
@@ -259,6 +270,29 @@ test.describe("V&I Creator Studio Live E2E Verification Suite (U31)", () => {
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(failedResponses).toEqual([]);
+  });
+
+  test("opens and closes Cmd+K Command Palette cleanly via keyboard with zero console errors", async ({
+    page,
+  }) => {
+    const { consoleErrors, pageErrors } = await attachErrorCollectors(page);
+
+    await page.goto("/", { waitUntil: "networkidle" });
+
+    // Open with keyboard shortcut (Control+k works cross-platform in Chromium)
+    await page.keyboard.press("Control+k");
+    await expect(page.getByTestId("cmdk-dialog")).toBeVisible();
+
+    const input = page.getByTestId("cmdk-input");
+    await input.fill("Create");
+    await expect(page.getByTestId("cmdk-item-nav-create")).toBeVisible();
+
+    // Close with Escape
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("cmdk-dialog")).toHaveCount(0);
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
   });
 
   test("displays Performance AI self-improvement progress and Settings 4 sub-tabs with live models", async ({

@@ -9,6 +9,7 @@ import {
   Settings,
   User,
 } from "lucide-react";
+import { CommandPalette } from "@/components/CommandPalette";
 import { ThemeToggleButton } from "@/components/ThemeProvider";
 
 export type NavKey =
@@ -105,6 +106,9 @@ export function StudioShell({
               </span>
             </div>
           </Link>
+
+          {/* Global Cmd+K Quick Search Trigger */}
+          <CommandPalette />
 
           {/* 4 Simple Primary Tabs */}
           <nav

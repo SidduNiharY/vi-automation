@@ -43,6 +43,7 @@ RUN apt-get update \
 COPY --from=sdcpp-fetch --chown=1000:1000 /opt/sdcpp /opt/sdcpp
 COPY --chown=1000:1000 scripts/blender_worker.py /app/scripts/blender_worker.py
 COPY --chown=1000:1000 scripts/blender_scene_compiler.py /app/scripts/blender_scene_compiler.py
+COPY --chown=1000:1000 scripts/build_3d_asset_catalog.py /app/scripts/build_3d_asset_catalog.py
 
 ENV PATH="/opt/sdcpp:${PATH}" \
     LD_LIBRARY_PATH="/opt/sdcpp:/usr/local/nvidia/lib:/usr/local/nvidia/lib64" \

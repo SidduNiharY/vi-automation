@@ -37,6 +37,8 @@ from vi_automation.db.models import (
     StoryCluster,
     TemplatePerformanceScoreRow,
     VerifiedClaim,
+    ViKgEdge,
+    ViKgNode,
     VisualRotationHistoryRow,
 )
 from vi_automation.db.session import DatabaseManager, create_sync_engine
@@ -66,6 +68,8 @@ EXPECTED_TABLES = {
     "episode_trajectories",
     "human_preferences",
     "beat_retention_curves",
+    "vi_kg_nodes",
+    "vi_kg_edges",
 }
 
 
@@ -114,13 +118,13 @@ def test_alembic_postgres_offline_sql_emits_hnsw_and_role_grants() -> None:
     # PostgreSQL alembic_version.version_num is VARCHAR(32); guard every revision length.
     script_dir = ScriptDirectory.from_config(cfg)
     revisions = list(script_dir.walk_revisions())
-    assert len(revisions) >= 8
+    assert len(revisions) >= 9
     for rev in revisions:
         assert len(rev.revision) <= 32, (
             f"Migration revision {rev.revision!r} ({len(rev.revision)} chars) "
             "exceeds PostgreSQL alembic_version.version_num VARCHAR(32)"
         )
-    assert script_dir.get_current_head() == "0008_rl_trajectories_prefs"
+    assert script_dir.get_current_head() == "0009_concept_graph_kg"
 
     command.upgrade(cfg, "head", sql=True)
     sql_output = buf.getvalue()
@@ -135,6 +139,8 @@ def test_alembic_postgres_offline_sql_emits_hnsw_and_role_grants() -> None:
     assert "CREATE TABLE episode_trajectories" in sql_output
     assert "CREATE TABLE human_preferences" in sql_output
     assert "CREATE TABLE beat_retention_curves" in sql_output
+    assert "CREATE TABLE vi_kg_nodes" in sql_output
+    assert "CREATE TABLE vi_kg_edges" in sql_output
     for role in ("vi_app", "vi_publisher", "vi_bot", "vi_ro"):
         assert f"rolname = '{role}'" in sql_output
 
@@ -424,6 +430,18 @@ def test_core_models_crud_and_checkpoint_uniqueness() -> None:
                 idempotency_key=ob.idempotency_key,
                 remote_id="yt-12345",
                 privacy_status="private",
+            )
+        )
+        n1 = ViKgNode(slug="ep:ep-camel-1", label="CaMeL Dual-LLM Explained", kind="episode")
+        n2 = ViKgNode(slug="concept:dual-llm", label="Dual-LLM Isolation", kind="concept")
+        session.add_all([n1, n2])
+        session.flush()
+        session.add(
+            ViKgEdge(
+                src_id=n1.id,
+                dst_id=n2.id,
+                relation="explains",
+                source_ref="ep-camel-1",
             )
         )
 

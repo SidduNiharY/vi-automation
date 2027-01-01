@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  GitBranch,
   Image as ImageIcon,
   Monitor,
   PlusCircle,
@@ -22,8 +23,14 @@ import {
   ThumbsUp,
   XCircle,
 } from "lucide-react";
+import { DiagramView } from "@/components/DiagramView";
 import type { LiveEpisode } from "@/lib/bff/server-client";
 import { formatStudioStyleLabel } from "@/lib/bff/job-progress";
+import {
+  buildClientFallbackDiagram,
+  normalizeDiagramSpec,
+  type DiagramSpec,
+} from "@/lib/diagram-layout";
 import type {
   PipelineStage,
   ReviewCandidate,
@@ -161,9 +168,40 @@ export function ReviewWorkbench({
     "variant_a" | "variant_b"
   >("variant_a");
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [episodeDiagrams, setEpisodeDiagrams] = useState<
+    Record<string, DiagramSpec>
+  >({});
 
   const active =
     candidates.find((item) => item.episodeId === selectedId) ?? candidates[0];
+  const activeEpisodeId = active?.episodeId ?? null;
+
+  useEffect(() => {
+    if (!activeEpisodeId) return;
+    if (episodeDiagrams[activeEpisodeId]) return;
+
+    let cancelled = false;
+    async function loadDiagram() {
+      try {
+        const res = await fetch(
+          `/api/v1/episodes/${encodeURIComponent(activeEpisodeId!)}/diagram`,
+          { cache: "no-store" },
+        );
+        if (!res.ok || cancelled) return;
+        const payload: unknown = await res.json();
+        const spec = normalizeDiagramSpec(payload);
+        if (!cancelled && spec) {
+          setEpisodeDiagrams((prev) => ({ ...prev, [activeEpisodeId!]: spec }));
+        }
+      } catch {
+        // Gracefully use deterministic client fallback diagram
+      }
+    }
+    void loadDiagram();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEpisodeId, episodeDiagrams]);
 
   if (!active) {
     return (
@@ -648,6 +686,37 @@ export function ReviewWorkbench({
                 </div>
               </details>
             )}
+
+            {/* Collapsible Pure-SVG Story Flow & 3D Beat Map */}
+            <details
+              data-testid="story-flow-diagram-drawer"
+              className="w-full studio-subcard p-3.5 group"
+            >
+              <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-studio-ink">
+                <span className="inline-flex items-center gap-1.5">
+                  <GitBranch
+                    className="h-3.5 w-3.5 text-studio-accent-text"
+                    aria-hidden="true"
+                  />
+                  <span>Story Flow &amp; 3D Beat Map</span>
+                </span>
+                <ChevronDown
+                  className="h-4 w-4 text-studio-muted transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="mt-3 pt-3 border-t border-studio-border">
+                <DiagramView
+                  spec={
+                    episodeDiagrams[active.episodeId] ??
+                    buildClientFallbackDiagram({
+                      title: active.title,
+                      visualGrammars: active.visualGrammars,
+                    })
+                  }
+                />
+              </div>
+            </details>
           </div>
         </section>
 

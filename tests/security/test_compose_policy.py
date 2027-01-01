@@ -269,6 +269,12 @@ def test_model_pull_profile_and_jarvis_ollama_override() -> None:
             jarvis_override["services"][svc_name]["environment"]["VI_OLLAMA_BASE_URL"]
             == "http://techradar-ollama-guard-1:11435"
         )
+    vi_api_env = jarvis_override["services"]["vi-api"]["environment"]
+    assert vi_api_env["VI_TECHRADAR_VAULT_DIR"] == "/data/techradar-vault"
+    vi_api_volumes = jarvis_override["services"]["vi-api"].get("volumes", [])
+    assert any(
+        isinstance(vol, str) and vol.endswith(":/data/techradar-vault:ro") for vol in vi_api_volumes
+    )
     blender = compose["services"]["vi-blender"]
     assert blender["network_mode"] == "none"
     assert blender["read_only"] is True
