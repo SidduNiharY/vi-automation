@@ -923,6 +923,7 @@ def _configure_render_engine(
     samples: int,
     render_scale_pct: int,
     prefer_gpu_cycles: bool,
+    is_animation: bool = False,
 ) -> str:
     scene = bpy.context.scene
     scene.render.resolution_x = width
@@ -931,12 +932,21 @@ def _configure_render_engine(
     scene.render.fps = fps
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
+    if is_animation and hasattr(scene.render.image_settings, "compression"):
+        # Uncompressed temporary PNG frames eliminate ~1.8s/frame zlib overhead on CPU renders.
+        scene.render.image_settings.compression = 0
 
     if prefer_gpu_cycles:
         try:
             scene.render.engine = "CYCLES"
             prefs = bpy.context.preferences.addons["cycles"].preferences
+            avail_enum = {
+                item.identifier
+                for item in prefs.bl_rna.properties["compute_device_type"].enum_items
+            }
             for backend in ("OPTIX", "CUDA"):
+                if backend not in avail_enum:
+                    continue
                 try:
                     prefs.compute_device_type = backend
                     prefs.get_devices()
@@ -949,7 +959,8 @@ def _configure_render_engine(
                         scene.cycles.use_adaptive_sampling = True
                         scene.cycles.max_bounces = 4
                         if hasattr(scene.cycles, "use_denoising"):
-                            scene.cycles.use_denoising = True
+                            # Ubuntu apt Blender builds omit OpenImageDenoiser; never crash render.
+                            scene.cycles.use_denoising = False
                         return f"CYCLES_{backend}"
                 except Exception as exc:
                     print(f"[blender] Cycles {backend} unavailable: {exc}", file=sys.stderr)
@@ -958,20 +969,38 @@ def _configure_render_engine(
 
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = min(samples, 20)
+    if is_animation:
+        # Bounded CPU animation preset: 50% scale (upscaled Lanczos in FFmpeg) + 8 samples keeps
+        # multi-shot 3D cutaway sequences inside ~2 minutes on headless CPU-Cycles builds.
+        scene.render.resolution_percentage = min(render_scale_pct, 50)
+        scene.cycles.samples = min(samples, 8)
+        scene.cycles.max_bounces = 2
+        scene.cycles.diffuse_bounces = 1
+        scene.cycles.glossy_bounces = 1
+    else:
+        scene.cycles.samples = min(samples, 20)
+        scene.cycles.max_bounces = 4
+        scene.cycles.diffuse_bounces = 2
+        scene.cycles.glossy_bounces = 2
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.max_bounces = 4
-    scene.cycles.diffuse_bounces = 2
-    scene.cycles.glossy_bounces = 2
     if hasattr(scene.cycles, "use_denoising"):
         scene.cycles.use_denoising = False
     return "CYCLES_CPU"
 
 
-def _mux_frames_to_mp4(frames_dir: Path, output_mp4: Path, *, fps: int) -> Path:
+def _mux_frames_to_mp4(
+    frames_dir: Path,
+    output_mp4: Path,
+    *,
+    fps: int,
+    input_fps: float | None = None,
+    width: int | None = None,
+    height: int | None = None,
+) -> Path:
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise RuntimeError("ffmpeg binary required to mux animated Blender frames")
+    in_rate = max(1.0, float(input_fps if input_fps is not None else fps))
     argv = [
         ffmpeg_bin,
         "-hide_banner",
@@ -983,21 +1012,29 @@ def _mux_frames_to_mp4(frames_dir: Path, output_mp4: Path, *, fps: int) -> Path:
         "-filter_threads",
         "1",
         "-framerate",
-        str(fps),
+        f"{in_rate:.4f}",
         "-i",
         str(frames_dir / "frame_%04d.png"),
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "18",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        str(output_mp4),
     ]
+    if width and height:
+        argv.extend(["-vf", f"scale={width}:{height}:flags=lanczos"])
+    argv.extend(
+        [
+            "-r",
+            str(fps),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(output_mp4),
+        ]
+    )
     proc = subprocess.run(argv, capture_output=True, text=True, check=False)
     if proc.returncode != 0 or not output_mp4.is_file() or output_mp4.stat().st_size == 0:
         raise RuntimeError(f"FFmpeg mux failed for {output_mp4}: {proc.stderr.strip()}")
@@ -1046,8 +1083,19 @@ def compile_blender_job_with_bpy(job_path: Path, out_dir: Path) -> dict[str, Any
             )
 
         is_anim = spec["render_mode"] == "animation"
+        engine_used = _configure_render_engine(
+            bpy,
+            width=spec["width"],
+            height=spec["height"],
+            fps=spec["fps"],
+            samples=spec["samples"],
+            render_scale_pct=spec["render_scale_pct"],
+            prefer_gpu_cycles=prefer_gpu,
+            is_animation=is_anim,
+        )
         raw_frames = round(shot["duration_sec"] * spec["fps"])
-        total_frames = max(12, min(90, raw_frames)) if is_anim else 24
+        max_anim_frames = 28 if engine_used == "CYCLES_CPU" else 90
+        total_frames = max(12, min(max_anim_frames, raw_frames)) if is_anim else 24
         start_f, end_f = 1, total_frames
         bpy.context.scene.frame_start = start_f
         bpy.context.scene.frame_end = end_f
@@ -1072,15 +1120,6 @@ def compile_blender_job_with_bpy(job_path: Path, out_dir: Path) -> dict[str, Any
             start_frame=start_f,
             end_frame=end_f,
         )
-        engine_used = _configure_render_engine(
-            bpy,
-            width=spec["width"],
-            height=spec["height"],
-            fps=spec["fps"],
-            samples=spec["samples"],
-            render_scale_pct=spec["render_scale_pct"],
-            prefer_gpu_cycles=prefer_gpu,
-        )
 
         if is_anim:
             with tempfile.TemporaryDirectory(prefix=f"vi-b3d-{shot['beat_id']}-") as fdir_str:
@@ -1094,7 +1133,15 @@ def compile_blender_job_with_bpy(job_path: Path, out_dir: Path) -> dict[str, Any
                     shutil.copyfile(mid_src, mid_dst)
                     os.chmod(mid_dst, 0o644)
                 out_mp4 = out_dir / f"beat_{shot['beat_id']}_3d.mp4"
-                _mux_frames_to_mp4(frames_dir, out_mp4, fps=spec["fps"])
+                input_fps = max(4.0, total_frames / max(1.0, float(shot["duration_sec"])))
+                _mux_frames_to_mp4(
+                    frames_dir,
+                    out_mp4,
+                    fps=spec["fps"],
+                    input_fps=input_fps,
+                    width=spec["width"],
+                    height=spec["height"],
+                )
                 rendered_shots.append(
                     {
                         "beat_id": shot["beat_id"],

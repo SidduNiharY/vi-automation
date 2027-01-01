@@ -371,3 +371,43 @@ def test_cinema_writers_room_preserves_original_slm_story_without_boilerplate() 
     assert "Serpukhov-15" in plan.beats[0].narration
     assert any(b.music_state == "silence_drop" for b in plan.beats)
     assert "looks completely stable under normal load" not in plan.beats[1].narration
+
+
+def test_infer_props_and_fast_9b_timeout_fallback_to_4b() -> None:
+    good_beats = [
+        {k: v for k, v in b.items() if k != "scene_3d"} for b in _sample_high_craft_beats(12)
+    ]
+    models_called: list[str] = []
+
+    def fake_get(_path: str, _timeout: float) -> dict[str, Any]:
+        return {"models": [{"name": "qwen3.5:9b"}, {"name": "qwen3.5:4b"}, {"name": "gemma4:e4b"}]}
+
+    def fake_post(path: str, payload: dict[str, Any], _timeout: float) -> dict[str, Any]:
+        if path == "/api/generate":
+            return {"done": True}
+        model = str(payload.get("model") or "")
+        models_called.append(model)
+        if model == "qwen3.5:9b":
+            raise TimeoutError("timed out")
+        if len(models_called) == 2:
+            return {"message": {"content": json.dumps({"premise": "Jet turbine blades"})}}
+        return {"message": {"content": json.dumps({"beats": good_beats})}}
+
+    room = CinemaWritersRoom(
+        ollama_base_url="http://127.0.0.1:11435",
+        get_json=fake_get,
+        post_json=fake_post,
+        blackout_checker=lambda: False,
+        use_warm_session=True,
+    )
+    plan = room.compile_script(
+        title="How a Jet Engine Compresses Air Without Melting Its Own Blades",
+        studio_style="zack_3d",
+        target_format="short_9x16",
+    )
+    assert plan.director_model == "qwen3.5:4b"
+    # Must NOT retry qwen3.5:9b multiple times after Pass 1 timed out!
+    assert models_called.count("qwen3.5:9b") == 1
+    assert any(
+        b.scene_3d is not None and b.scene_3d.primary_prop == "jet_engine" for b in plan.beats
+    )

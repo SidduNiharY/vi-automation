@@ -467,15 +467,42 @@ def _default_stdlib_ollama_request(
 
 def _infer_props_for_topic(topic: str, studio_style: StudioStyleId) -> tuple[str, str]:
     lowered = topic.lower()
-    if any(k in lowered for k in ("gpu", "chip", "ai", "model", "server", "cpu", "llm")):
+    if re.search(
+        r"\b(jet|engine|turbine|blade|compressor|piston|rotor|aircraft|turbofan|motor)\b",
+        lowered,
+    ):
+        return "jet_engine", "clock_mechanism"
+    if re.search(
+        r"\b(heart|artery|valve|blood|cardiac|anatomy|organ|lung|vein|muscle)\b",
+        lowered,
+    ):
+        return "heart_assembly", "human_silhouette"
+    if re.search(
+        r"\b(radar|bunker|soviet|nuclear|missile|cold war|petrov|submarine|warhead)\b",
+        lowered,
+    ):
+        return "radar_bunker", "clock_mechanism"
+    if re.search(
+        r"\b(gpu|chip|ai|model|server|cpu|llm|neural|silicon|transformer|datacenter)\b",
+        lowered,
+    ):
         return "gpu_cluster", "vault_sandbox"
-    if any(k in lowered for k in ("security", "sandbox", "hack", "secret", "vault", "firewall")):
+    if re.search(
+        r"\b(security|sandbox|hack|secret|vault|firewall|encryption|cipher)\b",
+        lowered,
+    ):
         return "vault_sandbox", "gpu_cluster"
-    if any(k in lowered for k in ("space", "rocket", "orbit", "mars", "moon", "planet", "earth")):
+    if re.search(
+        r"\b(space|rocket|orbit|mars|moon|planet|earth|star|gravity|black hole)\b",
+        lowered,
+    ):
         return "rocket_vehicle", "earth_globe"
-    if any(k in lowered for k in ("brain", "mind", "sleep", "memory", "human", "body", "heart")):
+    if re.search(
+        r"\b(brain|mind|sleep|memory|synapse|neuron|psychology|human|body)\b",
+        lowered,
+    ):
         return "brain_network", "cutaway_chamber"
-    if any(k in lowered for k in ("time", "clock", "history", "century", "ancient")):
+    if re.search(r"\b(time|clock|history|century|ancient|watch|gear)\b", lowered):
         return "clock_mechanism", "earth_globe"
     if studio_style == "zack_3d":
         return "cutaway_chamber", "human_silhouette"
@@ -1014,6 +1041,7 @@ class CinemaWritersRoom:
             use_warm_session if use_warm_session is not None else (post_json is None)
         )
         self.warm_keep_alive: str | int = warm_keep_alive
+        self._last_chat_timed_out: bool = False
 
     def _can_call_ollama(self) -> bool:
         if self._blackout_checker():
@@ -1092,6 +1120,7 @@ class CinemaWritersRoom:
                 {"role": "user", "content": user_prompt},
             ],
         }
+        self._last_chat_timed_out = False
         try:
             resp = self._post("/api/chat", payload, timeout_s)
             parsed = _extract_ollama_json(resp)
@@ -1099,6 +1128,9 @@ class CinemaWritersRoom:
                 logger.warning("Ollama model %s returned non-JSON content", model)
             return parsed
         except Exception as exc:
+            msg = str(exc).lower()
+            if isinstance(exc, TimeoutError) or "timed out" in msg or "timeout" in msg:
+                self._last_chat_timed_out = True
             logger.warning(
                 "Ollama chat failed for model=%s (timeout=%.0fs): %s", model, timeout_s, exc
             )
@@ -1134,6 +1166,13 @@ class CinemaWritersRoom:
         )
         if beats is not None:
             return beats
+
+        if self._last_chat_timed_out:
+            logger.warning(
+                "Skipping error-guided JSON retry on %s after timeout; falling back faster.",
+                model,
+            )
+            return None
 
         raw_beats = (draft_json or {}).get("beats") if isinstance(draft_json, dict) else None
         if draft_json is None:
@@ -1228,9 +1267,10 @@ class CinemaWritersRoom:
             art_style_guide = style_art_guides[style]
 
             # Pass 1: Causal Story Arc + Visual Continuity Bible
-            loaded_models.add(showrunner_model)
+            active_director = showrunner_model
+            loaded_models.add(active_director)
             arc_json = self._chat_json(
-                model=showrunner_model,
+                model=active_director,
                 system_prompt=(
                     "You are an elite viral YouTube cinema showrunner (Fern / LEMMiNO / Zack D.). "
                     "Write a gripping, SPECIFIC, concrete story with real dates, physical details, "
@@ -1251,6 +1291,31 @@ class CinemaWritersRoom:
                 ),
                 timeout_s=150.0,
             )
+            if arc_json is None and self._last_chat_timed_out and active_director != "qwen3.5:4b":
+                logger.warning(
+                    "Pass 1 timed out on %s; switching directly to qwen3.5:4b to avoid VRAM spill.",
+                    active_director,
+                )
+                if self.use_warm_session:
+                    self.unload_model(active_director)
+                    loaded_models.discard(active_director)
+                active_director = "qwen3.5:4b"
+                loaded_models.add(active_director)
+                arc_json = self._chat_json(
+                    model=active_director,
+                    system_prompt=(
+                        "You are an elite viral YouTube cinema showrunner. Output strict JSON "
+                        "with keys: 'premise', 'continuity_bible' ({protagonist_or_subject, "
+                        "wardrobe_or_materials, palette, lighting_signature}), 'causal_chain', "
+                        "'pre_twist_silence_moment', 'loop_payoff'."
+                    ),
+                    user_prompt=(
+                        f"Topic: {title}\nStyle: {blueprint.display_name}\n"
+                        f"3D Genre Pack: {resolved_genre}\n"
+                        f"Selected Hook: {selected_hook or 'Zero-intro hook'}"
+                    ),
+                    timeout_s=120.0,
+                )
             continuity_bible = build_visual_continuity_bible(
                 title=title,
                 studio_style=style,
@@ -1289,7 +1354,6 @@ class CinemaWritersRoom:
                 f"Story arc from Pass 1: {json.dumps(arc_json or {'premise': title})}"
             )
 
-            active_director = showrunner_model
             beats = self._draft_beats_with_error_retry(
                 model=active_director,
                 shot_system=shot_system,

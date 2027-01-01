@@ -84,15 +84,22 @@ def _optional_gpu_lock(lock_path: Path) -> Iterator[None]:
     if not lock_path.parent.exists():
         yield
         return
+    lock_file = None
     try:
-        with lock_path.open("a+", encoding="utf-8") as lock_file:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        lock_file = lock_path.open("a+", encoding="utf-8")
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
     except OSError:
+        if lock_file is not None:
+            lock_file.close()
+            lock_file = None
+    try:
         yield
+    finally:
+        if lock_file is not None:
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            finally:
+                lock_file.close()
 
 
 def _default_run_subprocess(argv: list[str], timeout_s: float) -> tuple[int, str, str]:
@@ -343,7 +350,7 @@ def process_blender_job(
     blender_bin: str = DEFAULT_BLENDER_BIN,
     compiler_script: Path = DEFAULT_COMPILER_SCRIPT,
     gpu_lock_path: Path = DEFAULT_GPU_LOCK_PATH,
-    timeout_s: float = 360.0,
+    timeout_s: float = 480.0,
     runner: SubprocessRunner | None = None,
 ) -> dict[str, Any]:
     """Run Blender headless on one `blender_job.json` and ensure `blender_result.json` exists."""
@@ -363,8 +370,19 @@ def process_blender_job(
         compiler_script=compiler_script,
     )
     exec_fn = runner or _default_run_subprocess
-    with _optional_gpu_lock(gpu_lock_path):
-        code, _stdout, stderr = exec_fn(argv, timeout_s)
+    try:
+        with _optional_gpu_lock(gpu_lock_path):
+            code, _stdout, stderr = exec_fn(argv, timeout_s)
+    except subprocess.TimeoutExpired:
+        err_msg = f"blender timed out after {timeout_s:.0f}s"
+        error_doc = {
+            "schema_version": "2.0",
+            "status": "error",
+            "episode_id": episode_id,
+            "error": err_msg,
+        }
+        _atomic_write_json(result_path, error_doc)
+        raise RuntimeError(f"Blender render timed out for {episode_id}: {err_msg}") from None
 
     if code != 0:
         err_msg = stderr.strip()[-500:] or f"blender exited with code {code}"
