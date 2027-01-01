@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from vi_automation.db.models import Base, Episode, GenerationJob
+from vi_automation.db.models import Base, Episode, GenerationJob, ViKgEdge, ViKgNode
 from vi_automation.media.foley_mixer import (
     FoleyMixBeatEvent,
     build_cinema_audio_mix_command,
@@ -41,6 +41,7 @@ if _SCRIPTS_DIR not in sys.path:
 
 import blender_scene_compiler  # noqa: E402
 import blender_worker  # noqa: E402
+import build_3d_asset_catalog  # noqa: E402
 
 
 def _make_session() -> Session:
@@ -300,7 +301,9 @@ def test_u36_foley_mixer_builds_and_executes_cinema_bus_with_silence_drop(tmp_pa
     assert "sine=frequency=110" not in fc
     assert "sidechaincompress=" in fc
     assert "volume=0:enable='between(t,1.700,2.100)'" in fc
-    assert "adelay=2100|2100" in fc
+    # Non-causal whoosh_fast stays exact at 1100ms; causal bass_drop shifts +33ms to 2133ms
+    assert "adelay=1100|1100" in fc
+    assert "adelay=2133|2133" in fc
     assert "loudnorm=I=-14:TP=-1.2:LRA=11" in fc
 
     result = mix_cinema_audio(
@@ -387,7 +390,12 @@ def test_u34_blender_scene_compiler_validation_and_worker_roundtrip(tmp_path: Pa
         runner=_fake_blender_run,
     )
     assert done == ["ep-20261231-blend01"]
-    assert recorded_cmds[0][:3] == ["blender", "--background", "--factory-startup"]
+    assert recorded_cmds[0][:4] == [
+        "blender",
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+    ]
     assert (out_root / "ep-20261231-blend01" / "blender_result.json").is_file()
     # Second scan skips already-completed episode
     assert blender_worker.scan_once(bundles_dir=bundles_dir, out_root=out_root) == []
@@ -642,3 +650,330 @@ def test_u37_dual_mode_preview_first_pause_and_resume_to_cinema_episode(tmp_path
     assert ep_row.story_spec_json["voice_engine"] == "kokoro-onnx"
     assert ep_row.story_spec_json["render_metadata_json"]["blender_shots_used"] >= 1
     assert ep_row.story_spec_json["render_metadata_json"]["score_track"] == "score_zack_pulse"
+
+
+def test_phase13_3d_asset_catalog_manifest_has_8_multipart_assemblies(tmp_path: Path) -> None:
+    assert len(build_3d_asset_catalog.ASSET_DEFINITIONS) == 8
+    out_dir = tmp_path / "assets-3d"
+    out_dir.mkdir()
+    # Create dummy GLB payloads so manifest computes real SHA-256 digests without bpy
+    for defn in build_3d_asset_catalog.ASSET_DEFINITIONS:
+        (out_dir / f"{defn['id']}.glb").write_bytes(b"glTF" + defn["id"].encode("ascii"))
+
+    manifest = build_3d_asset_catalog.build_catalog_manifest(out_dir, require_files=True)
+    assert (out_dir / "catalog.json").is_file()
+    assert manifest["asset_count"] == 8
+    ids = {a["id"] for a in manifest["assets"]}
+    assert {
+        "heart_assembly",
+        "jet_engine",
+        "gpu_cluster",
+        "vault_sandbox",
+        "radar_bunker",
+        "rocket_vehicle",
+        "clock_mechanism",
+        "brain_network",
+    } == ids
+    for entry in manifest["assets"]:
+        assert entry["license"] == "ORIGINAL"
+        assert entry["commercial_cleared"] is True
+        assert entry["outer_mesh"] == "OuterShell"
+        assert len(entry["inner_meshes"]) >= 2
+        assert all(name.startswith("Inner_") for name in entry["inner_meshes"])
+        assert len(entry["sha256"]) == 64
+
+
+def test_phase13_blender_compiler_5_genre_packs_22_primitives_and_animation_mode(
+    tmp_path: Path,
+) -> None:
+    assert set(blender_scene_compiler.GENRE_PACKS) == {
+        "medical-anatomy",
+        "mechanical-engineering",
+        "space-physics",
+        "cs-systems-ai",
+        "history-diorama",
+    }
+    assert len(blender_scene_compiler.CAMERA_PRIMITIVES) == 6
+    assert len(blender_scene_compiler.PHYSICAL_PRIMITIVES) == 16
+    assert len(blender_scene_compiler.ALL_MOTION_PRIMITIVES) == 22
+
+    validated = blender_scene_compiler.validate_blender_job(
+        {
+            "episode_id": "ep-20261231-anim01",
+            "genre_pack": "mechanical-engineering",
+            "render_mode": "animation",
+            "width": 1080,
+            "height": 1920,
+            "fps": 24,
+            "shots": [
+                {
+                    "beat_id": "beat-01",
+                    "genre_pack": "medical-anatomy",
+                    "primary_prop": "heart_assembly",
+                    "motion_primitives": ["dolly_dive", "boolean_cutaway", "pulse_organ"],
+                    "cutaway": True,
+                    "duration_sec": 2.4,
+                },
+                {
+                    "beat_id": "beat-02",
+                    "primary_prop": "jet_engine",
+                    "motion_primitives": ["orbit_reveal", "exploded_assembly", "rotate_gears"],
+                    "cutaway": False,
+                    "duration_sec": 2.6,
+                },
+            ],
+        }
+    )
+    assert validated["render_mode"] == "animation"
+    assert validated["genre_pack"] == "mechanical-engineering"
+    assert validated["shots"][0]["genre_pack"] == "medical-anatomy"
+    assert validated["shots"][0]["motion_primitives"] == [
+        "dolly_dive",
+        "boolean_cutaway",
+        "pulse_organ",
+    ]
+    assert validated["shots"][1]["genre_pack"] == "mechanical-engineering"
+
+    bundles_dir = tmp_path / "bundles"
+    out_root = tmp_path / "render-out"
+    ep_dir = bundles_dir / "ep-20261231-anim01"
+    ep_dir.mkdir(parents=True)
+    (ep_dir / "blender_job.json").write_text(json.dumps(validated), encoding="utf-8")
+
+    def _fake_animated_blender(argv: list[str], _timeout: float) -> tuple[int, str, str]:
+        assert "--disable-autoexec" in argv
+        out_dir = Path(argv[-1])
+        out_dir.mkdir(parents=True, exist_ok=True)
+        mp4 = out_dir / "beat_beat-01_3d.mp4"
+        mid = out_dir / "beat_beat-01_mid.png"
+        mp4.write_bytes(b"\x00\x00\x00\x20ftypisomANIMATED_3D_CLIP")
+        mid.write_bytes(b"\x89PNG\r\n\x1a\nMID_FRAME")
+        (out_dir / "blender_result.json").write_text(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "episode_id": "ep-20261231-anim01",
+                    "render_mode": "animation",
+                    "shot_count": 1,
+                    "shots": [
+                        {
+                            "beat_id": "beat-01",
+                            "filename": mid.name,
+                            "video_filename": mp4.name,
+                            "media_path": str(mid),
+                            "video_path": str(mp4),
+                            "render_mode": "animation",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return 0, "ok", ""
+
+    done = blender_worker.scan_once(
+        bundles_dir=bundles_dir,
+        out_root=out_root,
+        gpu_lock_path=tmp_path / "no-lock" / "gpu.lock",
+        runner=_fake_animated_blender,
+    )
+    assert done == ["ep-20261231-anim01"]
+    res = json.loads((out_root / "ep-20261231-anim01" / "blender_result.json").read_text())
+    assert res["shots"][0]["video_filename"] == "beat_beat-01_3d.mp4"
+    assert res["shots"][0]["filename"] == "beat_beat-01_mid.png"
+
+
+def test_phase13_voice_word_timestamps_beat_manifest_and_animated_3d_handoff(
+    tmp_path: Path,
+) -> None:
+    session = _make_session()
+    bundles_dir = tmp_path / "render-bundles"
+    voice_out_dir = tmp_path / "voice-out"
+    render_out_dir = tmp_path / "render-out"
+    review_out_dir = tmp_path / "review-out"
+    asset_cache_dir = tmp_path / "asset-cache"
+    sfx_pack_dir = _make_fake_sfx_pack(tmp_path / "sfx-pack")
+
+    job = GenerationJob(
+        job_id="job-phase13-anim-1",
+        channel_profile_id="tech_ai_explainers",
+        source_kind="custom_prompt",
+        concept_title="Inside a Turbofan Jet Engine Meltdown",
+        concept_payload_json={"notes": "Cutaway compressor + turbine blades"},
+        recipe_json={
+            "mode": "generate",
+            "target_format": "youtube_short",
+            "studio_style": "zack_3d",
+            "genre_pack": "mechanical-engineering",
+            "render_mode": "animation",
+            "production_mode": "full_autopilot",
+            "requires_gpu": False,
+        },
+        status="queued",
+        current_stage="queued",
+        hook_candidates_json=[
+            {
+                "idx": 0,
+                "archetype": "contrarian_stat",
+                "text": "One loose turbine blade rips a jet engine apart in forty milliseconds.",
+            }
+        ],
+        selected_hook_idx=0,
+        owner_overrides_json={},
+        created_by="owner",
+    )
+    session.add(job)
+    session.commit()
+
+    stop_flag = threading.Event()
+    fake_kokoro = _FakeKokoroStudio()
+    fake_master = b"\x00\x00\x00\x20ftypisomPHASE13_60FPS_MASTER"
+    fake_proxy = b"\x00\x00\x00\x20ftypisomPHASE13_720P_PROXY"
+    seen_blender_jobs: list[dict[str, object]] = []
+    seen_render_jobs: list[dict[str, object]] = []
+
+    def _daemon_sim() -> None:
+        while not stop_flag.is_set():
+            voice_scan_once(
+                bundles_dir=bundles_dir,
+                voice_out_dir=voice_out_dir,
+                models_dir=tmp_path / "models",
+                kokoro_engine=fake_kokoro,
+            )
+            if bundles_dir.exists():
+                for bj in bundles_dir.glob("*/blender_job.json"):
+                    ep_id = bj.parent.name
+                    out_ep = render_out_dir / ep_id
+                    res_p = out_ep / "blender_result.json"
+                    if res_p.exists():
+                        continue
+                    spec = json.loads(bj.read_text(encoding="utf-8"))
+                    seen_blender_jobs.append(spec)
+                    out_ep.mkdir(parents=True, exist_ok=True)
+                    rendered = []
+                    for shot in spec["shots"]:
+                        bid = shot["beat_id"]
+                        vname = f"beat_{bid}_3d.mp4"
+                        mname = f"beat_{bid}_mid.png"
+                        (out_ep / vname).write_bytes(b"\x00\x00\x00\x20ftypisomCLIP3D")
+                        (out_ep / mname).write_bytes(b"\x89PNG\r\n\x1a\nMID3D")
+                        rendered.append(
+                            {
+                                "beat_id": bid,
+                                "filename": mname,
+                                "video_filename": vname,
+                                "render_mode": "animation",
+                            }
+                        )
+                    res_p.write_text(
+                        json.dumps(
+                            {
+                                "status": "ok",
+                                "episode_id": ep_id,
+                                "render_mode": "animation",
+                                "shot_count": len(rendered),
+                                "shots": rendered,
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+
+                for rj in bundles_dir.glob("*/render_job.json"):
+                    ep_id = rj.parent.name
+                    out_ep = render_out_dir / ep_id
+                    res_p = out_ep / "render_result.json"
+                    if res_p.exists():
+                        continue
+                    spec = json.loads(rj.read_text(encoding="utf-8"))
+                    seen_render_jobs.append(spec)
+                    prefix = spec["variant_prefix"]
+                    out_ep.mkdir(parents=True, exist_ok=True)
+                    (out_ep / f"{prefix}_master.mp4").write_bytes(fake_master)
+                    (out_ep / f"{prefix}_proxy.mp4").write_bytes(fake_proxy)
+                    (out_ep / "review-beats.jpg").write_bytes(b"\xff\xd8\xff\xe0BEATS")
+                    (out_ep / "review-phone.jpg").write_bytes(b"\xff\xd8\xff\xe0PHONE")
+                    anim_used = sum(1 for b in spec["beats"] if b.get("blender_video_path"))
+                    res_p.write_text(
+                        json.dumps(
+                            {
+                                "status": "ok",
+                                "episode_id": ep_id,
+                                "fps": 60,
+                                "duration_sec": 30.0,
+                                "blender_shots_used": anim_used,
+                                "animated_blender_clips_used": anim_used,
+                                "word_synced_captions_burned": True,
+                                "master_sha256": hashlib.sha256(fake_master).hexdigest(),
+                                "proxy_sha256": hashlib.sha256(fake_proxy).hexdigest(),
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+            time.sleep(0.05)
+
+    sim = threading.Thread(target=_daemon_sim, daemon=True)
+    sim.start()
+    safe_utc = datetime(2026, 12, 31, 4, 0, tzinfo=UTC)
+    try:
+        runner = LivePipelineStageRunner(
+            session=session,
+            bundles_dir=bundles_dir,
+            voice_out_dir=voice_out_dir,
+            render_out_dir=render_out_dir,
+            review_out_dir=review_out_dir,
+            asset_cache_dir=asset_cache_dir,
+            sfx_pack_dir=sfx_pack_dir,
+            ollama_base_url="",
+            voice_timeout_s=10.0,
+            art_timeout_s=0.1,
+            blender_timeout_s=10.0,
+            render_timeout_s=10.0,
+            poll_interval_s=0.05,
+            now_fn=lambda: safe_utc,
+        )
+        claimed = claim_next_generation_job(session, now=safe_utc)
+        assert claimed is not None
+        finished = process_generation_job(session, claimed, stage_runner=runner, now=safe_utc)
+    finally:
+        stop_flag.set()
+        sim.join(timeout=2.0)
+
+    assert finished.status == "review_ready"
+    assert finished.episode_id is not None
+
+    # 1. Verify beats_timing.json has word-level timestamps & BeatManifest was emitted
+    bundle_dir = bundles_dir / finished.episode_id
+    timings = json.loads((bundle_dir / "beats_timing.json").read_text(encoding="utf-8"))
+    assert timings["schema_version"] == "1.2"
+    assert len(timings["beats"][0]["word_timestamps"]) >= 4
+    manifest = json.loads((bundle_dir / "beat_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["genre_pack"] == "mechanical-engineering"
+    assert len(manifest["beats"]) >= 8
+
+    # 2. Verify blender_job.json received genre_pack, render_mode="animation", motion_primitives
+    assert len(seen_blender_jobs) == 1
+    assert seen_blender_jobs[0]["genre_pack"] == "mechanical-engineering"
+    assert seen_blender_jobs[0]["render_mode"] == "animation"
+    assert len(seen_blender_jobs[0]["shots"][0]["motion_primitives"]) >= 1  # type: ignore[index]
+
+    # 3. Verify render_job.json received animated blender_video_path + word_timestamps
+    assert len(seen_render_jobs) == 1
+    assert seen_render_jobs[0]["genre_pack"] == "mechanical-engineering"
+    render_beats = seen_render_jobs[0]["beats"]
+    assert any(b.get("blender_video_path", "").endswith("_3d.mp4") for b in render_beats)  # type: ignore[attr-defined]
+    assert all(len(b.get("word_timestamps") or []) >= 1 for b in render_beats)  # type: ignore[attr-defined]
+
+    # 4. Verify Episode row persisted Phase 13 metadata
+    ep_row = session.scalars(
+        select(Episode).where(Episode.episode_id == finished.episode_id)
+    ).first()
+    assert ep_row is not None
+    assert ep_row.story_spec_json["genre_pack"] == "mechanical-engineering"
+    assert ep_row.story_spec_json["render_metadata_json"]["animated_blender_clips_used"] >= 1
+    assert ep_row.story_spec_json["render_metadata_json"]["word_synced_captions_burned"] is True
+
+    # 5. Verify episode was deterministically indexed into the Concept Graph (vi_kg_nodes/edges)
+    kg_nodes = list(session.scalars(select(ViKgNode)).all())
+    kg_edges = list(session.scalars(select(ViKgEdge)).all())
+    assert any(n.kind == "episode" and n.source_ref == finished.episode_id for n in kg_nodes)
+    assert len(kg_edges) >= 2

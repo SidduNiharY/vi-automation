@@ -84,8 +84,121 @@ ESPEAK_SPEAKER_ARGS: dict[str, tuple[str, str, str]] = {
 
 _SAFE_EPISODE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{2,127}$")
 _SAFE_BEAT_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+_VOWEL_GROUP_RE = re.compile(r"[aeiouy]+", re.IGNORECASE)
 _DRAMATIC_EMOTIONS: frozenset[str] = frozenset({"twist", "revelation", "shock", "ominous"})
 _DRAMATIC_ACTS: frozenset[str] = frozenset({"climax", "twist", "twist_loop", "payoff"})
+
+
+def _estimate_word_syllables(word: str) -> float:
+    """Estimate relative spoken weight of one word for deterministic syllable alignment."""
+    cleaned = re.sub(r"[^a-zA-Z0-9]", "", word)
+    if not cleaned:
+        return 0.6
+    if cleaned.isdigit():
+        return max(1.0, len(cleaned) * 0.9)
+    groups = _VOWEL_GROUP_RE.findall(cleaned)
+    count = max(1, len(groups))
+    if cleaned.lower().endswith("e") and count > 1:
+        count -= 1
+    punct_bonus = (
+        0.35
+        if word.endswith((",", ";", ":", "—", "-"))
+        else (0.55 if word.endswith((".", "!", "?")) else 0.0)
+    )
+    return float(count) + punct_bonus
+
+
+def align_words_syllable_fallback(
+    text: str,
+    *,
+    beat_start_sec: float,
+    beat_duration_sec: float,
+) -> list[dict[str, Any]]:
+    """Deterministic syllable-weighted millisecond word timestamps spanning exact WAV duration."""
+    words = [tok for tok in text.split() if tok.strip()]
+    if not words:
+        return []
+    start_ms = max(0, round(beat_start_sec * 1000))
+    total_ms = max(len(words) * 40, round(max(0.1, beat_duration_sec) * 1000))
+    weights = [_estimate_word_syllables(w) for w in words]
+    total_weight = sum(weights) or float(len(words))
+
+    aligned: list[dict[str, Any]] = []
+    cursor_ms = float(start_ms)
+    end_limit_ms = start_ms + total_ms
+    for idx, (word, weight) in enumerate(zip(words, weights, strict=True)):
+        w_start = round(cursor_ms)
+        if idx == len(words) - 1:
+            w_end = max(w_start + 30, end_limit_ms)
+        else:
+            span = (weight / total_weight) * total_ms
+            cursor_ms += span
+            w_end = max(w_start + 30, min(end_limit_ms, round(cursor_ms)))
+        aligned.append({"word": word, "start_ms": int(w_start), "end_ms": int(w_end)})
+    return aligned
+
+
+def _load_whisper_aligner(models_dir: Path) -> Any | None:
+    """Load local offline `faster-whisper` (`small.en`, CPU int8) when installed & present."""
+    model_dir = models_dir / "faster-whisper-small-en"
+    if not model_dir.is_dir() or not (model_dir / "model.bin").is_file():
+        return None
+    try:
+        from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    try:
+        model = WhisperModel(
+            str(model_dir),
+            device="cpu",
+            compute_type="int8",
+            local_files_only=True,
+        )
+        logger.info("Loaded offline faster-whisper aligner from %s", model_dir)
+        return model
+    except Exception:
+        logger.warning("Failed initializing faster-whisper; using syllable fallback", exc_info=True)
+        return None
+
+
+def align_beat_words(
+    wav_path: Path,
+    text: str,
+    *,
+    beat_start_sec: float,
+    beat_duration_sec: float,
+    whisper_model: Any | None = None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Extract millisecond `word_timestamps` via offline `faster-whisper` or syllable fallback."""
+    if whisper_model is not None and wav_path.is_file():
+        try:
+            segments, _info = whisper_model.transcribe(
+                str(wav_path),
+                language="en",
+                word_timestamps=True,
+                vad_filter=False,
+            )
+            offset_ms = round(beat_start_sec * 1000)
+            extracted: list[dict[str, Any]] = []
+            for seg in segments:
+                for item in getattr(seg, "words", None) or []:
+                    token = str(getattr(item, "word", "")).strip()
+                    if not token:
+                        continue
+                    w_start = max(offset_ms, offset_ms + round(float(item.start) * 1000))
+                    w_end = max(w_start + 30, offset_ms + round(float(item.end) * 1000))
+                    extracted.append({"word": token, "start_ms": w_start, "end_ms": w_end})
+            if extracted:
+                return extracted, "faster-whisper"
+        except Exception:
+            logger.debug("faster-whisper alignment fallback for %s", wav_path, exc_info=True)
+
+    return (
+        align_words_syllable_fallback(
+            text, beat_start_sec=beat_start_sec, beat_duration_sec=beat_duration_sec
+        ),
+        "syllable-weighted",
+    )
 
 
 def resolve_kokoro_voice(
@@ -503,6 +616,7 @@ def process_voice_request(
     voice_out_dir: Path = DEFAULT_VOICE_OUT_DIR,
     models_dir: Path = DEFAULT_MODELS_DIR,
     kokoro_engine: Any | None = None,
+    whisper_model: Any | None = None,
 ) -> dict[str, Any]:
     """Process one `voice_request.json` and atomically emit `narration.wav`, timings & result."""
     req = json.loads(request_path.read_text(encoding="utf-8"))
@@ -522,8 +636,12 @@ def process_voice_request(
     resolved_kokoro = (
         kokoro_engine if kokoro_engine is not None else _load_kokoro_engine(models_dir)
     )
+    resolved_whisper = (
+        whisper_model if whisper_model is not None else _load_whisper_aligner(models_dir)
+    )
     used_engine = "espeak-ng"
     used_license = "ORIGINAL"
+    alignment_engine = "syllable-weighted"
 
     with tempfile.TemporaryDirectory(prefix=f"vi-voice-{episode_id}-") as tmp_dir_str:
         work_dir = Path(tmp_dir_str)
@@ -553,6 +671,13 @@ def process_voice_request(
             dur = _wav_duration_sec(beat_wav)
             start_sec = round(cursor, 4)
             end_sec = round(cursor + dur, 4)
+            word_timestamps, alignment_engine = align_beat_words(
+                beat_wav,
+                narration,
+                beat_start_sec=start_sec,
+                beat_duration_sec=dur,
+                whisper_model=resolved_whisper,
+            )
             concat_parts.append(beat_wav)
             cursor += dur
 
@@ -578,8 +703,11 @@ def process_voice_request(
                     "narration": narration,
                     "start_sec": start_sec,
                     "end_sec": end_sec,
+                    "start_ms": round(start_sec * 1000),
+                    "end_ms": round(end_sec * 1000),
                     "duration_sec": round(dur, 4),
                     "pause_after_sec": round(pause_after_sec, 4),
+                    "word_timestamps": word_timestamps,
                 }
             )
 
@@ -588,10 +716,11 @@ def process_voice_request(
 
     total_duration = round(_wav_duration_sec(narration_wav), 4)
     timing_doc = {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "episode_id": episode_id,
         "studio_style": studio_style,
         "engine": used_engine,
+        "alignment_engine": alignment_engine,
         "sample_rate_hz": TARGET_SAMPLE_RATE,
         "total_duration_sec": total_duration,
         "beats": timings,
@@ -599,11 +728,12 @@ def process_voice_request(
     _atomic_write_json(ep_out_dir / "beats_timing.json", timing_doc)
 
     result_doc = {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "status": "ok",
         "episode_id": episode_id,
         "studio_style": studio_style,
         "engine": used_engine,
+        "alignment_engine": alignment_engine,
         "license_code": "Apache-2.0" if used_engine == "kokoro-onnx" else "ORIGINAL",
         "sample_rate_hz": TARGET_SAMPLE_RATE,
         "total_duration_sec": total_duration,

@@ -37,6 +37,8 @@ ALLOWED_TABLES: frozenset[str] = frozenset(
         "episode_trajectories",
         "human_preferences",
         "beat_retention_curves",
+        "vi_kg_nodes",
+        "vi_kg_edges",
     }
 )
 

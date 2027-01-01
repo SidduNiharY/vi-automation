@@ -53,6 +53,11 @@ from vi_automation.pipeline.cinema_director import (
     Scene3DChoreography,
     normalize_studio_style,
 )
+from vi_automation.pipeline.motion_grammar import (
+    GENRE_DIRECTION_PACKS,
+    compile_beat_manifest,
+    select_genre_pack,
+)
 from vi_automation.pipeline.viral_critic import evaluate_viral_script
 from vi_automation.security.gpu_arbiter import (
     DEFAULT_BLACKOUT_WINDOWS,
@@ -60,6 +65,7 @@ from vi_automation.security.gpu_arbiter import (
     DEFAULT_TIMEZONE,
     is_in_blackout_window,
 )
+from vi_automation.sourcing.concept_graph import upsert_episode_graph
 
 logger = logging.getLogger("vi_automation.worker.pipeline")
 
@@ -206,6 +212,20 @@ def _extract_production_mode(job: GenerationJob) -> str:
     recipe = job.recipe_json or {}
     raw = str(recipe.get("production_mode") or "full_autopilot").strip().lower()
     return "preview_first" if raw == "preview_first" else "full_autopilot"
+
+
+def _extract_genre_pack(job: GenerationJob, studio_style: str) -> str:
+    recipe = job.recipe_json or {}
+    raw = str(recipe.get("genre_pack") or "").strip().lower()
+    if raw in GENRE_DIRECTION_PACKS:
+        return raw
+    return str(select_genre_pack(job.concept_title, studio_style))
+
+
+def _extract_render_mode(job: GenerationJob) -> str:
+    recipe = job.recipe_json or {}
+    raw = str(recipe.get("render_mode") or "animation").strip().lower()
+    return "still" if raw == "still" else "animation"
 
 
 def _hex_to_rgb(hex_color: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -496,6 +516,35 @@ class LivePipelineStageRunner:
             logger.warning("Ollama call (%s) fell back gracefully: %s", model, exc)
             return None
 
+    def _unload_ollama_models(self, models: list[str]) -> None:
+        """Explicitly flush Ollama models (`keep_alive: 0`) before GPU art/3D stages (VSEC-40)."""
+        if not self._can_call_ollama():
+            return
+        seen: set[str] = set()
+        for raw_model in models:
+            model = str(raw_model or "").strip()
+            if (
+                not model
+                or model in seen
+                or model in {"deterministic_fallback", "viral_critic_rules", "writers_room"}
+            ):
+                continue
+            seen.add(model)
+            try:
+                self._http_ollama_post(
+                    "/api/generate",
+                    {
+                        "model": model,
+                        "prompt": "",
+                        "stream": False,
+                        "think": False,
+                        "keep_alive": 0,
+                    },
+                    15.0,
+                )
+            except Exception as exc:
+                logger.debug("Fail-soft Ollama VRAM unload for %s: %s", model, exc)
+
     def _poll_for_json(self, path: Path, *, timeout_s: float, label: str) -> dict[str, Any]:
         deadline = time.monotonic() + timeout_s
         while time.monotonic() <= deadline:
@@ -521,6 +570,8 @@ class LivePipelineStageRunner:
         state["bundle_dir"] = bundle_dir
         state["target_format"] = _extract_target_format(job)
         state["studio_style"] = _extract_studio_style(job)
+        state["genre_pack"] = _extract_genre_pack(job, state["studio_style"])
+        state["render_mode"] = _extract_render_mode(job)
         state["production_mode"] = _extract_production_mode(job)
 
         script_path = bundle_dir / "script.json"
@@ -533,6 +584,12 @@ class LivePipelineStageRunner:
             state.setdefault("score_track", str(doc.get("score_track") or "score_zack_pulse"))
             state.setdefault("viral_critic_score", int(doc.get("viral_critic_score") or 85))
             state.setdefault("viral_critic_report", dict(doc.get("viral_critic_report") or {}))
+            if doc.get("genre_pack") in GENRE_DIRECTION_PACKS:
+                state["genre_pack"] = str(doc["genre_pack"])
+            if doc.get("director_model"):
+                state.setdefault("director_model", str(doc["director_model"]))
+            if doc.get("critic_model"):
+                state.setdefault("critic_model", str(doc["critic_model"]))
 
         # Apply optional owner beat narration edits without clobbering 3D/audio choreography
         overrides = job.owner_overrides_json or {}
@@ -577,6 +634,10 @@ class LivePipelineStageRunner:
         if timing_path.is_file():
             state.setdefault("beats_timing", json.loads(timing_path.read_text(encoding="utf-8")))
 
+        manifest_path = bundle_dir / "beat_manifest.json"
+        if manifest_path.is_file():
+            state.setdefault("beat_manifest", json.loads(manifest_path.read_text(encoding="utf-8")))
+
         voice_res_path = self.voice_out_dir / episode_id / "voice_result.json"
         if voice_res_path.is_file():
             state.setdefault("voice_result", json.loads(voice_res_path.read_text(encoding="utf-8")))
@@ -588,6 +649,11 @@ class LivePipelineStageRunner:
         target_format = _extract_target_format(job)
         cinema_format = _extract_cinema_format(target_format)
         studio_style = _extract_studio_style(job)
+        requested_genre_raw = str((job.recipe_json or {}).get("genre_pack") or "").strip().lower()
+        requested_genre = (
+            requested_genre_raw if requested_genre_raw in GENRE_DIRECTION_PACKS else None
+        )
+        render_mode = _extract_render_mode(job)
         production_mode = _extract_production_mode(job)
         concept_payload = job.concept_payload_json or {}
         notes = str(concept_payload.get("notes") or concept_payload.get("summary") or "")
@@ -602,9 +668,13 @@ class LivePipelineStageRunner:
             title=job.concept_title,
             channel_profile_id=job.channel_profile_id,
             studio_style=studio_style,  # type: ignore[arg-type]
+            genre_pack=requested_genre,  # type: ignore[arg-type]
             target_format=cinema_format,  # type: ignore[arg-type]
             selected_hook=hook_text,
             notes=notes,
+        )
+        resolved_genre = str(
+            plan.genre_pack or select_genre_pack(job.concept_title, plan.studio_style)
         )
 
         # Apply optional owner beat overrides only when the owner explicitly edited the script
@@ -664,11 +734,13 @@ class LivePipelineStageRunner:
         beats_dicts = [beat.model_dump(mode="json") for beat in plan.beats]
         script_source = f"writers_room:{plan.director_model}"
 
-        # Persist studio style + viral critic score/report onto GenerationJob.recipe_json
+        # Persist studio style + genre_pack + viral critic score/report onto recipe_json
         updated_recipe = dict(job.recipe_json or {})
         updated_recipe.update(
             {
                 "studio_style": plan.studio_style,
+                "genre_pack": resolved_genre,
+                "render_mode": render_mode,
                 "production_mode": production_mode,
                 "score_track": plan.score_track,
                 "viral_critic_score": critic_report.total_score,
@@ -682,12 +754,14 @@ class LivePipelineStageRunner:
         self.session.commit()
 
         script_doc = {
-            "schema_version": "2.0",
+            "schema_version": "2.1",
             "episode_id": episode_id,
             "job_id": job.job_id,
             "title": job.concept_title,
             "channel_profile_id": job.channel_profile_id,
             "studio_style": plan.studio_style,
+            "genre_pack": resolved_genre,
+            "render_mode": render_mode,
             "production_mode": production_mode,
             "target_format": target_format,
             "score_track": plan.score_track,
@@ -708,11 +782,15 @@ class LivePipelineStageRunner:
                 "bundle_dir": bundle_dir,
                 "target_format": target_format,
                 "studio_style": plan.studio_style,
+                "genre_pack": resolved_genre,
+                "render_mode": render_mode,
                 "production_mode": production_mode,
                 "score_track": plan.score_track,
                 "hook_text": script_doc["hook_text"],
                 "hook_archetype": hook_archetype,
                 "script_source": script_source,
+                "director_model": plan.director_model,
+                "critic_model": plan.critic_model,
                 "viral_critic_score": critic_report.total_score,
                 "viral_critic_report": critic_dict,
                 "beats": beats_dicts,
@@ -721,6 +799,8 @@ class LivePipelineStageRunner:
         return {
             "episode_id": episode_id,
             "studio_style": plan.studio_style,
+            "genre_pack": resolved_genre,
+            "render_mode": render_mode,
             "script_source": script_source,
             "beat_count": len(beats_dicts),
             "viral_critic_score": critic_report.total_score,
@@ -795,13 +875,38 @@ class LivePipelineStageRunner:
         state["voice_result"] = voice_result
         state["beats_timing"] = timings
 
+        # Phase 13: compile canonical frame-exact BeatManifest right after voice alignment
+        is_long = state["target_format"] == "youtube_long"
+        width, height = (1920, 1080) if is_long else (1080, 1920)
+        genre_pack = str(state.get("genre_pack") or _extract_genre_pack(job, studio_style))
+        manifest_obj = compile_beat_manifest(
+            {
+                "title": job.concept_title,
+                "studio_style": studio_style,
+                "genre_pack": genre_pack,
+                "beats": beats,
+            },
+            timings.get("beats", []) if isinstance(timings, dict) else [],
+            fps=30,
+            width=width,
+            height=height,
+            audio_track="mixed_master.wav",
+        )
+        manifest_dict = manifest_obj.model_dump(mode="json")
+        manifest_path = _atomic_write_json(bundle_dir / "beat_manifest.json", manifest_dict)
+        state["beat_manifest"] = manifest_dict
+        state["genre_pack"] = manifest_obj.genre_pack
+
         recipe = job.recipe_json or {}
         pause_for_approval = _extract_production_mode(job) == "preview_first" and not bool(
             recipe.get("cinema_approved", False)
         )
         return {
             "request_path": str(req_path),
+            "beat_manifest_path": str(manifest_path),
+            "genre_pack": manifest_obj.genre_pack,
             "engine": voice_result.get("engine", "kokoro-onnx"),
+            "alignment_engine": voice_result.get("alignment_engine", "syllable_fallback"),
             "total_duration_sec": voice_result.get("total_duration_sec", 0.0),
             "beat_count": len(timings.get("beats", [])) if isinstance(timings, dict) else 0,
             "storyboard_preview": str(storyboard_path),
@@ -824,6 +929,14 @@ class LivePipelineStageRunner:
         plate_refs: dict[str, str] = {}
         ai_art_count = 0
         cache_hits = 0
+
+        # VSEC-40 VRAM hygiene: ensure any Ollama LLM is unloaded before GPU art generation
+        self._unload_ollama_models(
+            [
+                str(state.get("director_model") or ""),
+                str(state.get("critic_model") or ""),
+            ]
+        )
 
         # Dispatch bespoke per-beat cinema artwork to air-gapped GPU Z-Image-Turbo (`vi-blender`)
         art_shots = [
@@ -917,6 +1030,8 @@ class LivePipelineStageRunner:
         bundle_dir = Path(state["bundle_dir"])
         beats = list(state["beats"])
         studio_style = str(state.get("studio_style") or "auto_mix")
+        genre_pack = str(state.get("genre_pack") or _extract_genre_pack(job, studio_style))
+        render_mode = str(state.get("render_mode") or _extract_render_mode(job))
         plate_refs = state.get("plate_refs") or {}
         is_long = state["target_format"] == "youtube_long"
         width, height = (1920, 1080) if is_long else (1080, 1920)
@@ -930,50 +1045,101 @@ class LivePipelineStageRunner:
             and studio_style != "zack_3d"
         ):
             state["blender_refs"] = {}
+            state["blender_video_refs"] = {}
             return {
                 "blender_shots_requested": 0,
                 "blender_shots_rendered": 0,
+                "blender_videos_rendered": 0,
                 "preserved_ai_cinema_art": len(plate_refs),
+                "genre_pack": genre_pack,
+                "render_mode": render_mode,
                 "fallback": False,
             }
+
+        timings_raw = state.get("beats_timing") or {}
+        timing_by_id = {
+            str(b["beat_id"]): b
+            for b in (timings_raw.get("beats", []) if isinstance(timings_raw, dict) else [])
+            if isinstance(b, dict) and b.get("beat_id")
+        }
+        manifest_raw = state.get("beat_manifest") or {}
+        manifest_by_id = {
+            str(b["id"]): b
+            for b in (manifest_raw.get("beats", []) if isinstance(manifest_raw, dict) else [])
+            if isinstance(b, dict) and b.get("id")
+        }
 
         blender_shots: list[dict[str, Any]] = []
         for beat in beats:
             if beat.get("visual_engine") != "blender_3d":
                 continue
+            bid = str(beat["beat_id"])
             scene_3d = beat.get("scene_3d") if isinstance(beat.get("scene_3d"), dict) else {}
+            t_rec = timing_by_id.get(bid, {})
+            m_rec = manifest_by_id.get(bid, {})
+            primitives: list[str] = []
+            if isinstance(m_rec.get("camera"), dict) and m_rec["camera"].get("primitive"):
+                primitives.append(str(m_rec["camera"]["primitive"]))
+            for act_spec in m_rec.get("actions") or []:
+                if isinstance(act_spec, dict) and act_spec.get("primitive"):
+                    primitives.append(str(act_spec["primitive"]))
+            if not primitives and isinstance(scene_3d.get("motion_primitives"), list):
+                primitives = [str(p) for p in scene_3d["motion_primitives"] if p]
+
+            shot_dur = float(t_rec.get("duration_sec") or beat.get("target_duration_sec") or 2.8)
             blender_shots.append(
                 {
-                    "beat_id": beat["beat_id"],
+                    "beat_id": bid,
                     "stage": scene_3d.get("stage", "zack_clinical"),
+                    "genre_pack": str(scene_3d.get("genre_pack") or genre_pack),
                     "primary_prop": scene_3d.get("primary_prop", "cutaway_chamber"),
                     "secondary_prop": scene_3d.get("secondary_prop"),
                     "action": scene_3d.get("action", "reveal"),
                     "camera_rail": scene_3d.get("camera_rail", "dolly_push_in"),
+                    "motion_primitives": primitives,
                     "lighting_mood": scene_3d.get("lighting_mood", "dramatic"),
                     "accent_color": scene_3d.get("accent_color", "#38bdf8"),
                     "cutaway": bool(scene_3d.get("cutaway", True)),
-                    "duration_sec": float(beat.get("target_duration_sec") or 2.8),
+                    "duration_sec": round(max(0.8, shot_dur), 3),
                 }
             )
 
         if not blender_shots:
             state["blender_refs"] = {}
-            return {"blender_shots_requested": 0, "blender_shots_rendered": 0, "fallback": False}
+            state["blender_video_refs"] = {}
+            return {
+                "blender_shots_requested": 0,
+                "blender_shots_rendered": 0,
+                "blender_videos_rendered": 0,
+                "genre_pack": genre_pack,
+                "render_mode": render_mode,
+                "fallback": False,
+            }
+
+        # VSEC-40 VRAM hygiene: ensure Ollama LLM is unloaded before Cycles GPU rendering
+        self._unload_ollama_models(
+            [
+                str(state.get("director_model") or ""),
+                str(state.get("critic_model") or ""),
+            ]
+        )
 
         blender_job = {
-            "schema_version": "1.0",
+            "schema_version": "2.0",
             "episode_id": episode_id,
+            "genre_pack": genre_pack,
+            "render_mode": render_mode,
             "width": width,
             "height": height,
-            "fps": 30,
-            "samples": 16,
+            "fps": 24 if render_mode == "animation" else 30,
+            "samples": 24 if render_mode == "animation" else 16,
             "shots": blender_shots,
         }
         _atomic_write_json(bundle_dir / "blender_job.json", blender_job)
 
         blender_out_dir = self.render_out_dir / episode_id
         blender_refs: dict[str, str] = {}
+        blender_video_refs: dict[str, str] = {}
         try:
             blender_res = self._poll_for_json(
                 blender_out_dir / "blender_result.json",
@@ -987,9 +1153,17 @@ class LivePipelineStageRunner:
                     if not isinstance(shot, dict):
                         continue
                     bid = str(shot.get("beat_id") or "")
+                    if not bid:
+                        continue
+                    video_fname = str(shot.get("video_filename") or "")
+                    if video_fname:
+                        vsrc = blender_out_dir / video_fname
+                        if vsrc.is_file():
+                            vdst = _atomic_copy_file(vsrc, assets_dir / video_fname)
+                            blender_video_refs[bid] = f"assets/{vdst.name}"
                     fname = str(shot.get("filename") or f"beat_{bid}_3d.png")
                     src = blender_out_dir / fname
-                    if bid and src.is_file():
+                    if src.is_file():
                         dst = _atomic_copy_file(src, assets_dir / fname)
                         blender_refs[bid] = f"assets/{dst.name}"
         except TimeoutError:
@@ -1000,10 +1174,14 @@ class LivePipelineStageRunner:
             )
 
         state["blender_refs"] = blender_refs
+        state["blender_video_refs"] = blender_video_refs
         return {
             "blender_shots_requested": len(blender_shots),
             "blender_shots_rendered": len(blender_refs),
-            "fallback": len(blender_refs) == 0,
+            "blender_videos_rendered": len(blender_video_refs),
+            "genre_pack": genre_pack,
+            "render_mode": render_mode,
+            "fallback": len(blender_refs) == 0 and len(blender_video_refs) == 0,
         }
 
     def _stage_music(self, job: GenerationJob, state: dict[str, Any]) -> dict[str, Any]:
@@ -1089,11 +1267,21 @@ class LivePipelineStageRunner:
         }
         plate_refs = state.get("plate_refs") or {}
         blender_refs = state.get("blender_refs") or {}
+        blender_video_refs = state.get("blender_video_refs") or {}
+        genre_pack = str(state.get("genre_pack") or _extract_genre_pack(job, studio_style))
+        manifest_raw = state.get("beat_manifest") or {}
+        manifest_by_id = {
+            str(b["id"]): b
+            for b in (manifest_raw.get("beats", []) if isinstance(manifest_raw, dict) else [])
+            if isinstance(b, dict) and b.get("id")
+        }
 
         render_beats: list[dict[str, Any]] = []
         cursor = 0.0
         for beat in state["beats"]:
-            t = timing_by_id.get(beat["beat_id"], {})
+            bid = str(beat["beat_id"])
+            t = timing_by_id.get(bid, {})
+            m = manifest_by_id.get(bid, {})
             dur = float(
                 t.get("duration_sec")
                 or beat.get("target_duration_sec")
@@ -1102,15 +1290,22 @@ class LivePipelineStageRunner:
             )
             start_sec = float(t.get("start_sec", cursor))
             end_sec = float(t.get("end_sec", start_sec + dur))
+            start_ms = int(t.get("start_ms", round(start_sec * 1000.0)))
+            end_ms = int(t.get("end_ms", round(end_sec * 1000.0)))
+            word_ts = t.get("word_timestamps") or m.get("word_timestamps") or []
             cursor = end_sec
             render_beats.append(
                 {
                     **beat,
                     "start_sec": round(start_sec, 4),
                     "end_sec": round(end_sec, 4),
+                    "start_ms": start_ms,
+                    "end_ms": end_ms,
                     "duration_sec": round(max(0.8, dur), 4),
-                    "blender_media_path": blender_refs.get(beat["beat_id"]),
-                    "bg_image": plate_refs.get(beat["beat_id"]),
+                    "word_timestamps": word_ts,
+                    "blender_video_path": blender_video_refs.get(bid),
+                    "blender_media_path": blender_refs.get(bid),
+                    "bg_image": plate_refs.get(bid),
                 }
             )
 
@@ -1118,12 +1313,13 @@ class LivePipelineStageRunner:
             bool(state.get("mixed_master_ready")) and (bundle_dir / "mixed_master.wav").is_file()
         )
         render_job = {
-            "schema_version": "2.0",
+            "schema_version": "2.1",
             "episode_id": episode_id,
             "job_id": job.job_id,
             "title": job.concept_title,
             "channel_profile_id": job.channel_profile_id,
             "studio_style": studio_style,
+            "genre_pack": genre_pack,
             "target_format": state["target_format"],
             "variant_prefix": variant_prefix,
             "width": width,
@@ -1178,6 +1374,10 @@ class LivePipelineStageRunner:
             "variant_prefix": variant_prefix,
             "promoted_files": sorted(promoted.keys()),
             "blender_shots_used": int(render_result.get("blender_shots_used", 0)),
+            "animated_blender_clips_used": int(render_result.get("animated_blender_clips_used", 0)),
+            "word_synced_captions_burned": bool(
+                render_result.get("word_synced_captions_burned", False)
+            ),
             "fps": render_result.get("fps", 60),
         }
 
@@ -1241,15 +1441,26 @@ class LivePipelineStageRunner:
         )
         fps = int(render_result.get("fps") or 60)
 
+        genre_pack = str(state.get("genre_pack") or _extract_genre_pack(job, studio_style))
+        render_mode = str(state.get("render_mode") or _extract_render_mode(job))
         render_metadata = {
             "studio_style": studio_style,
+            "genre_pack": genre_pack,
+            "render_mode": render_mode,
             "viral_critic_score": viral_score,
             "viral_critic_report": state.get("viral_critic_report") or {},
             "voice_engine": voice_engine,
+            "alignment_engine": str(voice_result.get("alignment_engine") or "syllable_fallback"),
             "art_engine": state.get("art_engine", "style_svg_fallback"),
             "score_track": audio_mix.get("score_track"),
             "sfx_placed_count": int(audio_mix.get("sfx_placed_count") or 0),
             "blender_shots_used": int(render_result.get("blender_shots_used") or 0),
+            "animated_blender_clips_used": int(
+                render_result.get("animated_blender_clips_used") or 0
+            ),
+            "word_synced_captions_burned": bool(
+                render_result.get("word_synced_captions_burned", False)
+            ),
         }
 
         story_spec_payload: dict[str, Any] = {
@@ -1258,6 +1469,8 @@ class LivePipelineStageRunner:
             "title": job.concept_title,
             "channel_profile_id": job.channel_profile_id,
             "studio_style": studio_style,
+            "genre_pack": genre_pack,
+            "render_mode": render_mode,
             "viral_critic_score": viral_score,
             "viral_critic_report": state.get("viral_critic_report") or {},
             "render_metadata_json": render_metadata,
@@ -1348,6 +1561,20 @@ class LivePipelineStageRunner:
         self.session.flush()
         self.session.commit()
 
+        kg_counts: dict[str, int] = {"nodes": 0, "edges": 0}
+        try:
+            kg_counts = upsert_episode_graph(
+                self.session,
+                episode_id=episode_id,
+                title=job.concept_title,
+                beats=list(state.get("beats", [])),
+                channel_profile_id=job.channel_profile_id,
+            )
+            self.session.commit()
+        except Exception as exc:
+            logger.warning("Fail-soft concept graph upsert failed for %s: %s", episode_id, exc)
+            self.session.rollback()
+
         return {
             "episode_id": episode_id,
             "studio_style": studio_style,
@@ -1359,6 +1586,8 @@ class LivePipelineStageRunner:
             "vlm_score": vlm_score,
             "vlm_note": vlm_note,
             "episode_status": "awaiting_ticket",
+            "kg_nodes_indexed": kg_counts.get("nodes", 0),
+            "kg_edges_indexed": kg_counts.get("edges", 0),
         }
 
     def __call__(self, job: GenerationJob, stage: str) -> dict[str, Any]:

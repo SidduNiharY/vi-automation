@@ -84,15 +84,22 @@ def _optional_gpu_lock(lock_path: Path) -> Iterator[None]:
     if not lock_path.parent.exists():
         yield
         return
+    lock_file = None
     try:
-        with lock_path.open("a+", encoding="utf-8") as lock_file:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        lock_file = lock_path.open("a+", encoding="utf-8")
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
     except OSError:
+        if lock_file is not None:
+            lock_file.close()
+            lock_file = None
+    try:
         yield
+    finally:
+        if lock_file is not None:
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            finally:
+                lock_file.close()
 
 
 def _default_run_subprocess(argv: list[str], timeout_s: float) -> tuple[int, str, str]:
@@ -317,7 +324,7 @@ def build_blender_command(
     blender_bin: str = DEFAULT_BLENDER_BIN,
     compiler_script: Path = DEFAULT_COMPILER_SCRIPT,
 ) -> list[str]:
-    """Build exact headless Blender exec-form command line (`--background --factory-startup`)."""
+    """Build headless Blender args (`--background --factory-startup --disable-autoexec`)."""
     for label, p in (("job_path", job_path), ("out_dir", out_dir), ("compiler", compiler_script)):
         if str(p).startswith("-"):
             raise ValueError(f"{label} cannot start with '-': {p!s}")
@@ -325,6 +332,7 @@ def build_blender_command(
         blender_bin,
         "--background",
         "--factory-startup",
+        "--disable-autoexec",
         "--python-exit-code",
         "1",
         "--python",
@@ -342,7 +350,7 @@ def process_blender_job(
     blender_bin: str = DEFAULT_BLENDER_BIN,
     compiler_script: Path = DEFAULT_COMPILER_SCRIPT,
     gpu_lock_path: Path = DEFAULT_GPU_LOCK_PATH,
-    timeout_s: float = 360.0,
+    timeout_s: float = 600.0,
     runner: SubprocessRunner | None = None,
 ) -> dict[str, Any]:
     """Run Blender headless on one `blender_job.json` and ensure `blender_result.json` exists."""
@@ -362,8 +370,19 @@ def process_blender_job(
         compiler_script=compiler_script,
     )
     exec_fn = runner or _default_run_subprocess
-    with _optional_gpu_lock(gpu_lock_path):
-        code, _stdout, stderr = exec_fn(argv, timeout_s)
+    try:
+        with _optional_gpu_lock(gpu_lock_path):
+            code, _stdout, stderr = exec_fn(argv, timeout_s)
+    except subprocess.TimeoutExpired:
+        err_msg = f"blender timed out after {timeout_s:.0f}s"
+        error_doc = {
+            "schema_version": "2.0",
+            "status": "error",
+            "episode_id": episode_id,
+            "error": err_msg,
+        }
+        _atomic_write_json(result_path, error_doc)
+        raise RuntimeError(f"Blender render timed out for {episode_id}: {err_msg}") from None
 
     if code != 0:
         err_msg = stderr.strip()[-500:] or f"blender exited with code {code}"
@@ -377,14 +396,64 @@ def process_blender_job(
         raise RuntimeError(f"Blender render failed for {episode_id}: {err_msg}")
 
     if result_path.is_file():
-        return dict(json.loads(result_path.read_text(encoding="utf-8")))
+        doc = dict(json.loads(result_path.read_text(encoding="utf-8")))
+        # Ensure animated clip & midpoint PNG fields are normalized for downstream pipeline_runner
+        shots_norm: list[dict[str, Any]] = []
+        for shot in doc.get("shots", []):
+            if not isinstance(shot, dict):
+                continue
+            item = dict(shot)
+            bid = str(item.get("beat_id") or "")
+            if bid and not item.get("video_filename"):
+                cand_mp4 = ep_out_dir / f"beat_{bid}_3d.mp4"
+                if cand_mp4.is_file():
+                    item["video_filename"] = cand_mp4.name
+                    item["video_path"] = str(cand_mp4)
+            if bid and not item.get("filename"):
+                cand_mid = ep_out_dir / f"beat_{bid}_mid.png"
+                cand_png = ep_out_dir / f"beat_{bid}_3d.png"
+                if cand_mid.is_file():
+                    item["filename"] = cand_mid.name
+                    item["media_path"] = str(cand_mid)
+                elif cand_png.is_file():
+                    item["filename"] = cand_png.name
+                    item["media_path"] = str(cand_png)
+            shots_norm.append(item)
+        if shots_norm:
+            doc["shots"] = shots_norm
+        return doc
+
+    # Fallback discovery when external Blender script emitted files directly without result JSON
+    discovered: list[dict[str, Any]] = []
+    for shot in payload.get("shots", []):
+        if not isinstance(shot, dict):
+            continue
+        bid = str(shot.get("beat_id") or "")
+        if not bid:
+            continue
+        mp4 = ep_out_dir / f"beat_{bid}_3d.mp4"
+        mid = ep_out_dir / f"beat_{bid}_mid.png"
+        png = ep_out_dir / f"beat_{bid}_3d.png"
+        if mp4.is_file() or mid.is_file() or png.is_file():
+            entry: dict[str, Any] = {"beat_id": bid}
+            if mp4.is_file():
+                entry["video_filename"] = mp4.name
+                entry["video_path"] = str(mp4)
+                entry["video_sha256"] = _sha256_file(mp4)
+                entry["render_mode"] = "animation"
+            img = mid if mid.is_file() else (png if png.is_file() else None)
+            if img is not None:
+                entry["filename"] = img.name
+                entry["media_path"] = str(img)
+                entry["sha256"] = _sha256_file(img)
+            discovered.append(entry)
 
     fallback_doc = {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "status": "ok",
         "episode_id": episode_id,
-        "shot_count": 0,
-        "shots": [],
+        "shot_count": len(discovered),
+        "shots": discovered,
         "license_code": "ORIGINAL",
     }
     _atomic_write_json(result_path, fallback_doc)

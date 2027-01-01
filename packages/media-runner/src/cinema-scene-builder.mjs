@@ -217,6 +217,7 @@ export function buildCinemaBeatSceneHtml({
   totalBeats = 12,
   blenderImageDataUri = null,
   bgDataUri = null,
+  omitSubtitle = false,
 }) {
   const width = Number(job.width || 1080);
   const height = Number(job.height || 1920);
@@ -255,6 +256,15 @@ export function buildCinemaBeatSceneHtml({
     ? "position:absolute;left:120px;width:740px;top:1035px;max-height:210px;text-align:center;"
     : "position:absolute;left:180px;right:180px;bottom:76px;max-height:175px;text-align:center;";
 
+  const subtitleOverlayLines = omitSubtitle
+    ? []
+    : [
+        '  <div class="subtitle-scrim"></div>',
+        '  <div class="kinetic-subtitle" data-safe-zone="shorts">',
+        `    <p class="sub-line">${lead ? `${escapeHtml(lead)} ` : ""}<span class="sub-accent">${escapeHtml(highlight)}</span></p>`,
+        "  </div>",
+      ];
+
   return [
     "<!doctype html>",
     '<html lang="en">',
@@ -272,13 +282,10 @@ export function buildCinemaBeatSceneHtml({
     `    .sub-accent{color:${accent}}`,
     "  </style>",
     "</head>",
-    `<body data-cinema-style="${escapeHtml(effectiveStyle)}" data-has-blender="${blenderImageDataUri ? "true" : "false"}" data-beat-index="${beatIndex}" data-total-beats="${totalBeats}">`,
+    `<body data-cinema-style="${escapeHtml(effectiveStyle)}" data-has-blender="${blenderImageDataUri ? "true" : "false"}" data-omit-subtitle="${omitSubtitle ? "true" : "false"}" data-beat-index="${beatIndex}" data-total-beats="${totalBeats}">`,
     `  ${visualLayer}`,
     '  <div class="cinema-vignette"></div>',
-    '  <div class="subtitle-scrim"></div>',
-    '  <div class="kinetic-subtitle" data-safe-zone="shorts">',
-    `    <p class="sub-line">${lead ? `${escapeHtml(lead)} ` : ""}<span class="sub-accent">${escapeHtml(highlight)}</span></p>`,
-    "  </div>",
+    ...subtitleOverlayLines,
     "</body>",
     "</html>",
   ].join("\n");

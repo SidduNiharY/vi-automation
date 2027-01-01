@@ -4,3 +4,4 @@ kokoro-onnx==0.4.9
 onnxruntime==1.21.1
 soundfile==0.13.1
 numpy==2.2.4
+faster-whisper==1.1.1

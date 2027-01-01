@@ -43,11 +43,13 @@ import {
   buildCinemaBeatSceneHtml,
 } from "../src/cinema-scene-builder.mjs";
 import {
+  buildAnimatedClipNormArgs,
   buildBeatClipArgs,
   buildClipsCompositeArgs,
   buildMasterCompositeArgs,
   buildOfflineBeatSceneHtml,
   buildReviewProxyArgs,
+  buildWordSyncedAssSubtitle,
 } from "../render-worker.mjs";
 import "../assets/vendor/d3-geo-topojson.js";
 
@@ -468,4 +470,85 @@ test("render-worker builds zero-slideshow cinema HTML and bounded-thread 60fps F
   assert.equal(proxyCmd.args[proxyCmd.args.indexOf("-filter_threads") + 1], "1");
   assert.ok(proxyCmd.args.includes("+faststart"));
   assert.match(proxyCmd.args[proxyCmd.args.indexOf("-vf") + 1], /scale=720:1280/);
+});
+
+test("Phase 13 word-synced ASS karaoke captions, omitSubtitle, and animated 3D clip norm", () => {
+  // 1. Word-synced ASS captions stay strictly inside 9:16 safe zone with 3-word karaoke chunks
+  const ass = buildWordSyncedAssSubtitle(
+    [
+      {
+        beat_id: "beat-01",
+        narration: "One loose turbine blade shatters the core.",
+        start_ms: 0,
+        end_ms: 2100,
+        word_timestamps: [
+          { word: "One", start_ms: 0, end_ms: 280 },
+          { word: "loose", start_ms: 280, end_ms: 560 },
+          { word: "turbine", start_ms: 560, end_ms: 920 },
+          { word: "blade", start_ms: 920, end_ms: 1240 },
+          { word: "shatters", start_ms: 1240, end_ms: 1680 },
+          { word: "the", start_ms: 1680, end_ms: 1840 },
+          { word: "core.", start_ms: 1840, end_ms: 2100 },
+        ],
+      },
+    ],
+    1080,
+    1920,
+  );
+  assert.ok(ass && ass.assText, "Expected ASS subtitle payload to be generated");
+  assert.equal(ass.eventCount, 7);
+  assert.ok(ass.marginV >= 672, `Expected MarginV >= 672 for vertical safe zone, got ${ass.marginV}`);
+  assert.doesNotMatch(ass.assText, /https?:\/\//i);
+  assert.match(ass.assText, /Liberation Sans/);
+  // Style line enforces MarginL=120, MarginR=192, MarginV >= 672 (y <= 1248 safe zone)
+  assert.match(ass.assText, /Style: CinemaCap,Liberation Sans,58,.*,120,192,720,1/);
+  assert.match(ass.assText, /Dialogue: 0,0:00:00\.00,0:00:00\.28,CinemaCap,,0,0,0,,/);
+  assert.match(ass.assText, /One\{\\c&H00FFFFFF&\} loose turbine/);
+
+  // 2. omitSubtitle removes baked HTML subtitle to prevent double captions when ASS is active
+  const cleanHtml = buildCinemaBeatSceneHtml({
+    beat: {
+      beat_id: "beat-01",
+      narration: "One loose turbine blade shatters the core.",
+      on_screen_caption: "TURBINE SHATTERS",
+    },
+    job: {
+      episode_id: "ep-20261231-p13",
+      studio_style: "zack_3d",
+      width: 1080,
+      height: 1920,
+    },
+    beatIndex: 0,
+    totalBeats: 12,
+    omitSubtitle: true,
+  });
+  assert.match(cleanHtml, /data-omit-subtitle="true"/);
+  assert.doesNotMatch(cleanHtml, /<div class="kinetic-subtitle">/);
+
+  // 3. Animated Blender .mp4 clip normalization to 60fps CFR bounded threads
+  const animCmd = buildAnimatedClipNormArgs({
+    inputVideoPath: "/tmp/beat_beat-01_3d.mp4",
+    outputClipPath: "/tmp/clip_0.mp4",
+    durationSec: 2.5,
+    width: 1080,
+    height: 1920,
+    fps: 60,
+  });
+  assert.equal(animCmd.args[animCmd.args.indexOf("-threads") + 1], "2");
+  assert.equal(animCmd.args[animCmd.args.indexOf("-filter_threads") + 1], "1");
+  assert.match(animCmd.args[animCmd.args.indexOf("-vf") + 1], /fps=60/);
+  assert.match(animCmd.args[animCmd.args.indexOf("-vf") + 1], /vignette=/);
+
+  // 4. Clips composite attaches ass= filter when assSubtitlePath is supplied
+  const assComposite = buildClipsCompositeArgs({
+    clipPaths: ["/tmp/clip_0.mp4", "/tmp/clip_1.mp4"],
+    clipDurations: [2.5, 2.5],
+    narrationWavPath: "/tmp/mixed_master.wav",
+    masterMp4Path: "/tmp/short_9x16_master.mp4",
+    fps: 60,
+    audioAlreadyMastered: true,
+    assSubtitlePath: "/tmp/captions.ass",
+  });
+  const fc = assComposite.args[assComposite.args.indexOf("-filter_complex") + 1];
+  assert.match(fc, /ass='\/tmp\/captions\.ass'/);
 });

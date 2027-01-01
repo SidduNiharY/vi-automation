@@ -39,6 +39,7 @@ import type {
   EditableStoryBeatDraft,
   GenerationJobSummary,
   GenerationRecipe,
+  GenrePackId,
   HookCandidateOption,
   ProductionMode,
   StudioStyleId,
@@ -75,8 +76,8 @@ const SUGGESTION_GROUPS: {
   },
   {
     id: "techradar_vault",
-    label: "Your Tech Notes",
-    helper: "Verified topics from your personal notes",
+    label: "TechRadar Vault",
+    helper: "Verified notes from your Second Brain vault",
     icon: BookOpen,
   },
   {
@@ -215,6 +216,39 @@ const STUDIO_STYLE_CARDS: {
   },
 ];
 
+const GENRE_PACK_OPTIONS: {
+  id: GenrePackId;
+  label: string;
+  hint: string;
+}[] = [
+  { id: "auto", label: "Auto Detect", hint: "Picks the best 3D rig automatically" },
+  {
+    id: "medical-anatomy",
+    label: "Medical / Anatomy",
+    hint: "Clinical lighting, macro lens & organ cutaways",
+  },
+  {
+    id: "mechanical-engineering",
+    label: "Engineering / Cutaway",
+    hint: "Brushed metal HDRI, exploded parts & gears",
+  },
+  {
+    id: "space-physics",
+    label: "Space & Physics",
+    hint: "Deep void rim light, orbital sweeps & particles",
+  },
+  {
+    id: "cs-systems-ai",
+    label: "CS & AI Systems",
+    hint: "Translucent tiers & glowing data packet flows",
+  },
+  {
+    id: "history-diorama",
+    label: "History Diorama",
+    hint: "Tilt-shift tabletop miniature with warm key light",
+  },
+];
+
 const CRITIC_WIDTH_CLASS: Record<number, string> = {
   0: "w-0",
   10: "w-[10%]",
@@ -329,6 +363,7 @@ export function ConceptStudio({
       initialConcepts[0]?.channelProfileId ?? "tech_ai_explainers",
     targetFormat: "short_9x16",
     studioStyle: "auto_mix",
+    genrePack: "auto",
     productionMode: "preview_first",
     styleKit: "cobalt-studio",
     voiceCast: "multi_speaker_cast",
@@ -529,9 +564,14 @@ export function ConceptStudio({
   }
 
   function buildApiRecipePayload() {
+    const resolvedGenrePack =
+      recipe.genrePack && recipe.genrePack !== "auto"
+        ? recipe.genrePack
+        : undefined;
     return {
       ...recipe,
       studio_style: recipe.studioStyle,
+      genre_pack: resolvedGenrePack,
       production_mode: recipe.productionMode,
       target_format: recipe.targetFormat,
       style_kit: recipe.styleKit,
@@ -1045,9 +1085,19 @@ export function ConceptStudio({
                     }
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-medium text-studio-accent-text">
-                        {card.freshnessLabel}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-medium text-studio-accent-text truncate">
+                          {card.freshnessLabel}
+                        </span>
+                        {card.sourceKind === "techradar_vault" && (
+                          <span
+                            data-testid="second-brain-badge"
+                            className="studio-pill-safe text-[10px] py-0 px-1.5 shrink-0"
+                          >
+                            Second Brain
+                          </span>
+                        )}
+                      </div>
                       {isSelected && (
                         <CheckCircle2
                           className="h-4 w-4 text-studio-accent-text shrink-0"
@@ -1151,6 +1201,51 @@ export function ConceptStudio({
               })}
             </div>
           </div>
+
+          {/* 3D Scene Pack Selector (shown for 3D / Auto-Mix / Mystery styles) */}
+          {(recipe.studioStyle === "auto_mix" ||
+            recipe.studioStyle === "zack_3d" ||
+            recipe.studioStyle === "fern_mystery") && (
+            <div className="space-y-2.5" data-testid="genre-pack-selector">
+              <div>
+                <h3 className="text-sm font-semibold text-studio-ink">
+                  3D Scene Pack (Optional)
+                </h3>
+                <p className="text-xs text-studio-muted">
+                  Choose a Blender 3D lighting, lens, and cutaway kit — or leave
+                  on Auto Detect
+                </p>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {GENRE_PACK_OPTIONS.map((pack) => {
+                  const active = (recipe.genrePack ?? "auto") === pack.id;
+                  return (
+                    <button
+                      key={pack.id}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={`genre-pack-${pack.id}`}
+                      onClick={() =>
+                        setRecipe((prev) => ({ ...prev, genrePack: pack.id }))
+                      }
+                      className={
+                        active
+                          ? "text-left rounded-xl border-2 border-studio-accent bg-studio-accent/10 p-3 space-y-1 transition-all"
+                          : "text-left rounded-xl border border-studio-border bg-studio-elevated p-3 hover:bg-studio-hover space-y-1 transition-all"
+                      }
+                    >
+                      <p className="text-xs font-semibold text-studio-ink">
+                        {pack.label}
+                      </p>
+                      <p className="text-[11px] text-studio-muted leading-snug">
+                        {pack.hint}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Video Length Cards */}
           <div className="space-y-2.5">
