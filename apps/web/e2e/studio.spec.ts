@@ -158,8 +158,19 @@ test.describe("V&I Creator Studio Live E2E Verification Suite (U31)", () => {
     await topicInput.fill("How a 6 GB Laptop Renders 60fps AI Videos Locally");
     await page.getByTestId("wizard-btn-next").click();
 
-    // Step 2: Studio Style, 3D Scene Pack, Video Length, Creation Mode & Voice
+    // Step 2: Featured 3D Explainer / Character Story cards + Stage 3D Presets + 3D Scene Pack
     await expect(page.getByTestId("wizard-step-2")).toBeVisible();
+    await expect(page.getByTestId("studio-style-explainer_3d")).toBeVisible();
+    await expect(
+      page.getByTestId("studio-style-character_story_3d"),
+    ).toBeVisible();
+    await page.getByTestId("studio-style-explainer_3d").click();
+    await expect(page.getByTestId("cast-preset-selector")).toBeVisible();
+    await expect(page.getByTestId("starting-set-selector")).toBeVisible();
+    await expect(page.getByTestId("caption-style-selector")).toBeVisible();
+    await expect(page.getByTestId("diegetic-brand-input")).toBeVisible();
+    await page.getByTestId("diegetic-brand-input").fill("V&I");
+
     await expect(page.getByTestId("studio-style-zack_3d")).toBeVisible();
     await page.getByTestId("studio-style-zack_3d").click();
     await expect(page.getByTestId("studio-style-zack_3d")).toHaveAttribute(

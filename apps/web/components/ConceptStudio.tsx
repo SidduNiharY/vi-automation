@@ -33,6 +33,8 @@ import {
   formatStudioStyleLabel,
 } from "@/lib/bff/job-progress";
 import type {
+  CaptionStyleId,
+  CastPresetId,
   ChannelProfileId,
   ConceptCard,
   ConceptSourceKind,
@@ -42,6 +44,7 @@ import type {
   GenrePackId,
   HookCandidateOption,
   ProductionMode,
+  StartingSetId,
   StudioStyleId,
   ViralCriticBreakdown,
 } from "@/lib/bff/studio-data";
@@ -182,8 +185,23 @@ const STUDIO_STYLE_CARDS: {
   id: StudioStyleId;
   title: string;
   desc: string;
+  featured?: boolean;
   icon: typeof Sparkles;
 }[] = [
+  {
+    id: "explainer_3d",
+    title: "3D Explainer (Zack D. Style)",
+    desc: "Full-motion 3D maps, props, ticking branded clocks & animated actors",
+    featured: true,
+    icon: Box,
+  },
+  {
+    id: "character_story_3d",
+    title: "3D Character Story (His Story Style)",
+    desc: "2 rigged 3D characters with lip-synced acting, furnished rooms & handoffs",
+    featured: true,
+    icon: Users,
+  },
   {
     id: "auto_mix",
     title: "Auto-Mix Studio",
@@ -192,9 +210,9 @@ const STUDIO_STYLE_CARDS: {
   },
   {
     id: "zack_3d",
-    title: "3D Explainer (Zack D. Style)",
+    title: "3D Cutaway Classic",
     desc: "Fast 2s cuts, studio 3D cutaways & punchy sound effects",
-    icon: Box,
+    icon: Clapperboard,
   },
   {
     id: "fern_mystery",
@@ -214,6 +232,28 @@ const STUDIO_STYLE_CARDS: {
     desc: "Dramatic illustrated 3D parallax & multi-character acting",
     icon: Film,
   },
+];
+
+const CAST_PRESET_OPTIONS: { id: CastPresetId; label: string; hint: string }[] = [
+  { id: "auto", label: "Auto from Story", hint: "Matches characters to your script" },
+  { id: "solo_host", label: "Solo Host", hint: "One stylized 3D host on screen" },
+  { id: "duo_story", label: "Couple / Duo", hint: "Two characters talking & acting together" },
+  { id: "explainer_mannequin", label: "Explainer Mannequin", hint: "Clean figure for science & what-if demos" },
+];
+
+const STARTING_SET_OPTIONS: { id: StartingSetId; label: string }[] = [
+  { id: "auto", label: "Auto from Story" },
+  { id: "set_living_room_warm", label: "Living Room (Warm)" },
+  { id: "set_airplane_cabin", label: "Airplane Cabin" },
+  { id: "set_world_map_aerial", label: "3D World Map" },
+  { id: "set_office_desk", label: "Office Desk" },
+  { id: "set_street_sidewalk", label: "Street Sidewalk" },
+  { id: "set_studio_limbo", label: "Clinical Studio" },
+];
+
+const CAPTION_STYLE_OPTIONS: { id: CaptionStyleId; label: string; hint: string }[] = [
+  { id: "shorts_clean", label: "Clean White Outlined", hint: "Solid bold white text above phone buttons" },
+  { id: "karaoke_gold", label: "Karaoke Highlight", hint: "Word-by-word highlighted studio captions" },
 ];
 
 const GENRE_PACK_OPTIONS: {
@@ -362,8 +402,12 @@ export function ConceptStudio({
     channelProfileId:
       initialConcepts[0]?.channelProfileId ?? "tech_ai_explainers",
     targetFormat: "short_9x16",
-    studioStyle: "auto_mix",
+    studioStyle: "explainer_3d",
     genrePack: "auto",
+    castPreset: "auto",
+    startingSet: "auto",
+    captionStyle: "shorts_clean",
+    diegeticBrandText: "",
     productionMode: "preview_first",
     styleKit: "cobalt-studio",
     voiceCast: "multi_speaker_cast",
@@ -568,10 +612,19 @@ export function ConceptStudio({
       recipe.genrePack && recipe.genrePack !== "auto"
         ? recipe.genrePack
         : undefined;
+    const isStage3d =
+      recipe.studioStyle === "explainer_3d" ||
+      recipe.studioStyle === "character_story_3d";
+    const resolvedBrand = (recipe.diegeticBrandText ?? "").trim().slice(0, 24);
     return {
       ...recipe,
       studio_style: recipe.studioStyle,
       genre_pack: resolvedGenrePack,
+      cast_preset: recipe.castPreset ?? "auto",
+      starting_set: recipe.startingSet ?? "auto",
+      caption_style:
+        recipe.captionStyle ?? (isStage3d ? "shorts_clean" : "karaoke_gold"),
+      diegetic_brand_text: resolvedBrand || undefined,
       production_mode: recipe.productionMode,
       target_format: recipe.targetFormat,
       style_kit: recipe.styleKit,
@@ -1168,29 +1221,47 @@ export function ConceptStudio({
                     type="button"
                     aria-pressed={active}
                     data-testid={`studio-style-${styleOpt.id}`}
-                    onClick={() =>
+                    onClick={() => {
+                      const nextIsStage3d =
+                        styleOpt.id === "explainer_3d" ||
+                        styleOpt.id === "character_story_3d";
                       setRecipe((prev) => ({
                         ...prev,
                         studioStyle: styleOpt.id,
-                      }))
-                    }
+                        captionStyle: nextIsStage3d
+                          ? "shorts_clean"
+                          : prev.captionStyle ?? "karaoke_gold",
+                        castPreset:
+                          styleOpt.id === "character_story_3d" &&
+                          prev.castPreset === "auto"
+                            ? "duo_story"
+                            : prev.castPreset ?? "auto",
+                      }));
+                    }}
                     className={
                       active
                         ? "text-left rounded-2xl border-2 border-studio-accent bg-studio-accent/10 p-4 space-y-2 transition-all"
                         : "text-left rounded-2xl border border-studio-border bg-studio-elevated p-4 hover:bg-studio-hover space-y-2 transition-all"
                     }
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <Icon
                         className="h-5 w-5 text-studio-accent-text"
                         aria-hidden="true"
                       />
-                      {active && (
-                        <CheckCircle2
-                          className="h-4 w-4 text-studio-accent-text"
-                          aria-hidden="true"
-                        />
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {styleOpt.featured && (
+                          <span className="studio-pill-safe text-[10px] py-0 px-1.5">
+                            Full 3D CGI
+                          </span>
+                        )}
+                        {active && (
+                          <CheckCircle2
+                            className="h-4 w-4 text-studio-accent-text"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </div>
                     </div>
                     <p className="text-sm font-semibold text-studio-ink">
                       {styleOpt.title}
@@ -1201,6 +1272,128 @@ export function ConceptStudio({
               })}
             </div>
           </div>
+
+          {/* Phase 14 3D Cast, Set, Captions & In-World Logo Quick Selectors */}
+          {(recipe.studioStyle === "explainer_3d" ||
+            recipe.studioStyle === "character_story_3d") && (
+            <div
+              data-testid="stage-3d-presets-panel"
+              className="studio-subcard p-4 sm:p-5 space-y-4"
+            >
+              <div>
+                <h3 className="text-sm font-semibold text-studio-ink">
+                  3D Stage Quick Presets
+                </h3>
+                <p className="text-xs text-studio-muted">
+                  Customize your 3D actors, starting room, caption look, and
+                  optional in-world logo
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-semibold text-studio-ink block">
+                    Cast
+                  </span>
+                  <span className="text-[11px] text-studio-muted block">
+                    Choose who acts out your story in 3D
+                  </span>
+                  <select
+                    data-testid="cast-preset-selector"
+                    value={recipe.castPreset ?? "auto"}
+                    onChange={(e) =>
+                      setRecipe((prev) => ({
+                        ...prev,
+                        castPreset: e.target.value as CastPresetId,
+                      }))
+                    }
+                    className="studio-input text-xs py-2"
+                  >
+                    {CAST_PRESET_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label} — {opt.hint}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-semibold text-studio-ink block">
+                    3D Set
+                  </span>
+                  <span className="text-[11px] text-studio-muted block">
+                    Starting room or environment for your first shot
+                  </span>
+                  <select
+                    data-testid="starting-set-selector"
+                    value={recipe.startingSet ?? "auto"}
+                    onChange={(e) =>
+                      setRecipe((prev) => ({
+                        ...prev,
+                        startingSet: e.target.value as StartingSetId,
+                      }))
+                    }
+                    className="studio-input text-xs py-2"
+                  >
+                    {STARTING_SET_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-semibold text-studio-ink block">
+                    Captions
+                  </span>
+                  <span className="text-[11px] text-studio-muted block">
+                    Clean solid white outlined text is default for 3D Shorts
+                  </span>
+                  <select
+                    data-testid="caption-style-selector"
+                    value={recipe.captionStyle ?? "shorts_clean"}
+                    onChange={(e) =>
+                      setRecipe((prev) => ({
+                        ...prev,
+                        captionStyle: e.target.value as CaptionStyleId,
+                      }))
+                    }
+                    className="studio-input text-xs py-2"
+                  >
+                    {CAPTION_STYLE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label} — {opt.hint}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-semibold text-studio-ink block">
+                    In-World Logo Text (Optional)
+                  </span>
+                  <span className="text-[11px] text-studio-muted block">
+                    Subtle text placed on 3D clocks or sweaters (max 24 chars)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    data-testid="diegetic-brand-input"
+                    value={recipe.diegeticBrandText ?? ""}
+                    onChange={(e) =>
+                      setRecipe((prev) => ({
+                        ...prev,
+                        diegeticBrandText: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g., V&I"
+                    className="studio-input text-xs py-2"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
 
           {/* 3D Scene Pack Selector (shown for 3D / Auto-Mix / Mystery styles) */}
           {(recipe.studioStyle === "auto_mix" ||

@@ -24,6 +24,11 @@ import {
   XCircle,
 } from "lucide-react";
 import { DiagramView } from "@/components/DiagramView";
+import {
+  fetchEpisodeStageBlocking,
+  formatBlockingToken,
+  type EpisodeStageBlocking,
+} from "@/lib/api-client";
 import type { LiveEpisode } from "@/lib/bff/server-client";
 import { formatStudioStyleLabel } from "@/lib/bff/job-progress";
 import {
@@ -47,6 +52,7 @@ export type ReviewWorkbenchCandidate = ReviewCandidate & {
 interface ReviewWorkbenchProps {
   initialCandidates: ReviewWorkbenchCandidate[];
   initialSelectedEpisodeId?: string;
+  initialBlockingByEpisode?: Record<string, EpisodeStageBlocking>;
 }
 
 interface ArmedTicketState {
@@ -113,6 +119,7 @@ const PLAIN_FEEDBACK_CHIPS: { tag: string; label: string }[] = [
 export function ReviewWorkbench({
   initialCandidates,
   initialSelectedEpisodeId,
+  initialBlockingByEpisode = {},
 }: ReviewWorkbenchProps) {
   const [candidates, setCandidates] =
     useState<ReviewWorkbenchCandidate[]>(initialCandidates);
@@ -171,10 +178,35 @@ export function ReviewWorkbench({
   const [episodeDiagrams, setEpisodeDiagrams] = useState<
     Record<string, DiagramSpec>
   >({});
+  const [episodeBlocking, setEpisodeBlocking] = useState<
+    Record<string, EpisodeStageBlocking | null>
+  >(initialBlockingByEpisode);
 
   const active =
     candidates.find((item) => item.episodeId === selectedId) ?? candidates[0];
   const activeEpisodeId = active?.episodeId ?? null;
+
+  useEffect(() => {
+    if (!activeEpisodeId) return;
+    if (Object.prototype.hasOwnProperty.call(episodeBlocking, activeEpisodeId)) {
+      return;
+    }
+
+    let cancelled = false;
+    async function loadBlocking() {
+      const blocking = await fetchEpisodeStageBlocking(activeEpisodeId!);
+      if (!cancelled) {
+        setEpisodeBlocking((prev) => ({
+          ...prev,
+          [activeEpisodeId!]: blocking,
+        }));
+      }
+    }
+    void loadBlocking();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEpisodeId, episodeBlocking]);
 
   useEffect(() => {
     if (!activeEpisodeId) return;
@@ -705,7 +737,7 @@ export function ReviewWorkbench({
                   aria-hidden="true"
                 />
               </summary>
-              <div className="mt-3 pt-3 border-t border-studio-border">
+              <div className="mt-3 pt-3 border-t border-studio-border space-y-5">
                 <DiagramView
                   spec={
                     episodeDiagrams[active.episodeId] ??
@@ -715,6 +747,88 @@ export function ReviewWorkbench({
                     })
                   }
                 />
+
+                {/* Shot-by-Shot 3D Blocking Table (Phase 14) */}
+                {episodeBlocking[active.episodeId] &&
+                  episodeBlocking[active.episodeId]!.shots.length > 0 && (
+                    <div
+                      data-testid="stage-blocking-table"
+                      className="space-y-2.5 pt-3 border-t border-studio-border"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-xs font-semibold text-studio-ink">
+                            Shot-by-Shot 3D Blocking
+                          </h3>
+                          <p className="text-[11px] text-studio-muted">
+                            Camera coverage, 3D sets, actor actions, and automated
+                            lip-sync per shot
+                          </p>
+                        </div>
+                        <span className="studio-pill-safe text-[11px]">
+                          {episodeBlocking[active.episodeId]!.shots.length} 3D Shots
+                        </span>
+                      </div>
+
+                      <div className="overflow-x-auto rounded-xl border border-studio-border bg-studio-panel">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-studio-border text-studio-muted bg-studio-elevated/60">
+                              <th className="py-2 pl-3 pr-2 font-medium">Shot</th>
+                              <th className="py-2 pr-3 font-medium">3D Set</th>
+                              <th className="py-2 pr-3 font-medium">Camera Angle</th>
+                              <th className="py-2 pr-3 font-medium">Character Action</th>
+                              <th className="py-2 pr-3 font-medium">Lip-Sync</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-studio-border text-studio-ink">
+                            {episodeBlocking[active.episodeId]!.shots.map((shot) => {
+                              const actionsSummary =
+                                shot.characters.length > 0
+                                  ? shot.characters
+                                      .map(
+                                        (ch) =>
+                                          `${formatBlockingToken(ch.rig)}: ${formatBlockingToken(ch.actionClip)}`,
+                                      )
+                                      .join(" · ")
+                                  : shot.props.length > 0
+                                    ? shot.props
+                                        .map((p) => formatBlockingToken(p.assetType))
+                                        .join(", ")
+                                    : "Establishing motion";
+                              return (
+                                <tr key={`${shot.beatId}-${shot.shotIndex}`}>
+                                  <td className="py-2 pl-3 pr-2 font-mono text-[11px] text-studio-muted whitespace-nowrap">
+                                    #{shot.shotIndex}
+                                  </td>
+                                  <td className="py-2 pr-3 font-medium whitespace-nowrap">
+                                    {formatBlockingToken(shot.setId)}
+                                  </td>
+                                  <td className="py-2 pr-3 text-studio-muted whitespace-nowrap">
+                                    {formatBlockingToken(shot.cameraShotType)}
+                                  </td>
+                                  <td className="py-2 pr-3 text-studio-muted">
+                                    {actionsSummary}
+                                  </td>
+                                  <td className="py-2 pr-3 whitespace-nowrap">
+                                    {shot.lipSyncActive ? (
+                                      <span className="studio-pill-safe text-[10px]">
+                                        Lip-Sync On
+                                      </span>
+                                    ) : (
+                                      <span className="studio-pill text-[10px]">
+                                        Action
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
               </div>
             </details>
           </div>

@@ -21,6 +21,13 @@ from vi_automation.pipeline.motion_grammar import (
     MotionPrimitiveId,
     select_genre_pack,
 )
+from vi_automation.pipeline.stage_blocking import (
+    SET_ANCHORS,
+    EpisodeBlockingDSL,
+    build_deterministic_stage_blocking,
+    sanitize_diegetic_brand_text,
+    validate_and_fix_blocking,
+)
 from vi_automation.pipeline.viral_critic import (
     PASS_SCORE_THRESHOLD,
     SLIDESHOW_VIOLATION_ENGINES,
@@ -34,6 +41,8 @@ logger = logging.getLogger("vi_automation.pipeline.cinema_director")
 
 StudioStyleId = Literal[
     "auto_mix",
+    "explainer_3d",
+    "character_story_3d",
     "zack_3d",
     "fern_mystery",
     "kurzgesagt_visual",
@@ -142,6 +151,50 @@ STUDIO_STYLE_BLUEPRINTS: dict[StudioStyleId, StudioStyleBlueprint] = {
         ),
         accent_color="#F59E0B",
         lighting_mood="high_contrast_studio",
+    ),
+    "explainer_3d": StudioStyleBlueprint(
+        style_id="explainer_3d",
+        display_name="3D Explainer (@zackdfilms Style)",
+        cut_cadence_sec=(2.0, 3.5),
+        lighting_stage="zack_clinical",
+        visual_engine_mix=("blender_3d",),
+        voice_direction=(
+            "Conversational 140-160 WPM physical what-if explainer: vivid, concrete, zero jargon."
+        ),
+        score_track="score_zack_pulse",
+        sfx_palette=(
+            "hook_riser",
+            "whoosh_fast",
+            "impact_sub",
+            "ui_pop",
+            "tension_tick",
+            "swoosh_cut",
+            "bass_drop",
+        ),
+        accent_color="#38BDF8",
+        lighting_mood="clean_studio",
+    ),
+    "character_story_3d": StudioStyleBlueprint(
+        style_id="character_story_3d",
+        display_name="3D Character Story (@HisYTStory Style)",
+        cut_cadence_sec=(2.0, 3.5),
+        lighting_stage="fern_mystery",
+        visual_engine_mix=("blender_3d",),
+        voice_direction=(
+            "Conversational 140-160 WPM 1st-person narrative with lively 2-character dialogue."
+        ),
+        score_track="score_kurzgesagt_wonder",
+        sfx_palette=(
+            "hook_riser",
+            "ui_pop",
+            "whoosh_soft",
+            "heartbeat_thud",
+            "reveal_chime",
+            "impact_sub",
+            "swoosh_cut",
+        ),
+        accent_color="#F59E0B",
+        lighting_mood="warm_indoor",
     ),
     "zack_3d": StudioStyleBlueprint(
         style_id="zack_3d",
@@ -1105,6 +1158,7 @@ class CinemaWritersRoom:
         user_prompt: str,
         timeout_s: float = 180.0,
         keep_alive: str | int | None = None,
+        response_format: str | dict[str, Any] = "json",
     ) -> dict[str, Any] | None:
         effective_keep_alive: str | int = (
             keep_alive
@@ -1114,7 +1168,7 @@ class CinemaWritersRoom:
         payload: dict[str, Any] = {
             "model": model,
             "stream": False,
-            "format": "json",
+            "format": response_format,
             "think": False,
             "keep_alive": effective_keep_alive,
             "messages": [
@@ -1239,12 +1293,45 @@ class CinemaWritersRoom:
             target_beats_range = "12" if target_format == "short_9x16" else "24"
             cadence_low, cadence_high = blueprint.cut_cadence_sec
             narration_word_guide = (
-                "10-14 crisp spoken English words (keeps 12 beats inside 42-58s Shorts window)"
-                if target_format == "short_9x16"
-                else "14-20 crisp spoken English words"
+                "7-14 conversational spoken English words @ 140-160 WPM (concrete physical "
+                "actions, zero jargon)"
+                if style in {"explainer_3d", "character_story_3d"}
+                else (
+                    "10-14 crisp spoken English words (keeps 12 beats inside 42-58s Shorts window)"
+                    if target_format == "short_9x16"
+                    else "14-20 crisp spoken English words"
+                )
             )
 
+            style_story_directives: dict[StudioStyleId, str] = {
+                "explainer_3d": (
+                    "Conversational @zackdfilms 140-160 WPM style: every 7-14 word beat depicts "
+                    "a concrete 'what-if' physical action (maps, flying jets, ticking clocks, "
+                    "characters demonstrating on props, zero academic jargon)."
+                ),
+                "character_story_3d": (
+                    "Conversational @HisYTStory 140-160 WPM style: 1st-person narrative mixed "
+                    "with lively 2-speaker narrator/challenger dialogue and concrete physical "
+                    "actions (handing gifts, reacting in shock, surprising each other, sharp twist "
+                    "payoff, zero AI clichés)."
+                ),
+                "zack_3d": "Tight causal 3D mechanism explainer with clinical pacing.",
+                "fern_mystery": "Moody investigative mystery progression with concrete clues.",
+                "kurzgesagt_visual": "Scale-shifting visual metaphor storytelling.",
+                "cinematic_thriller": "Suspenseful thriller arc with sharp twist payoff.",
+                "auto_mix": "High-retention visual storytelling with crisp causal progression.",
+            }
+            style_story_guide = style_story_directives[style]
+
             style_art_guides: dict[StudioStyleId, str] = {
+                "explainer_3d": (
+                    "Clean full-motion 3D CGI studio render (@zackdfilms aesthetic), physical "
+                    "props, crisp global illumination, articulated 3D host"
+                ),
+                "character_story_3d": (
+                    "Warm stylized 3D CGI living-room character film (@HisYTStory aesthetic), "
+                    "two consistent rigged 3D characters, expressive faces, soft warm interior"
+                ),
                 "zack_3d": (
                     "Clean 3D Pixar-grade clinical studio cutaway render, soft global "
                     "illumination, glossy translucent anatomical/mechanical cutaway, crisp DoF"
@@ -1274,7 +1361,9 @@ class CinemaWritersRoom:
             arc_json = self._chat_json(
                 model=active_director,
                 system_prompt=(
-                    "You are an elite viral YouTube cinema showrunner (Fern / LEMMiNO / Zack D.). "
+                    "You are an elite viral YouTube cinema showrunner (Fern / LEMMiNO / Zack D. "
+                    "/ His Story). "
+                    f"{style_story_guide} "
                     "Write a gripping, SPECIFIC, concrete story with real dates, physical details, "
                     "sensory tension, and an unforgettable twist. Output strict JSON with keys: "
                     "'premise', 'continuity_bible' ({protagonist_or_subject, "
@@ -1494,3 +1583,117 @@ class CinemaWritersRoom:
             if self.use_warm_session:
                 for loaded in sorted(loaded_models):
                     self.unload_model(loaded)
+
+    def compile_stage_blocking(
+        self,
+        *,
+        episode_id: str,
+        title: str,
+        studio_style: str,
+        beats: list[dict[str, Any]],
+        beat_timings: list[dict[str, Any]],
+        cast_preset: str = "auto",
+        starting_set: str = "auto",
+        diegetic_brand_text: str | None = None,
+        aspect_ratio: Literal["9:16", "16:9"] = "9:16",
+        fps: int = 24,
+    ) -> EpisodeBlockingDSL:
+        """Compile audio-locked `EpisodeBlockingDSL` via Ollama Structured Outputs (Phase 14)."""
+        fallback = build_deterministic_stage_blocking(
+            episode_id=episode_id,
+            title=title,
+            studio_style=studio_style,
+            beats=beats,
+            beat_timings=beat_timings,
+            cast_preset=cast_preset,
+            starting_set=starting_set,
+            diegetic_brand_text=diegetic_brand_text,
+            aspect_ratio=aspect_ratio,
+            fps=fps,
+        )
+        if not self._can_call_ollama():
+            return fallback
+
+        showrunner_model, _critic_model = self.resolve_models()
+        schema = EpisodeBlockingDSL.model_json_schema()
+        brand_clean = sanitize_diegetic_brand_text(diegetic_brand_text)
+        anchors_summary = {k: list(v) for k, v in SET_ANCHORS.items()}
+        beat_summaries = [
+            {
+                "beat_id": str(b.get("beat_id") or f"beat-{i + 1:02d}"),
+                "speaker_id": str(b.get("speaker_id") or "narrator"),
+                "narration": str(b.get("narration") or "")[:240],
+                "start_s": fallback.shots[i].start_s if i < len(fallback.shots) else 0.0,
+                "end_s": fallback.shots[i].end_s if i < len(fallback.shots) else 2.8,
+            }
+            for i, b in enumerate(beats[:16])
+            if isinstance(b, dict)
+        ]
+
+        system_prompt = (
+            "You are a 3D CGI cinematography & stage director for YouTube Shorts. "
+            "Output ONLY valid JSON matching the EpisodeBlockingDSL JSON schema. "
+            "RULES: (1) NEVER output raw XYZ coordinates — use ONLY valid named position_anchor "
+            "values for each shot's set_id. (2) NEVER repeat the same (camera_shot_type, "
+            "focus_target) on consecutive shots. (3) For character_story_3d dialogue, keep two "
+            "consistent characters (char_a, char_b) with speaks=true on the active speaker, "
+            "alternating ots_right / ots_left / close_up_face (180-deg rule), and set "
+            "audio_track_ref to 'beat_<beat_id>.wav'. (4) Keep exact start_s/end_s timings."
+        )
+        user_prompt = (
+            f"episode_id: {episode_id}\n"
+            f"title: {title}\n"
+            f"studio_style: {studio_style}\n"
+            f"cast_preset: {cast_preset}\n"
+            f"starting_set: {starting_set}\n"
+            f"diegetic_brand_text: {brand_clean or 'None'}\n"
+            f"aspect_ratio: {aspect_ratio} ({fallback.width}x{fallback.height} @ {fps}fps)\n"
+            f"Valid SET_ANCHORS: {json.dumps(anchors_summary)}\n"
+            f"Audio-locked beats ({len(beat_summaries)} shots): {json.dumps(beat_summaries)}"
+        )
+
+        loaded_models: set[str] = set()
+        try:
+            candidates = [showrunner_model]
+            if showrunner_model != "qwen3.5:4b":
+                candidates.append("qwen3.5:4b")
+
+            for model_name in candidates:
+                loaded_models.add(model_name)
+                raw = self._chat_json(
+                    model=model_name,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    timeout_s=180.0 if model_name == showrunner_model else 120.0,
+                    keep_alive=0,
+                    response_format=schema,
+                )
+                if not isinstance(raw, dict):
+                    continue
+                try:
+                    parsed = EpisodeBlockingDSL.model_validate(
+                        {
+                            **raw,
+                            "schema_version": "3.0",
+                            "episode_id": episode_id,
+                            "title": title.strip() or fallback.title,
+                            "studio_style": studio_style,
+                            "aspect_ratio": aspect_ratio,
+                            "width": fallback.width,
+                            "height": fallback.height,
+                            "fps": fps,
+                            "render_mode": "stage_3d",
+                        }
+                    )
+                    if len(parsed.shots) >= max(1, min(len(fallback.shots), 2)):
+                        return validate_and_fix_blocking(parsed)
+                except Exception as exc:
+                    logger.warning(
+                        "Structured Outputs stage blocking failed validation on %s: %s",
+                        model_name,
+                        exc,
+                    )
+            return fallback
+        finally:
+            for loaded in sorted(loaded_models):
+                self.unload_model(loaded)
