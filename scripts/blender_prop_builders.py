@@ -408,15 +408,15 @@ def build_hero_prop(
         for sx in (-0.39, 0.39):
             bpy.ops.mesh.primitive_cylinder_add(
                 vertices=16,
-                radius=0.035,
-                depth=1.12,
-                location=(sx, -0.76, 0.68),
+                radius=0.032,
+                depth=0.90,
+                location=(sx, -0.76, 0.56),
                 rotation=(0.15, 0, 0),
             )
             parts.append(_finish(bpy, bpy.context.active_object, frame_m, parent=root))
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -0.82, 1.24))
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -0.82, 1.02))
         console = bpy.context.active_object
-        console.scale = (0.86, 0.26, 0.22)
+        console.scale = (0.84, 0.24, 0.18)
         console.rotation_euler = (math.radians(-28), 0, 0)
         bpy.ops.object.transform_apply(scale=True)
         parts.append(_finish(bpy, console, frame_m, parent=root, bevel=0.02))
@@ -427,10 +427,10 @@ def build_hero_prop(
                 bpy,
                 name=f"{prop_id}_Readout",
                 body=readout,
-                size=0.14,
+                size=0.13,
                 extrude=0.006,
                 mat=led_m,
-                location=(0.0, -0.72, 1.32),
+                location=(0.0, -0.72, 1.09),
                 rot_deg=(62.0, 0.0, 180.0),
                 parent=root,
             )

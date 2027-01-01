@@ -236,7 +236,7 @@ def _extract_caption_settings(job: GenerationJob, studio_style: str) -> tuple[st
         else ("shorts_clean" if is_stage else "karaoke_gold")
     )
     default_font = (
-        "Rubik ExtraBold"
+        "Rubik Black"
         if studio_style == "character_story_3d"
         else ("Montserrat ExtraBold" if studio_style == "explainer_3d" else "Liberation Sans")
     )

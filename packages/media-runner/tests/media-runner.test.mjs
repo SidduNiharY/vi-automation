@@ -616,17 +616,17 @@ test("Phase 14 ShortsClean white outlined ASS captions (Montserrat/Rubik, Margin
     prevEnd = endCs;
   }
 
-  // 2. character_story_3d defaults to Rubik ExtraBold, 1 word/chunk
+  // 2. character_story_3d defaults to Rubik Black, 1 word/chunk
   const storyAss = buildCleanShortsAssSubtitle(sampleBeats, {
     width: 1080,
     height: 1920,
     studioStyle: "character_story_3d",
   });
-  assert.equal(storyAss.fontName, "Rubik ExtraBold");
+  assert.equal(storyAss.fontName, "Rubik Black");
   assert.equal(storyAss.wordsPerChunk, 1);
   assert.match(
     storyAss.assText,
-    /Style: ShortsClean,Rubik ExtraBold,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H99000000,0,0,0,0,100,100,0,0,1,7\.5,3,2,192,192,680,1/,
+    /Style: ShortsClean,Rubik Black,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H99000000,0,0,0,0,100,100,0,0,1,7\.5,3,2,192,192,680,1/,
   );
   assert.equal(storyAss.eventCount, 6);
 

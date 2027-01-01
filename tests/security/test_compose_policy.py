@@ -309,7 +309,7 @@ def test_model_pull_profile_and_jarvis_ollama_override() -> None:
     )
     assert "Montserrat-ExtraBold.ttf" in renderer_df
     assert "d3ac6a843d3ba6d5cafd44cf39e437055c8aed7e261010f595f57d3c7b3e2c1b" in renderer_df
-    assert "Rubik-ExtraBold.ttf" in renderer_df
-    assert "b20d92699fb99df86b2271e956f2119d62c89fc0f479641cec980cdd293ea23d" in renderer_df
+    assert "Rubik-Black.ttf" in renderer_df
+    assert "81f87c2c738af16123b17e3b23d57de58fec0e90b4ed5cfd6306d027a648e858" in renderer_df
     assert "fc-cache -f" in renderer_df
     assert compose["services"]["vi-renderer"]["network_mode"] == "none"

@@ -310,7 +310,7 @@ def apply_nla_action_clip(
             slots = getattr(action, "slots", None)
             if slots and len(slots) > 0:
                 strip.action_slot = slots[0]
-    strip.blend_type = "MIX"
+    strip.blend_type = "COMBINE"
     strip.use_auto_blend = True
     strip.extrapolation = "HOLD_FORWARD"
     armature.animation_data.action = None
@@ -334,14 +334,14 @@ def apply_lipsync_and_expression(
     brow_l = char_handle.get("brow_l")
     brow_r = char_handle.get("brow_r")
 
-    # 1. Eyebrow emotion posture
+    # 1. Eyebrow emotion posture (upright armature space: +Z up, -Y forward)
     emo = emotion.strip().lower()
     dz, tilt_deg = EMOTION_BROW_PROFILES.get(emo, (0.0, 0.0))
     for brow, sign in ((brow_l, 1.0), (brow_r, -1.0)):
         if brow is None:
             continue
         bx, by, bz = brow.location
-        brow.location = (bx, by + dz, bz)
+        brow.location = (bx, by, bz + dz)
         brow.rotation_euler = (0.0, math.radians(tilt_deg * sign), 0.0)
         brow.keyframe_insert(data_path="location", frame=start_frame)
         brow.keyframe_insert(data_path="rotation_euler", frame=start_frame)

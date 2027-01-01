@@ -21,19 +21,19 @@ from typing import Any
 # Coordinates match `SET_ANCHORS` in `src/vi_automation/pipeline/stage_blocking.py`.
 SET_ANCHOR_TRANSFORMS: dict[str, dict[str, tuple[float, float, float, float]]] = {
     "set_living_room_warm": {
-        "sofa_left": (-0.62, 0.35, 0.0, 12.0),
-        "sofa_right": (0.62, 0.35, 0.0, -12.0),
-        "coffee_table_center": (0.0, -0.78, 0.56, 0.0),
+        "sofa_left": (-0.56, 0.05, 0.0, 18.0),
+        "sofa_right": (0.56, 0.05, 0.0, -18.0),
+        "coffee_table_center": (0.0, -0.82, 0.48, 0.0),
         "tree_corner": (-2.05, 1.85, 0.0, -35.0),
         "doorway_entry": (1.85, -1.55, 0.0, -135.0),
-        "room_center": (0.0, -0.35, 0.0, 0.0),
+        "room_center": (0.0, -0.20, 0.0, 0.0),
     },
     "set_airplane_cabin": {
-        "aisle_front": (0.0, 1.15, 0.0, 0.0),
-        "aisle_mid": (0.0, -0.15, 0.0, 0.0),
+        "aisle_front": (0.0, 1.05, 0.0, 0.0),
+        "aisle_mid": (0.0, -0.10, 0.0, 0.0),
         "seat_window_left": (-1.12, 0.15, 0.0, 75.0),
-        "wall_clock_mount": (0.0, 2.05, 1.62, 0.0),
-        "cabin_center": (0.0, 0.20, 0.0, 0.0),
+        "wall_clock_mount": (0.0, 2.05, 1.72, 0.0),
+        "cabin_center": (0.0, 0.15, 0.0, 0.0),
     },
     "set_world_map_aerial": {
         "globe_origin": (0.0, 0.0, 0.0, 0.0),
@@ -231,13 +231,29 @@ def _shade_smooth_and_assign(
 
 
 def _parent_to_bone(
-    obj: Any, armature: Any, bone_name: str, local_loc: tuple[float, float, float]
+    obj: Any,
+    armature: Any,
+    bone_name: str,
+    armature_loc: tuple[float, float, float],
+    armature_rot: tuple[float, float, float] = (0.0, 0.0, 0.0),
 ) -> None:
-    """Attach `obj` directly to `bone_name` of `armature` in pose-ready bone space."""
+    """Place `obj` at exact upright armature-space `(armature_loc, armature_rot)` on `bone_name`.
+
+    Blender `BONE` parenting positions children relative to the bone's TAIL in bone-local axes
+    (`+Y` along bone). Setting `matrix_parent_inverse` to the inverse of the bone-tail matrix
+    while `armature` is at identity makes `obj`'s rest-pose world transform equal its exact upright
+    armature-space `(armature_loc, armature_rot)` with zero 90-degree twist or detachment.
+    """
+    from mathutils import Matrix  # type: ignore[import-not-found]
+
+    bone = armature.data.bones[bone_name]
+    bone_tail_mat = bone.matrix_local @ Matrix.Translation((0.0, bone.length, 0.0))
+    obj.location = armature_loc
+    obj.rotation_euler = armature_rot
     obj.parent = armature
     obj.parent_type = "BONE"
     obj.parent_bone = bone_name
-    obj.location = local_loc
+    obj.matrix_parent_inverse = bone_tail_mat.inverted()
 
 
 def _create_empty(
@@ -299,11 +315,13 @@ def _try_import_optional_character_asset(
     hand_r = _create_empty(bpy, f"{char_id}_hand_R_socket", (0.28, -0.15, 0.98), size=0.08)
     hand_l = _create_empty(bpy, f"{char_id}_hand_L_socket", (-0.28, -0.15, 0.98), size=0.08)
     if "Hand_R" in armature.data.bones:
-        _parent_to_bone(hand_r, armature, "Hand_R", (0.0, 0.08, 0.0))
+        hr_tail = armature.data.bones["Hand_R"].tail_local
+        _parent_to_bone(hand_r, armature, "Hand_R", (hr_tail.x, hr_tail.y, hr_tail.z))
     else:
         hand_r.parent = armature
     if "Hand_L" in armature.data.bones:
-        _parent_to_bone(hand_l, armature, "Hand_L", (0.0, 0.08, 0.0))
+        hl_tail = armature.data.bones["Hand_L"].tail_local
+        _parent_to_bone(hand_l, armature, "Hand_L", (hl_tail.x, hl_tail.y, hl_tail.z))
     else:
         hand_l.parent = armature
     return {
@@ -379,12 +397,12 @@ def build_stylized_character(
     mouth_mat = _make_pbr_material(bpy, f"{char_id}_Mouth", spec["mouth_rgba"], roughness=0.35)
     teeth_mat = _make_pbr_material(bpy, f"{char_id}_Teeth", (0.96, 0.95, 0.92, 1.0), roughness=0.20)
 
-    # 1. Build humanoid ARMATURE with Mixamo-style hierarchy
+    # 1. Build humanoid ARMATURE at identity so every mesh attaches in exact armature space
     arm_data = bpy.data.armatures.new(f"{char_id}_ArmatureData")
     armature = bpy.data.objects.new(f"Char_{char_id}_Armature", arm_data)
     bpy.context.collection.objects.link(armature)
-    armature.location = location
-    armature.rotation_euler = (0.0, 0.0, math.radians(yaw_deg))
+    armature.location = (0.0, 0.0, 0.0)
+    armature.rotation_euler = (0.0, 0.0, 0.0)
 
     bpy.context.view_layer.objects.active = armature
     bpy.ops.object.mode_set(mode="EDIT")
@@ -403,6 +421,7 @@ def build_stylized_character(
             b.parent = eb[parent_name]
         return b
 
+    sh_x = sh_w / scale
     _add_bone("Hips", (0.0, 0.0, 0.92), (0.0, 0.0, 1.04))
     _add_bone("Spine", (0.0, 0.0, 1.04), (0.0, 0.0, 1.24), "Hips")
     _add_bone("Chest", (0.0, 0.0, 1.24), (0.0, 0.0, 1.44), "Spine")
@@ -410,18 +429,18 @@ def build_stylized_character(
     _add_bone("Head", (0.0, 0.0, 1.52), (0.0, 0.0, 1.76), "Neck")
 
     for side, sign in (("L", -1.0), ("R", 1.0)):
-        sx = sign * (sh_w / scale)
-        _add_bone(f"UpperArm_{side}", (sx, 0.0, 1.40), (sx + sign * 0.06, 0.0, 1.12), "Chest")
+        sx = sign * sh_x
+        _add_bone(f"UpperArm_{side}", (sx, 0.0, 1.40), (sx + sign * 0.05, 0.0, 1.12), "Chest")
         _add_bone(
             f"Forearm_{side}",
-            (sx + sign * 0.06, 0.0, 1.12),
-            (sx + sign * 0.08, -0.04, 0.86),
+            (sx + sign * 0.05, 0.0, 1.12),
+            (sx + sign * 0.06, -0.04, 0.86),
             f"UpperArm_{side}",
         )
         _add_bone(
             f"Hand_{side}",
-            (sx + sign * 0.08, -0.04, 0.86),
-            (sx + sign * 0.08, -0.06, 0.76),
+            (sx + sign * 0.06, -0.04, 0.86),
+            (sx + sign * 0.06, -0.06, 0.76),
             f"Forearm_{side}",
         )
         hx = sign * 0.11
@@ -442,7 +461,8 @@ def build_stylized_character(
         bone: str,
         *,
         size_xyz: tuple[float, float, float],
-        local_offset: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        arm_loc: tuple[float, float, float],
+        arm_rot_deg: tuple[float, float, float] = (0.0, 0.0, 0.0),
         mat: Any = top_mat,
         bevel: float = 0.0,
     ) -> Any:
@@ -461,34 +481,35 @@ def build_stylized_character(
             obj,
             armature,
             bone,
-            (local_offset[0] * scale, local_offset[1] * scale, local_offset[2] * scale),
+            (arm_loc[0] * scale, arm_loc[1] * scale, arm_loc[2] * scale),
+            tuple(math.radians(a) for a in arm_rot_deg),
         )
         parts.append(obj)
         return obj
 
-    # Torso, pelvis & optional festive sweater stripe / diegetic chest emblem
+    # Torso, pelvis & optional festive sweater stripe / diegetic chest emblem (upright +Z, front -Y)
     _add_part(
         "sphere",
         "Pelvis",
         "Hips",
-        size_xyz=(0.16, 0.12, 0.10),
-        local_offset=(0, -0.02, 0),
+        size_xyz=(0.165, 0.125, 0.115),
+        arm_loc=(0.0, 0.0, 0.95),
         mat=bot_mat,
     )
     _add_part(
         "cyl",
         "Waist",
         "Spine",
-        size_xyz=(0.145, 0.11, 0.24),
-        local_offset=(0, -0.10, 0),
+        size_xyz=(0.15, 0.115, 0.25),
+        arm_loc=(0.0, 0.0, 1.13),
         mat=top_mat,
     )
     chest_mesh = _add_part(
         "sphere",
         "Chest",
         "Chest",
-        size_xyz=(0.18, 0.13, 0.18),
-        local_offset=(0, -0.10, 0),
+        size_xyz=(0.195, 0.132, 0.185),
+        arm_loc=(0.0, 0.0, 1.33),
         mat=top_mat,
     )
     if palette.get("knit_stripe"):
@@ -496,8 +517,8 @@ def build_stylized_character(
             "cyl",
             "SweaterBand",
             "Chest",
-            size_xyz=(0.184, 0.134, 0.06),
-            local_offset=(0, -0.10, 0),
+            size_xyz=(0.198, 0.136, 0.065),
+            arm_loc=(0.0, 0.0, 1.29),
             mat=accent_mat,
         )
     if diegetic_brand_text:
@@ -510,35 +531,40 @@ def build_stylized_character(
             mat=accent_mat,
         )
         if emblem is not None:
-            emblem.rotation_euler = (math.pi / 2.0, 0.0, 0.0)
-            _parent_to_bone(emblem, armature, "Chest", (0.0, -0.08 * scale, -0.138 * scale))
+            _parent_to_bone(
+                emblem,
+                armature,
+                "Chest",
+                (0.0, -0.138 * scale, 1.35 * scale),
+                (math.pi / 2.0, 0.0, 0.0),
+            )
             parts.append(emblem)
 
     _add_part(
         "cyl",
         "Neck",
         "Neck",
-        size_xyz=(0.055, 0.055, 0.10),
-        local_offset=(0, -0.04, 0),
+        size_xyz=(0.056, 0.056, 0.11),
+        arm_loc=(0.0, 0.0, 1.49),
         mat=skin_mat,
     )
 
-    # Head with facial rig (eyes, pupils, animated eyelids, animated brows, articulated jaw/mouth)
+    # Head centered at z=1.635 with face facing -Y toward camera
     head_obj = _add_part(
         "sphere",
         "Head",
         "Head",
-        size_xyz=(0.118, 0.126, 0.136),
-        local_offset=(0, -0.11, 0),
+        size_xyz=(0.118, 0.126, 0.138),
+        arm_loc=(0.0, 0.0, 1.635),
         mat=skin_mat,
     )
-    # Ears & nose
+    # Nose & Ears
     _add_part(
         "sphere",
         "Nose",
         "Head",
-        size_xyz=(0.018, 0.024, 0.024),
-        local_offset=(0, -0.11, -0.122),
+        size_xyz=(0.017, 0.024, 0.024),
+        arm_loc=(0.0, -0.125, 1.622),
         mat=skin_mat,
     )
     for side, sign in (("L", -1.0), ("R", 1.0)):
@@ -547,17 +573,16 @@ def build_stylized_character(
             f"Ear_{side}",
             "Head",
             size_xyz=(0.018, 0.024, 0.032),
-            local_offset=(sign * 0.116, -0.11, 0.0),
+            arm_loc=(sign * 0.118, 0.0, 1.635),
             mat=skin_mat,
         )
-        # Eye socket (sclera + iris + pupil)
-        ex = sign * 0.043
+        ex = sign * 0.044
         _add_part(
             "sphere",
             f"EyeWhite_{side}",
             "Head",
-            size_xyz=(0.024, 0.020, 0.024),
-            local_offset=(ex, -0.085, -0.105),
+            size_xyz=(0.024, 0.018, 0.024),
+            arm_loc=(ex, -0.105, 1.662),
             mat=eye_white_mat,
         )
         _add_part(
@@ -565,7 +590,7 @@ def build_stylized_character(
             f"Iris_{side}",
             "Head",
             size_xyz=(0.014, 0.010, 0.015),
-            local_offset=(ex, -0.085, -0.120),
+            arm_loc=(ex, -0.118, 1.662),
             mat=iris_mat,
         )
         _add_part(
@@ -573,33 +598,33 @@ def build_stylized_character(
             f"Pupil_{side}",
             "Head",
             size_xyz=(0.008, 0.006, 0.008),
-            local_offset=(ex, -0.085, -0.126),
+            arm_loc=(ex, -0.124, 1.662),
             mat=pupil_mat,
         )
 
-    # Eyelids (animated for procedural blinks) & Eyebrows (animated for emotions)
+    # Eyelids & Eyebrows cleanly above the eyes on -Y face plane
     lid_l = _add_part(
         "sphere",
         "Eyelid_L",
         "Head",
-        size_xyz=(0.026, 0.022, 0.012),
-        local_offset=(-0.043, -0.068, -0.106),
+        size_xyz=(0.026, 0.020, 0.011),
+        arm_loc=(-0.044, -0.106, 1.680),
         mat=skin_mat,
     )
     lid_r = _add_part(
         "sphere",
         "Eyelid_R",
         "Head",
-        size_xyz=(0.026, 0.022, 0.012),
-        local_offset=(0.043, -0.068, -0.106),
+        size_xyz=(0.026, 0.020, 0.011),
+        arm_loc=(0.044, -0.106, 1.680),
         mat=skin_mat,
     )
     brow_l = _add_part(
         "cube",
         "Brow_L",
         "Head",
-        size_xyz=(0.042, 0.012, 0.012),
-        local_offset=(-0.043, -0.052, -0.118),
+        size_xyz=(0.042, 0.014, 0.012),
+        arm_loc=(-0.044, -0.118, 1.698),
         mat=brow_mat,
         bevel=0.003,
     )
@@ -607,19 +632,19 @@ def build_stylized_character(
         "cube",
         "Brow_R",
         "Head",
-        size_xyz=(0.042, 0.012, 0.012),
-        local_offset=(0.043, -0.052, -0.118),
+        size_xyz=(0.042, 0.014, 0.012),
+        arm_loc=(0.044, -0.118, 1.698),
         mat=brow_mat,
         bevel=0.003,
     )
 
-    # Articulated Mouth / Jaw mesh (scaled & positioned by Rhubarb A-H, X viseme cues!)
+    # Articulated Mouth / Jaw & Teeth on lower face (-Y front, scales vertically on Z for visemes)
     jaw_obj = _add_part(
         "sphere",
         "Mouth_Jaw",
         "Head",
-        size_xyz=(0.036, 0.014, 0.012),
-        local_offset=(0.0, -0.165, -0.112),
+        size_xyz=(0.036, 0.016, 0.014),
+        arm_loc=(0.0, -0.114, 1.572),
         mat=mouth_mat,
     )
     _add_part(
@@ -627,28 +652,28 @@ def build_stylized_character(
         "Teeth",
         "Head",
         size_xyz=(0.036, 0.012, 0.008),
-        local_offset=(0.0, -0.158, -0.107),
+        arm_loc=(0.0, -0.107, 1.578),
         mat=teeth_mat,
     )
 
-    # Stylized Hair volume (distinct silhouette per actor!)
+    # Stylized Hair volume sitting cleanly atop Head (z = 1.71..1.77)
     hair_style = str(spec.get("hair_style") or "short_crop")
     if hair_style == "curly_tuft":
         _add_part(
             "sphere",
             "HairCrown",
             "Head",
-            size_xyz=(0.128, 0.125, 0.10),
-            local_offset=(0, -0.02, 0.02),
+            size_xyz=(0.128, 0.130, 0.095),
+            arm_loc=(0.0, 0.018, 1.720),
             mat=hair_mat,
         )
         for idx, (hx, hy, hz, hr) in enumerate(
             [
-                (-0.06, -0.01, -0.08, 0.055),
-                (0.0, 0.01, -0.09, 0.062),
-                (0.065, -0.01, -0.075, 0.055),
-                (-0.09, -0.04, -0.02, 0.048),
-                (0.09, -0.04, -0.02, 0.048),
+                (-0.062, -0.072, 1.742, 0.052),
+                (0.0, -0.082, 1.758, 0.058),
+                (0.062, -0.072, 1.742, 0.052),
+                (-0.095, -0.018, 1.710, 0.048),
+                (0.095, -0.018, 1.710, 0.048),
             ]
         ):
             _add_part(
@@ -656,7 +681,7 @@ def build_stylized_character(
                 f"HairCurl_{idx}",
                 "Head",
                 size_xyz=(hr, hr, hr),
-                local_offset=(hx, hy, hz),
+                arm_loc=(hx, hy, hz),
                 mat=hair_mat,
             )
     elif hair_style == "bob":
@@ -664,32 +689,32 @@ def build_stylized_character(
             "sphere",
             "HairCrown",
             "Head",
-            size_xyz=(0.136, 0.140, 0.125),
-            local_offset=(0, -0.03, 0.02),
+            size_xyz=(0.136, 0.142, 0.115),
+            arm_loc=(0.0, 0.020, 1.712),
             mat=hair_mat,
         )
         _add_part(
             "cyl",
             "HairSideL",
             "Head",
-            size_xyz=(0.048, 0.052, 0.18),
-            local_offset=(-0.105, -0.12, 0.01),
+            size_xyz=(0.046, 0.054, 0.19),
+            arm_loc=(-0.108, 0.008, 1.610),
             mat=hair_mat,
         )
         _add_part(
             "cyl",
             "HairSideR",
             "Head",
-            size_xyz=(0.048, 0.052, 0.18),
-            local_offset=(0.105, -0.12, 0.01),
+            size_xyz=(0.046, 0.054, 0.19),
+            arm_loc=(0.108, 0.008, 1.610),
             mat=hair_mat,
         )
         _add_part(
             "sphere",
             "HairBack",
             "Head",
-            size_xyz=(0.125, 0.10, 0.13),
-            local_offset=(0, -0.11, 0.07),
+            size_xyz=(0.128, 0.105, 0.135),
+            arm_loc=(0.0, 0.072, 1.622),
             mat=hair_mat,
         )
     else:
@@ -697,72 +722,93 @@ def build_stylized_character(
             "sphere",
             "HairCap",
             "Head",
-            size_xyz=(0.126, 0.128, 0.095),
-            local_offset=(0, -0.025, 0.015),
+            size_xyz=(0.126, 0.130, 0.092),
+            arm_loc=(0.0, 0.016, 1.714),
             mat=hair_mat,
         )
 
-    # Limbs (sleeves/shorts react to outfit!)
+    # Limbs aligned smoothly along exact bone midpoints (vertical +Z cylinders, connected joints!)
     upper_arm_mat = skin_mat if palette["sleeves"] == "tank" else top_mat
     forearm_mat = skin_mat if palette["sleeves"] == "tank" else top_mat
     shin_mat = skin_mat if palette["shorts"] else bot_mat
 
-    for side in ("L", "R"):
+    for side, sign in (("L", -1.0), ("R", 1.0)):
+        sx = sign * sh_x
+        hx = sign * 0.11
+        # Shoulder joint sphere for seamless torso-to-arm silhouette
+        _add_part(
+            "sphere",
+            f"Shoulder_{side}",
+            f"UpperArm_{side}",
+            size_xyz=(0.058, 0.056, 0.058),
+            arm_loc=(sx, 0.0, 1.39),
+            mat=upper_arm_mat,
+        )
         _add_part(
             "cyl",
             f"UpperArm_{side}",
             f"UpperArm_{side}",
-            size_xyz=(0.048, 0.048, 0.27),
-            local_offset=(0, -0.14, 0),
+            size_xyz=(0.048, 0.048, 0.28),
+            arm_loc=(sx + sign * 0.025, 0.0, 1.26),
+            arm_rot_deg=(0.0, sign * -9.0, 0.0),
             mat=upper_arm_mat,
         )
         _add_part(
             "cyl",
             f"Forearm_{side}",
             f"Forearm_{side}",
-            size_xyz=(0.040, 0.040, 0.25),
-            local_offset=(0, -0.13, 0),
+            size_xyz=(0.040, 0.040, 0.26),
+            arm_loc=(sx + sign * 0.055, -0.02, 0.99),
+            arm_rot_deg=(8.0, 0.0, 0.0),
             mat=forearm_mat,
         )
         _add_part(
             "sphere",
             f"Hand_{side}",
             f"Hand_{side}",
-            size_xyz=(0.042, 0.052, 0.032),
-            local_offset=(0, -0.05, 0),
+            size_xyz=(0.042, 0.052, 0.048),
+            arm_loc=(sx + sign * 0.06, -0.05, 0.81),
             mat=skin_mat,
         )
         _add_part(
             "cyl",
             f"Thigh_{side}",
             f"Thigh_{side}",
-            size_xyz=(0.072, 0.072, 0.40),
-            local_offset=(0, -0.21, 0),
+            size_xyz=(0.072, 0.072, 0.42),
+            arm_loc=(hx, 0.0, 0.69),
             mat=bot_mat,
         )
         _add_part(
             "cyl",
             f"Shin_{side}",
             f"Shin_{side}",
-            size_xyz=(0.052, 0.052, 0.38),
-            local_offset=(0, -0.19, 0),
+            size_xyz=(0.054, 0.054, 0.40),
+            arm_loc=(hx, 0.0, 0.28),
             mat=shin_mat,
         )
         _add_part(
             "cube",
             f"Foot_{side}",
             f"Foot_{side}",
-            size_xyz=(0.088, 0.20, 0.068),
-            local_offset=(0, -0.08, -0.02),
+            size_xyz=(0.092, 0.21, 0.072),
+            arm_loc=(hx, -0.05, 0.04),
             mat=shoe_mat,
             bevel=0.015,
         )
 
     # Hand socket empties for physical prop transfers (gift_box, coffee_mug, smartphone)
     hand_r_socket = _create_empty(bpy, f"{char_id}_hand_R_socket", (0.0, 0.0, 0.0), size=0.07)
-    _parent_to_bone(hand_r_socket, armature, "Hand_R", (0.0, -0.08 * scale, -0.04 * scale))
+    _parent_to_bone(
+        hand_r_socket, armature, "Hand_R", ((sh_x + 0.06) * scale, -0.10 * scale, 0.78 * scale)
+    )
     hand_l_socket = _create_empty(bpy, f"{char_id}_hand_L_socket", (0.0, 0.0, 0.0), size=0.07)
-    _parent_to_bone(hand_l_socket, armature, "Hand_L", (0.0, -0.08 * scale, -0.04 * scale))
+    _parent_to_bone(
+        hand_l_socket, armature, "Hand_L", (-(sh_x + 0.06) * scale, -0.10 * scale, 0.78 * scale)
+    )
+
+    # Now position & rotate the assembled armature at its named anchor transform
+    armature.location = location
+    armature.rotation_euler = (0.0, 0.0, math.radians(yaw_deg))
 
     return {
         "char_id": char_id,
@@ -927,11 +973,11 @@ def build_stage_set(
         _box("LR_RightWall", (3.8, 0.2, 2.1), (0.16, 9.0, 4.4), wall_m, bevel=0.0)
         _box("LR_Rug", (0.0, -0.35, 0.01), (3.4, 2.6, 0.02), rug_m, bevel=0.005)
 
-        # Plush 3-seat sofa centered behind sofa_left/sofa_right
-        _box("LR_SofaBase", (0.0, 0.72, 0.24), (2.45, 0.92, 0.44), sofa_m, bevel=0.05)
-        _box("LR_SofaBack", (0.0, 1.08, 0.70), (2.45, 0.24, 0.62), sofa_m, bevel=0.05)
-        _box("LR_SofaArmL", (-1.14, 0.72, 0.48), (0.22, 0.92, 0.44), sofa_m, bevel=0.05)
-        _box("LR_SofaArmR", (1.14, 0.72, 0.48), (0.22, 0.92, 0.44), sofa_m, bevel=0.05)
+        # Plush 3-seat sofa positioned cleanly behind sofa_left/sofa_right actors (no clipping!)
+        _box("LR_SofaBase", (0.0, 0.92, 0.24), (2.45, 0.88, 0.44), sofa_m, bevel=0.05)
+        _box("LR_SofaBack", (0.0, 1.28, 0.70), (2.45, 0.24, 0.62), sofa_m, bevel=0.05)
+        _box("LR_SofaArmL", (-1.14, 0.92, 0.48), (0.22, 0.88, 0.44), sofa_m, bevel=0.05)
+        _box("LR_SofaArmR", (1.14, 0.92, 0.48), (0.22, 0.88, 0.44), sofa_m, bevel=0.05)
 
         # Coffee table
         _box("LR_CoffeeTop", (0.0, -0.78, 0.44), (1.15, 0.62, 0.06), wood_m, bevel=0.015)
@@ -1123,125 +1169,125 @@ def build_stage_set(
         _box("Limbo_Back", (0.0, 3.6, 2.4), (12.0, 0.16, 5.0), cyc_m, bevel=0.0)
         _cyl("Limbo_Pedestal", (0.0, 0.0, 0.34), 0.56, 0.68, ped_m)
 
-    # Studio 3-point + preset lighting rig calibrated for EEVEE Next
+    # Studio 3-point + preset lighting rig calibrated for crisp AgX EEVEE Next contrast
     preset = lighting_preset.strip().lower()
     if preset == "daylight_aerial" or sid == "set_world_map_aerial":
-        _configure_world_sky(bpy, (0.56, 0.78, 0.98, 1.0), 1.35)
+        _configure_world_sky(bpy, (0.36, 0.64, 0.96, 1.0), 0.72)
         _add_area_light(
             bpy,
             "Key_Sun",
             location=(4.2, -3.6, 6.2),
             rotation_deg=(48, 0, 42),
-            energy=950.0,
-            color=(1.0, 0.97, 0.92),
-            size=4.5,
+            energy=1450.0,
+            color=(1.0, 0.97, 0.90),
+            size=3.2,
         )
         _add_area_light(
             bpy,
             "Fill_Sky",
             location=(-4.0, -2.5, 4.2),
             rotation_deg=(55, 0, -45),
-            energy=360.0,
-            color=(0.74, 0.88, 1.0),
-            size=5.0,
+            energy=340.0,
+            color=(0.68, 0.85, 1.0),
+            size=4.5,
         )
     elif preset == "night_suspense":
-        _configure_world_sky(bpy, (0.04, 0.06, 0.11, 1.0), 0.55)
+        _configure_world_sky(bpy, (0.02, 0.04, 0.09, 1.0), 0.14)
         _add_area_light(
             bpy,
             "Key_Moon",
             location=(2.6, -2.8, 3.2),
             rotation_deg=(55, 0, 38),
-            energy=420.0,
-            color=(0.68, 0.84, 1.0),
-            size=2.4,
+            energy=580.0,
+            color=(0.64, 0.82, 1.0),
+            size=1.8,
         )
         _add_area_light(
             bpy,
             "Rim_Amber",
             location=(-2.4, 2.2, 2.4),
             rotation_deg=(65, 0, -140),
-            energy=320.0,
-            color=(1.0, 0.68, 0.34),
-            size=2.0,
+            energy=420.0,
+            color=(1.0, 0.64, 0.28),
+            size=1.6,
         )
     elif preset == "dramatic_rim":
-        _configure_world_sky(bpy, (0.09, 0.12, 0.18, 1.0), 0.75)
+        _configure_world_sky(bpy, (0.05, 0.08, 0.14, 1.0), 0.20)
         _add_area_light(
             bpy,
             "Key_Dramatic",
             location=(2.8, -2.9, 3.1),
             rotation_deg=(54, 0, 40),
-            energy=540.0,
-            color=(1.0, 0.94, 0.88),
-            size=2.2,
+            energy=780.0,
+            color=(1.0, 0.93, 0.84),
+            size=1.8,
         )
         _add_area_light(
             bpy,
             "Rim_Cyan",
             location=(-2.6, 2.1, 2.5),
             rotation_deg=(62, 0, -135),
-            energy=380.0,
-            color=(0.35, 0.82, 1.0),
-            size=2.2,
+            energy=520.0,
+            color=(0.28, 0.80, 1.0),
+            size=1.8,
         )
     elif preset == "clean_studio" or sid == "set_airplane_cabin":
-        _configure_world_sky(bpy, (0.72, 0.80, 0.90, 1.0), 1.05)
+        _configure_world_sky(bpy, (0.42, 0.54, 0.70, 1.0), 0.26)
         _add_area_light(
             bpy,
             "Key_Studio",
-            location=(2.2, -2.8, 3.2),
-            rotation_deg=(56, 0, 34),
-            energy=640.0,
-            color=(1.0, 0.99, 0.97),
-            size=3.2,
+            location=(2.0, -2.6, 2.45),
+            rotation_deg=(58, 0, 34),
+            energy=760.0,
+            color=(1.0, 0.98, 0.94),
+            size=2.0,
         )
         _add_area_light(
             bpy,
             "Fill_Studio",
-            location=(-2.8, -2.2, 2.6),
+            location=(-2.4, -2.0, 2.2),
             rotation_deg=(62, 0, -44),
-            energy=290.0,
-            color=(0.86, 0.92, 1.0),
-            size=3.4,
+            energy=240.0,
+            color=(0.76, 0.86, 1.0),
+            size=2.6,
         )
         _add_area_light(
             bpy,
             "Rim_Studio",
-            location=(0.0, 2.8, 2.8),
-            rotation_deg=(62, 0, 180),
-            energy=240.0,
-            color=(0.95, 0.97, 1.0),
-            size=2.6,
+            location=(0.0, 1.85, 2.35),
+            rotation_deg=(66, 0, 180),
+            energy=340.0,
+            color=(0.94, 0.96, 1.0),
+            size=2.0,
         )
     else:  # warm_indoor
-        _configure_world_sky(bpy, (0.16, 0.19, 0.25, 1.0), 0.80)
+        _configure_world_sky(bpy, (0.08, 0.11, 0.16, 1.0), 0.18)
         _add_area_light(
             bpy,
             "Key_Warm",
-            location=(2.4, -2.6, 2.9),
+            location=(2.3, -2.6, 2.8),
             rotation_deg=(54, 0, 38),
-            energy=620.0,
-            color=(1.0, 0.91, 0.78),
-            size=3.0,
+            energy=840.0,
+            color=(1.0, 0.88, 0.72),
+            size=2.2,
         )
         _add_area_light(
             bpy,
             "Fill_Cool",
-            location=(-2.8, -2.2, 2.5),
+            location=(-2.8, -2.2, 2.4),
             rotation_deg=(60, 0, -48),
-            energy=240.0,
-            color=(0.76, 0.86, 1.0),
-            size=3.2,
+            energy=210.0,
+            color=(0.68, 0.82, 1.0),
+            size=2.8,
         )
         _add_area_light(
             bpy,
             "Rim_Warm",
-            location=(0.4, 2.2, 2.6),
+            location=(0.4, 2.1, 2.6),
             rotation_deg=(64, 0, 170),
-            energy=260.0,
-            color=(1.0, 0.82, 0.56),
-            size=2.4,
+            energy=380.0,
+            color=(1.0, 0.78, 0.48),
+            size=1.8,
         )
 
     return {

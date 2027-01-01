@@ -214,7 +214,13 @@ def _configure_render_engine(
     fps: int,
     samples: int,
 ) -> tuple[str, str]:
-    """Select `BLENDER_EEVEE_NEXT` on NVIDIA/Metal EGL GPU, else Cycles GPU/CPU fallback."""
+    """Select `BLENDER_EEVEE_NEXT` directly for headless NVIDIA/Metal EGL (Blender 4.5 LTS).
+
+    Note: In Blender 4.5 `--background --gpu-backend opengl`, calling `gpu.platform.renderer_get()`
+    BEFORE the first render raises `SystemError: GPU functions for drawing are not available in
+    background mode`. Setting `BLENDER_EEVEE_NEXT` directly initializes EGL on the first render
+    (~0.10s/frame on RTX 3060); `gpu.platform.renderer_get()` is then safely queried post-render.
+    """
     scene = bpy.context.scene
     scene.render.resolution_x = width
     scene.render.resolution_y = height
@@ -223,39 +229,30 @@ def _configure_render_engine(
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
     scene.render.image_settings.compression = 0  # Fast uncompressed PNG write in /tmp
-    scene.view_settings.view_transform = "AgX" if "AgX" in _valid_view_transforms(bpy) else "Filmic"
+    valid_vt = _valid_view_transforms(bpy)
+    scene.view_settings.view_transform = "AgX" if "AgX" in valid_vt else "Filmic"
+    if scene.view_settings.view_transform == "AgX":
+        try:
+            scene.view_settings.look = "AgX - Medium High Contrast"
+        except Exception:
+            scene.view_settings.look = "None"
 
-    gpu_renderer = "unknown"
-    try:
-        import gpu  # type: ignore[import-not-found]
-
-        gpu_renderer = str(gpu.platform.renderer_get() or "unknown")
-    except Exception as exc:
-        print(f"[stage-compiler] gpu.platform probe note: {exc}", file=sys.stderr)
-
-    has_hw_gpu = (
-        any(
-            tok in gpu_renderer.upper()
-            for tok in ("NVIDIA", "RTX", "GTX", "APPLE", "AMD", "RADEON")
-        )
-        and "LLVMPIPE" not in gpu_renderer.upper()
-    )
-
-    if has_hw_gpu:
+    force_cpu = os.environ.get("VI_BLENDER_FORCE_CYCLES_CPU", "").strip() == "1"
+    if not force_cpu:
         for engine_id in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
             try:
                 scene.render.engine = engine_id
                 if hasattr(scene, "eevee"):
-                    scene.eevee.taa_render_samples = max(12, min(48, samples))
+                    scene.eevee.taa_render_samples = max(16, min(48, samples))
                     if hasattr(scene.eevee, "use_shadows"):
                         scene.eevee.use_shadows = True
                     if hasattr(scene.eevee, "use_raytracing"):
                         scene.eevee.use_raytracing = False  # Crisp & fast 6 GB VRAM EEVEE Next
-                return engine_id, gpu_renderer
+                return engine_id, "pending_post_render_probe"
             except Exception as exc:
                 print(f"[stage-compiler] {engine_id} unavailable: {exc}", file=sys.stderr)
 
-    # Fallback: Cycles OPTIX/CUDA if headless EGL failed, else bounded Cycles CPU
+    # Fallback: Cycles OPTIX/CUDA, else bounded Cycles CPU
     try:
         scene.render.engine = "CYCLES"
         prefs = bpy.context.preferences.addons["cycles"].preferences
@@ -273,7 +270,7 @@ def _configure_render_engine(
                     scene.cycles.max_bounces = 4
                     if hasattr(scene.cycles, "use_denoising"):
                         scene.cycles.use_denoising = True
-                    return f"CYCLES_{backend}", gpu_renderer
+                    return f"CYCLES_{backend}", f"CYCLES_{backend}"
             except Exception as exc:
                 print(f"[stage-compiler] Cycles {backend} unavailable: {exc}", file=sys.stderr)
     except Exception as exc:
@@ -286,7 +283,7 @@ def _configure_render_engine(
     scene.cycles.max_bounces = 3
     if hasattr(scene.cycles, "use_denoising"):
         scene.cycles.use_denoising = False
-    return "CYCLES_CPU", gpu_renderer
+    return "CYCLES_CPU", "CPU"
 
 
 def _valid_view_transforms(bpy: Any) -> set[str]:
@@ -671,6 +668,16 @@ def render_stage_blocking(job_path: Path, out_dir: Path) -> dict[str, Any]:
             fdir = Path(frame_tmp)
             bpy.context.scene.render.filepath = str(fdir / "frame_")
             bpy.ops.render.render(animation=True)
+            # Probe real EGL GPU renderer string AFTER first render initializes the OpenGL context
+            if gpu_renderer in {"unknown", "pending_post_render_probe"}:
+                try:
+                    import gpu  # type: ignore[import-not-found]
+
+                    detected = str(gpu.platform.renderer_get() or "").strip()
+                    if detected:
+                        gpu_renderer = detected
+                except Exception as exc:
+                    print(f"[stage-compiler] post-render gpu probe note: {exc}", file=sys.stderr)
             mid_idx = max(start_f, (start_f + end_f) // 2)
             mid_src = fdir / f"frame_{mid_idx:04d}.png"
             if not mid_src.is_file():

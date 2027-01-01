@@ -321,6 +321,16 @@ def process_art_job(
 
 def build_gpu_probe_command(blender_bin: str = DEFAULT_BLENDER_BIN) -> list[str]:
     """Build fast headless OpenGL/EGL GPU renderer probe command (Phase 14)."""
+    probe_expr = (
+        "import bpy, gpu; "
+        "bpy.context.scene.render.engine='BLENDER_EEVEE_NEXT'; "
+        "bpy.context.scene.render.resolution_x=64; "
+        "bpy.context.scene.render.resolution_y=64; "
+        "bpy.context.scene.eevee.taa_render_samples=1; "
+        "bpy.context.scene.render.filepath='/tmp/_vi_gpu_probe.png'; "
+        "bpy.ops.render.render(write_still=False); "
+        "print(gpu.platform.renderer_get())"
+    )
     return [
         blender_bin,
         "--background",
@@ -329,7 +339,7 @@ def build_gpu_probe_command(blender_bin: str = DEFAULT_BLENDER_BIN) -> list[str]
         "--gpu-backend",
         "opengl",
         "--python-expr",
-        "import gpu; print(gpu.platform.renderer_get())",
+        probe_expr,
     ]
 
 

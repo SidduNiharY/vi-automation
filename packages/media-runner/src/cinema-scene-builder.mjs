@@ -82,7 +82,7 @@ export function buildCleanShortsAssSubtitle(
 ) {
   const normStyle = String(studioStyle || "explainer_3d").trim().toLowerCase();
   const defaultFont =
-    normStyle === "character_story_3d" ? "Rubik ExtraBold" : "Montserrat ExtraBold";
+    normStyle === "character_story_3d" ? "Rubik Black" : "Montserrat ExtraBold";
   const fontName =
     typeof captionFont === "string" && captionFont.trim().length > 0
       ? captionFont.trim()
